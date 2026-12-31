@@ -854,6 +854,9 @@ the tag `v7.4`.
     printed the kernel's files: the stage "A busybox shell" of
     [plan.md](design/plan.md) is reached. One boot runs eight programs
     and ends with "tests: 8 programs, 0 failed".
+  - `./build.sh` from an empty directory on 16 rented arm64 cores: 180 s
+    (the kernel 57 s, the C library 10 s, busybox 20 s, the rest fetching,
+    translating and the boot), every expected line found.
 - **Three pull requests to upstream were sent again** from this
   organization's fork of the VM. They had been opened from the maintainer's
   personal fork, where branches of this project do not belong. The commits

@@ -104,7 +104,7 @@ library, busybox, the Pharo VM and the Pharo image; about 2.3 GB on disk),
 compiles the kernel to LLVM bitcode, translates it to Pharo methods, builds
 the C library and busybox, packs them with a small init and a few test
 programs into an initramfs and calls `start_kernel`. On sixteen cores it
-takes a few minutes. It installs
+takes three minutes. It installs
 nothing; it needs clang 21 with `llvm-link`, `ld.lld` and the shared
 libLLVM (from [apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21
 llvm-21 libllvm21`), and `git make gcc flex bison bc curl unzip python3`,
