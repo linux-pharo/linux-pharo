@@ -190,6 +190,25 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   `-fno-strict-overflow`, as the kernel is, which defines the wrap-around;
   `-fno-strict-aliasing` and `-fno-delete-null-pointer-checks` are added for
   the same reason: the tests should see the C dialect the kernel is written in.
+- **Where the time goes was not where it was assumed to be.** The design
+  took `+` and `bitAnd:` for fast because they are special sends. Reading
+  the machine code the JIT wrote for `mix_loop` (`scripts/jit-code.sh`)
+  showed that only arithmetic with a constant operand is inline; between two
+  variables `+` is a send, and `*`, `bitShift:` and `bitXor:` always are.
+  Seven sends per round are 60% of that loop's time.
+- Tried to remove sends in the translator, by hand: exclusive or as
+  `(a bitOr: b) - (a bitAnd: b)`, a left shift and a multiplication as
+  additions. All three are slower than the sends they replace
+  (`scripts/breakdown.sh`). Sends can only be removed in the VM.
+- **A cliff in ordinary code.** `struct_ptr` takes about 250 ns with a
+  positive balance and 11,000 to 21,000 ns with a negative one: a negative
+  `int` widened to 64 bits is 2^64 minus something in the unsigned
+  representation, a large integer, and every operation on it leaves the
+  fast path. The 1,000 reference inputs did not show it because they compare
+  results, not times. Keeping 64-bit values signed comes first
+  ([performance](design/performance.md)).
+- The first measurements above were taken with `perform:withArguments:`,
+  which costs about 50 ns by itself. `func_ptr` is 109 ns, not 143.
 
 ## pharo-vm
 

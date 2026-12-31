@@ -22,7 +22,9 @@ Verified, from the `EncoderForSistaV1` class comment:
   literals, temporaries and constants. An integer can be pushed directly, and
   the prefix bytecode "Extend B" widens it.
 - `+ - < > <= >= = ~= * / \\ bitShift: // bitAnd: bitOr:` are one-byte
-  special sends. Other sends name a selector in the literal frame.
+  special sends. Other sends name a selector in the literal frame. A special
+  send is not necessarily compiled inline: see
+  [Primitives, plugins and the JIT](#primitives-plugins-and-the-jit).
 - Jumps: unconditional, forward or backward; pop-and-jump on true or false,
   **forward only** (bytecodes 238 and 239 require Extend B >= 0). Distances
   are widened with Extend B. The class comment describes the set as one that
@@ -207,14 +209,22 @@ Verified:
   abstract interpretation approach to reduce memory pressure (fewer
   loads/stores)" (README).
 
+- The JIT compiles `+`, `-`, `bitAnd:` and `bitOr:` inline only when one
+  operand is a constant SmallInteger. Between two variables they are sends,
+  and `*`, `bitShift:`, `//` and `bitXor:` always are
+  (`StackToRegisterMappingCogit>>genSpecialSelectorArithmetic` and the
+  bytecode table of that class in pharo-vm; the machine code of a translated
+  method shows the same). An inlined operation costs about 0.7 ns, such a
+  send 1.7 to 2.7 ns, a load or store through a primitive 4.4 to 5.1 ns, an
+  operation on a large integer 120 to 700 ns
+  ([performance.md](performance.md#what-one-operation-costs)).
+
 Not verified:
 
 - Files, standard output and sockets are used through the image's own
   classes (`File`, `Stdio`) and their primitives.
-- Fast translated code is a loop over temporaries that uses only special
-  sends and primitives the JIT knows. Slow code is a method with more than
-  60 literals, arithmetic that reaches large integers, and writes to
-  variables outside a block.
+- Slow code is a method with more than 60 literals, arithmetic that reaches
+  large integers, and writes to variables outside a block.
 - Whether the JIT accepts methods in which values remain on the expression
   stack at a jump target, or very large methods with many targets, is
   unknown. The translator keeps the stack empty at labels. If the JIT

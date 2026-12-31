@@ -242,6 +242,156 @@ in node.
   of linear memory after the call were not compared.
 - Loading three to five packages from Tonel, reading the bitcode,
   translating and running 20 tests takes about 2 to 4 seconds.
+- The translated methods were called with `perform:withArguments:`, which
+  costs about 50 ns by itself; the reference includes the call from
+  JavaScript, about 15 ns. For the small functions both columns are mostly
+  call cost. [Where the time goes](#where-the-time-goes) has the numbers
+  without it.
+
+## Where the time goes
+
+Taken for [design/performance.md](design/performance.md), which says what
+follows from these numbers. Unlike the sections above, every figure here is
+the minimum of five runs, after two runs that let the JIT compile the
+method. The machine is the same (Neoverse-N1, 2 cores) and was busy (load
+average 4 to 6): single lines came out up to twice as high in a repeated
+run, so differences below 20% mean nothing.
+
+Setup: the prebuilt VM 10.2.1; llvm2pharo at commit `5dc5939` with a Pharo 14
+image for the first column of each table, and at commit `b774875` with a
+Pharo 15 image for the repeated runs.
+
+### Single operations
+
+`scripts/breakdown.sh` of llvm2pharo (from commit `088b515`). Each line is a
+method of the form `i := 0. y := 1. [ i < n ] whileTrue: [ BODY i := i + 1 ]`
+with n = 10,000,000 (200,000 for the large-integer bodies), compiled from
+source. Nanoseconds per iteration, the loop included; subtract the empty
+loop for the cost of the body.
+
+| Body | ns per iteration | In the two repeated runs |
+|---|---|---|
+| empty | 2.03 | 2.05, 2.05 |
+| `y := y + 3` | 2.70 | 2.74, 2.73 |
+| `y := i bitAnd: 16rFFFF` | 2.72 | 2.87, 2.73 |
+| `y := y + i bitAnd: 16rFFFFFFFF` | 4.72 | 4.92, 4.77 |
+| `y := i * 31` | 4.05 | 4.13, 4.13 |
+| `y := i bitShift: -7` | 4.39 | 4.80, 4.48 |
+| `y := i bitShift: 3` | 4.71 | 5.08, 4.94 |
+| `y := i // 128` | 4.78 | 4.87, 5.93 |
+| `y := i bitXor: 12345` | 3.70 | 3.84, 3.79 |
+| `y := (i bitOr: 12345) - (i bitAnd: 12345)` | 5.40 | 5.54, 5.45 |
+| `y := i + i. y := y + y. y := y + y` | 8.09 | 9.10, 8.14 |
+| the same with five additions, then `y := y - i` | 14.15 | 21.36, 14.53 |
+| `y := i` | 2.02 | 4.39, 2.05 |
+| `a := i. b := a. c := b. y := c` | 3.17 | 7.24, 3.30 |
+| `i < 5 ifTrue: [ y := 1 ]` | 2.69 | 10.02, 2.80 |
+| `a := i < 5. a ifTrue: [ y := 1 ]` | 4.59 | 25.37, 4.83 |
+| `y := self id: i` (`id: x ^ x`) | 3.37 | 8.76, 4.59 |
+| `y := self perform: #id: with: i` | 5.56 | 15.25, 7.70 |
+| `y := memory uint8AtOffset: 16` | 6.41 | 6.82, 7.79 |
+| `y := memory uint32AtOffset: 16` | 6.41 | 13.25, 8.17 |
+| `y := memory uint64AtOffset: 16` | 7.09 | 14.59, 9.96 |
+| `memory uint8AtOffset: 16 put: 7` | 7.08 | 7.31, 11.90 |
+| `memory uint32AtOffset: 16 put: i` | 7.10 | 7.05, 8.93 |
+| `y := (i + 16rF0000000) * 16r9E3779B1 bitAnd: 16rFFFFFFFF` | 500 | 546, 642 |
+| the same kind of product in 16-bit halves (multiplier 40503) | 15.40 | 16.23, 15.54 |
+| `y := -1 + i` | 2.70 | 2.73, 2.72 |
+| `y := 16rFFFFFFFFFFFFFFFF + i bitAnd: 16rFFFFFFFFFFFFFFFF` | 605 | 717, 539 |
+| `y := 16rFEDCBA9876543210 * 16r123456789ABCDEF7` | 246 | 220, 216 |
+| the same, then `bitAnd: 16rFFFFFFFFFFFFFFFF` | 502 | 441, 572 |
+| `y := 16rFEDCBA9876543210 bitShift: -3` | 150 | 250, 118 |
+| `y := 16rFEDCBA9876543210 bitXor: 16r123456789ABCDEF7` | 208 | 160, 166 |
+
+The outliers of the first repeated run (`y := i` at 4.39 and the eight lines
+after it) fell into one stretch of that run and are the machine, not the
+VM.
+
+### The translated functions, and mix_loop by hand
+
+The same script. The functions are called in a loop with
+`perform:with:with:`; nanoseconds per call.
+
+| Case | `5dc5939`, Pharo 14 | `b774875`, Pharo 15, two runs |
+|---|---|---|
+| An empty method, called with `perform:with:with:` | 6.3 | 6.4, 7.8 |
+| An empty method, called with `perform:withArguments:` | 50 | 51, 51 |
+| `mix_loop`, 255 rounds, as translated | 6,174 | 7,154, 6,209 |
+| by hand: one temporary per value, a wrap after every operation | 5,358 | 5,636, 6,052 |
+| by hand: values stay on the expression stack | 5,367 | 5,480, 6,067 |
+| by hand: and the wrap put off to where it is needed | 4,921 | 4,724, 4,782 |
+| by hand: and exclusive or without a send | 5,810 | 5,711, 5,788 |
+| by hand: and multiplication and left shift as additions | 9,868 | 10,193, 9,403 |
+| `mix_loop`, 0 rounds | 27 | 16, 34 |
+| `struct_ptr(1000, 77, 513)` | 232 to 265 | 269, 233 |
+| `struct_ptr(-1000, 77, 513)`, the balance passed as `16rFFFFFC18` | 16,200 to 20,800 | 10,788, 11,827 |
+| `func_ptr` | 109 | 92, 89 |
+| `mul64`, small values | 48 | 30, 29 |
+| `mul64`, values beyond 2^60 | 2,365 | 2,426, 2,385 |
+
+- The methods written by hand return what the translated method returns
+  (105685052 for seed 12345 and 255 rounds).
+- The numbers of "First measurements of llvm2pharo" above were taken with
+  `perform:withArguments:` and are about 44 ns per call higher than these.
+
+The reference again, with a loop in node around the WebAssembly export
+(minimum of seven runs): `mix_loop` with 255 rounds 343 ns, with 0 rounds
+14.9 ns, `struct_ptr` 44 ns, `func_ptr` 20 ns, `mul64` 31 ns with small
+values and 50 ns with large ones. The 64-bit arguments were passed as
+BigInt, which costs extra; a call with nothing to do costs about 15 ns.
+
+### The JIT's machine code
+
+`scripts/jit-code.sh` of llvm2pharo (from commit `088b515`) calls the
+translated functions until they are compiled, then copies the executable
+anonymous memory of the VM process to a file; a method is found in it by a
+constant it uses and disassembled with
+`objdump -D -b binary -m aarch64`. For `mix_loop` at commit `5dc5939`:
+
+- The loop spans 0x320116620 to 0x320116b50: 333 words, of which 84 are
+  literal data placed between the instructions.
+- It contains 34 calls (`bl`). 17 go to one address and are the slow paths
+  of inlined operations (taken when an operand is not a SmallInteger). 14
+  are sends of arithmetic: 6 to one target (`+`), 4 to another
+  (`bitShift:`), 2 each to two more (`*` and `bitXor:`). 3 go to other
+  targets and were not identified.
+- An inlined `bitAnd:` with a constant is `tst x23, #1; b.eq <slow path>;
+  ldr x16, <literal>; ands x23, x23, x16; b <continue>`, followed by a store
+  to the frame (`stur x23, [x29, #-N]`), and the next bytecode loads the
+  slot again.
+- A send is `ldur x3, ...; ldur x23, ...; ldr x22, <literal>; bl <target>`.
+
+The targets were identified by the order of the operations in the bytecode,
+not by reading the called code.
+
+### Models of machine code that does not exist yet
+
+[`experiments/jit-model/jit-model.c`](../experiments/jit-model/jit-model.c),
+compiled with `clang -O2 -fno-strict-overflow` (clang 21.1.8). Each function
+is a C rendering of the machine code a JIT could emit for `mix_loop`; the
+file says how a frame slot, a register and a tag are rendered. Nanoseconds
+for 255 rounds, minimum of five runs; the range is over four to five
+invocations.
+
+| Shape | ns | Times the reference (343 ns) |
+|---|---|---|
+| Today: inlined arithmetic with checks, four sends per round | 5,760 to 6,120 (one invocation gave 9,330) | 17 to 18 |
+| Every arithmetic operation inline with its checks; one frame slot per value | 4,170 to 4,350 (one invocation gave 5,840) | 12 to 13 |
+| Instructions without checks; one frame slot per value | 4,310 to 4,490 (one invocation gave 6,580) | 13 |
+| Every arithmetic operation inline with its checks; values on the expression stack; late wrap | 1,920 to 2,430 | 6 to 7 |
+| Instructions without checks; values on the expression stack | 2,430 to 2,620 | 7 to 8 |
+| Instructions without checks; values on the expression stack; late wrap | 2,350 to 2,550 | 7 |
+| The temporaries of the loop in registers too; values tagged | 1,980 to 2,270 | 6 to 7 |
+| What clang makes of the C itself | 510 to 570 (one invocation gave 840) | 1.5 to 1.7 |
+
+- The model of today's code assumes four sends per round. The real machine
+  code has seven, so its agreement with the measured 5,358 to 6,174 ns does
+  not confirm the model in detail.
+- A read from linear memory, per read, above an empty loop of the same
+  shape: about 2 ns as a call with five checks (the VM measures 4.4),
+  0.1 to 0.2 ns as one bounds comparison and a load.
+- `mul64` with 64-bit values held as two tagged 32-bit halves in frame
+  slots: 25 to 26 ns. As native code: 2 ns.
 
 ## What was read, and what was not
 

@@ -1,0 +1,293 @@
+# Performance
+
+Where the time goes in translated code today, what each planned change is
+expected to buy, where the ceiling is, and in which order the work is done.
+
+Every number on this page is one of three kinds, and says which:
+
+- **Measured**: timed on the released VM, with translated methods or with
+  methods written by hand. Commands and full tables are in
+  [measurements](../measurements.md#where-the-time-goes).
+- **Model**: timed, but on a model. The machine code that a changed JIT would
+  emit was written in C and compiled with clang
+  ([jit-model.c](../../experiments/jit-model/jit-model.c)). A model says
+  what a shape of machine code costs on this processor. It does not say that
+  the JIT can be brought to emit it.
+- **Reasoning**: not timed.
+
+All of it is from 2026-12-31, on one shared machine (Linux aarch64,
+Neoverse-N1, 2 cores) with other work running; figures move by 10 to 20%
+between runs. The translator was llvm2pharo at commit `5dc5939`, the VM the
+prebuilt 10.2.1, and the test functions are those of llvm2pharo's
+`tests/c/basics.c`. The reference is the same C compiled to WebAssembly and
+called from node.
+
+## Summary
+
+- A loop of 32-bit arithmetic runs 18 times slower than the WebAssembly
+  reference. With the JIT in its present shape the floor is about 6 to 7
+  times (model).
+- 60% of that loop's time is sends. Arithmetic between two variables is a
+  send in the JIT's machine code; only arithmetic with a constant is inlined
+  (measured, and read in the machine code).
+- The worst slowness is not the average but cliffs: any operation that
+  reaches a large integer costs 120 to 700 ns, against 1 to 3 ns otherwise. A
+  negative `int` widened to 64 bits is enough: `struct_ptr` goes from 232 ns
+  to between 16,200 and 20,800 ns per call when the balance is negative
+  (measured).
+- Two of the four steps need no VM change, and the first removes the cliffs
+  on a released VM.
+- Compiling whole functions to native code would reach the reference's speed
+  and is not planned: what would run then is no longer bytecode.
+
+## Where the time goes today
+
+### What the JIT inlines
+
+Verified in the sources of pharo-vm (`pharo-12`, commit `bba6d0e`) and by
+reading the machine code that the released VM produced for `mix_loop`
+(llvm2pharo's `scripts/jit-code.sh` copies the VM's code zone to a file;
+`objdump` disassembles it;
+[what was found](../measurements.md#the-jits-machine-code)):
+
+- `+`, `-`, `bitAnd:` and `bitOr:` are compiled inline only when one operand
+  is a constant SmallInteger. Between two variables they are sends:
+  `StackToRegisterMappingCogit>>genSpecialSelectorArithmetic` ends in
+  `(argIsInt or: [rcvrIsInt]) ifFalse: [^self genSpecialSelectorSend]`.
+- `*`, `/`, `\\`, `bitShift:` and `//` are always sends: the bytecode table
+  of the same class maps them to `genSpecialSelectorSend`.
+- `bitXor:` has no special bytecode at all. It is an ordinary send.
+- The loop of `mix_loop`, which clang unrolled to two rounds of the C loop,
+  contains 14 sends: 6 additions, 4 shifts, 2 multiplications, 2 exclusive
+  ors. That is 7 sends per round.
+- An inlined `bitAnd:` with a constant is five instructions, one of them the
+  tag check. Every result is stored to its frame slot and loaded again by
+  the next bytecode.
+
+### What one operation costs
+
+Measured, in small loops that differ in one operation; the cost is the
+difference to the empty loop (2.0 ns per iteration).
+
+| Operation | ns | In machine code |
+|---|---|---|
+| variable `+` constant; variable `bitAnd:` constant | 0.7 | Inline |
+| variable `+` variable | about 2.0 | A send |
+| `* 31` | 2.0 | A send |
+| `bitShift: -7`, `bitShift: 3` | 2.4, 2.7 | A send |
+| `bitXor:` | 1.7 | A send |
+| Store to a temporary and load it again | 0.4 | |
+| Store a comparison's result, then branch on it | 1.9 more than branching directly | |
+| Send to self, one argument | 1.3 | |
+| `perform:with:` | 3.5 | |
+| Load 32 bits, store 32 bits (`uint32AtOffset:`) | 4.4, 5.1 | A send and a primitive |
+| 64-bit multiplication, values beyond 2^60 | 220 to 250; with the wrap 440 to 570 | Large integers |
+| `-1 + i` with -1 kept as 2^64 - 1, wrapped | 540 to 720 | Large integers |
+| `-1 + i` with -1 kept as -1 | 0.7 | Inline |
+| Shift right, exclusive or, on values beyond 2^60 | 120 to 250 | Large integers |
+| 32 x 32 multiplication, product beyond 2^60 | 500 to 640 | Large integers |
+| The same in 16-bit halves | 13 to 14 | Sends |
+
+Replacing sends by inlined operations in the translator does not work
+(measured): exclusive or as `(a bitOr: b) - (a bitAnd: b)` costs 3.4 ns
+against 1.7 for the send, a left shift by 3 as three additions 6.1 against
+2.7, `* 31` as five additions and a subtraction 12 against 2.0. Sends can
+only be removed in the VM.
+
+### One round of mix_loop
+
+`mix_loop` takes 6,174 ns for 255 rounds, about 24 ns per round (measured).
+The split is the count of operations in the machine code times the costs
+above:
+
+| Part | ns per round | Share | Kind |
+|---|---|---|---|
+| 7 sends: three additions, a multiplication, two shifts, an exclusive or | about 15 | 60% | Counted in the machine code, priced by the small loops |
+| About 12 stores to temporaries with their reloads | about 4.5 | under 20% | The same |
+| 5 to 6 wrap-arounds (`bitAnd: 16rFFFFFFFF`) | about 3.5 | 15% | Removing three of them by hand saved 1.75 ns per round |
+| The loop's comparison and jump, and keeping the comparison's result in a temporary | about 2 | under 10% | Small loops |
+
+Tag checks and overflow checks are inside the primitives the sends reach,
+and one instruction of each inlined `bitAnd:`. They could not be timed apart
+on the VM. In the model, machine code with the checks and without them runs
+at the same speed.
+
+### The other test functions
+
+Measured, called with `perform:with:with:` (an empty method called that way
+costs 6 ns, which is included). The WebAssembly column includes the call from
+JavaScript, about 15 ns, so for the small functions the bodies differ by
+more than the columns show.
+
+| Function | Translated | WebAssembly in node |
+|---|---|---|
+| `mix_loop`, 255 rounds | 6,174 ns | 343 ns |
+| `mix_loop`, 0 rounds | 27 ns | 15 ns |
+| `struct_ptr`, balance 1000 | 232 to 265 ns | 30 to 44 ns |
+| `struct_ptr`, balance -1000 | 16,200 to 20,800 ns | not measured |
+| `func_ptr` | 109 ns | 16 to 20 ns |
+| `mul64`, small values | 48 ns | 31 ns |
+| `mul64`, values beyond 2^60 | 2,365 ns | 17 to 50 ns |
+
+- `struct_ptr` makes 20 memory accesses, about 95 ns of its 232 to 265 at
+  the cost per access above. The rest was not split further.
+- `mul64` with large values is large-integer arithmetic throughout.
+- A later version of the translator (commit `b774875`, on Pharo 15) gave the
+  same picture in two runs: 233 and 269 ns for `struct_ptr` with the
+  positive balance, 10,800 and 11,800 ns with the negative one.
+
+## The cliffs
+
+A value that leaves the SmallInteger range (61 bits, signed) becomes a heap
+object, and every operation on it costs 120 to 700 ns. Three ordinary things
+in C get there (measured):
+
+| What the C does | Why it leaves the range | Cost |
+|---|---|---|
+| A negative 32-bit value is widened to 64 bits | 64-bit values are kept unsigned, so -1 is 2^64 - 1 | `struct_ptr`: 232 ns with a positive balance, 16,200 to 20,800 ns with a negative one |
+| Two 32-bit values are multiplied and the product needs more than 60 bits (hashing) | The product is computed before it is wrapped | About 500 ns per multiplication |
+| 64-bit values really are beyond 2^60 | | `mul64`: 2,365 ns |
+
+The first two are properties of the translation and go away in the
+translator: 64-bit values kept signed stay small while their magnitude is
+small, and a multiplication that can overflow is done in 16-bit halves. The
+third needs the VM.
+
+## Steps
+
+In the order they are done. `mix_loop` is 255 rounds; the reference takes
+343 ns.
+
+| Step | Where | `mix_loop` | Other effects | Kind |
+|---|---|---|---|---|
+| Today | | 6,174 ns, 18 times the reference | | Measured |
+| 1. Keep 64-bit values signed. Multiply in 16-bit halves when the product can exceed 60 bits | Translator | Unchanged | Adding to a negative 64-bit value: about 600 ns to 0.7 ns. An overflowing 32-bit multiplication: 500 ns to 14 ns. `struct_ptr` with a negative balance should cost what it costs with a positive one | The single operations are measured; the whole function is reasoning |
+| 2. Leave values that are used once on the expression stack. Wrap only where the range matters. Branch on a comparison without storing its result | Translator | 4,921 ns, 14 times | Fewer temporaries, against the limit of 63 | Measured on methods written by hand |
+| 3. Compile arithmetic between two variables inline: `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:` | JIT | 1,900 to 2,400 ns after step 2, 6 to 7 times; 4,200 to 4,350 ns without step 2 | Every Pharo program gains, not only translated code | Model |
+| 4. Instructions for memory access, and for 64-bit values as pairs of 32-bit halves | VM and translator | Unchanged | A load: 4.4 ns to under 1 ns. `mul64` with large values: 2,365 ns to about 26 ns. `struct_ptr`: about 100 ns | Model for the load and for `mul64`; reasoning for `struct_ptr` |
+
+Notes on the steps:
+
+- Step 2 hardly helps on the released VM by itself: keeping values on the
+  stack changed nothing (5,358 and 5,367 ns), putting off the wrap gave the
+  gain. It is done before step 3 because the model says that without sends,
+  values on the stack are worth a factor of two. The suspected reason
+  (reasoning): a value that goes through a frame slot waits for the store to
+  be forwarded to the load, and a chain of such values is what the loop then
+  waits for.
+- Step 3 keeps the checks. In the model, inlined arithmetic with tag and
+  overflow checks (1,900 to 2,400 ns) is as fast as instructions without
+  checks (2,350 to 2,620 ns). So arithmetic needs no new instructions, and
+  the change is one that upstream can use: it changes how existing bytecodes
+  are compiled, not what they mean.
+- Step 4 is what does need new instructions, because the meaning is new: a
+  load without a send, a 32-bit multiplication that never produces a large
+  integer, and arithmetic on a 64-bit value held as two halves.
+  ([vm-changes.md](vm-changes.md#proposed-instruction-set).)
+
+## The ceiling
+
+With the JIT in its present shape (only the expression stack in registers,
+temporaries in the frame, every value tagged), a loop of 32-bit arithmetic
+stops at about 2,000 ns for `mix_loop`: 6 times the reference, 3.7 times what
+clang makes of the same C for this processor (510 to 570 ns). All of this is
+the model.
+
+| Shape of machine code | `mix_loop` | Kind |
+|---|---|---|
+| Arithmetic inlined, values on the expression stack | 1,900 to 2,600 ns | Model |
+| Also the temporaries of a loop in registers, values still tagged | 2,000 to 2,300 ns | Model |
+| Untagged values in registers: what clang emits | 510 to 570 ns | Measured, as native code |
+
+What is left after step 3 is the tagging and untagging around every
+operation, and loop-carried values that pass through the frame. Putting
+temporaries into registers while values stay tagged gains nothing in the
+model, and would mean rebuilding the JIT's register allocation; it is not
+planned.
+
+## Not taken: whole functions as native code
+
+Going below the ceiling means untagged values in registers across a whole
+function. That is an optimizing compiler, and the available one is LLVM:
+either the VM gets an instruction that enters native code for a whole
+function, or LLVM's output is placed in the VM's code zone.
+
+It would bring `mix_loop` to within 1.5 to 1.7 times of the reference
+(clang's native code, measured). It is not planned, because of what would be
+lost:
+
+- A translated function is bytecode today. The debugger steps through it,
+  the image saves it, and a VM without our changes runs it, more slowly.
+  Native code has none of the three: there is no bytecode to step through,
+  machine code is not part of an image and would have to be produced again
+  at every start or kept in a file next to the image, and it only runs on
+  the processor it was made for.
+- The result would be a loader for native code inside the VM. The project
+  adds the Pharo VM to the kernel as an architecture
+  ([README](../../README.md)); running the kernel as native code inside a
+  host process is what User Mode Linux and LKL already do
+  ([prior-art.md](prior-art.md)).
+
+The steps above keep all three properties. Step 4 needs a VM that has the
+instructions, and the translator keeps a second encoding for VMs that do not
+([vm-changes.md](vm-changes.md#choosing-the-encoding)).
+
+## What this means for booting
+
+Reasoning, and rough.
+
+No instruction count for booting a small kernel configuration was measured
+here; no kernel image that could be run under an emulator was at hand. One
+outside figure was found: the documentation of the rvsim simulator reports
+315 to 379 million instructions retired from reset to a BusyBox shell, for
+Linux 6.6.44 with Buildroot's default configuration on RISC-V, OpenSBI
+included (<https://willmccallion.github.io/rvsim/examples/linux-boot>). That
+is another architecture and not a minimal configuration.
+
+- At today's 2 to 5 ns per operation, 350 million operations are one to two
+  seconds. Translated code is not too slow to boot.
+- The cliffs decide. If 1% of the operations reached large integers, that
+  alone would add about two seconds; a hot loop that sits on a cliff adds
+  far more.
+- Methods the JIT does not compile run in the interpreter, measured at about
+  five times slower on a simple loop
+  ([measurements](../measurements.md#the-jit-literal-limit)). How many kernel
+  functions that concerns is not known.
+
+Proposed targets, to be revised when the first boot time exists: a loop of
+32-bit arithmetic within 7 times of the reference, and no operation that
+costs more than 50 ns.
+
+## Order, and when to step back
+
+1. Translator: 64-bit values signed, overflowing multiplications split. The
+   cliffs go away on a released VM. Check: `struct_ptr` with a negative
+   balance costs what it costs with a positive one.
+2. Translator: values on the expression stack, late wrap, comparison joined
+   to its branch. Check: `mix_loop` at or below 5,000 ns. If the JIT refuses
+   methods in this shape, the affected values go back into temporaries.
+3. JIT: one operation first, `+` between two variables, measured on
+   `mix_loop`. If steps 2 and 3 together do not bring it below 3,000 ns, the
+   model was wrong about this JIT; arithmetic is then left alone and the
+   work moves to step 4, whose gains do not rest on the model alone (a send
+   and a large integer removed are measured costs).
+4. VM: memory access, then the 64-bit instructions.
+
+## Not verified
+
+- Everything marked "model" is clang's code for a C rendering of the
+  machine code, not the output of a JIT. The model of today's code matched
+  the measured time within about 10%, but it assumes four sends per round
+  and the real code has seven, so the agreement is partly luck.
+- How the time of `struct_ptr` and `func_ptr` divides beyond the memory
+  accesses.
+- The share of kernel operations that reach large integers, and the share of
+  kernel functions the JIT does not compile.
+- The number of instructions a small kernel configuration executes until
+  init.
+- Reusing temporaries and pushing constants with a bytecode instead of a
+  literal were not timed. Both matter for the method limits rather than for
+  speed.
+- Whether the JIT accepts methods in which values stay on the expression
+  stack across the instructions of a basic block as freely as step 2 needs.
+- Effort. No step has been started.

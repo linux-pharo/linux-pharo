@@ -7,7 +7,9 @@ VM that lacks them, and how the fork stays close to upstream.
 State: one change is published on the
 [`linux-pharo` branch](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo)
 of the fork: a higher JIT literal limit, with its effect measured. No
-instruction has been added. Everything under "Proposed" is **not verified**. Statements
+instruction has been added. What each change is expected to buy, and the
+order of the work across the translator and the VM, is in
+[performance.md](performance.md). Everything under "Proposed" is **not verified**. Statements
 under "Verified" were read in the sources of
 [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm) on its
 default branch `pharo-12` (classes are files in
@@ -24,6 +26,7 @@ Why the VM is changed at all:
 | Inlined-primitive sets | The form of Sista V1 bytecode 248 with the top bit of its second byte set: an operation in the middle of an expression, without a send. Two bits select a set | Has to be written | Interpreter: `StackInterpreter>>callPrimitiveBytecode`. JIT: `StackToRegisterMappingCogit>>genCallPrimitiveBytecode` | Arithmetic and memory access: operations of a few machine instructions |
 | Numbered primitives | Attached to a method; costs one send | Exists when written | Tables in `StackInterpreter class>>initializePrimitiveTable` and `Cogit class>>initializePrimitiveTable`; bodies in `InterpreterPrimitives` or `StackInterpreterPrimitives`; JIT in the `CogObjectRepresentation` hierarchy | Operations where one send does not matter |
 | External plugins | Named primitives, written in C by hand | None | Under `plugins/` | Devices: disk, terminal |
+| The JIT's code for existing bytecodes | How a bytecode that already exists is compiled; its meaning does not change | Is the change | `StackToRegisterMappingCogit>>genSpecialSelectorArithmetic` and the bytecode table of the same class | Arithmetic between two variables, which is a send today |
 | JIT limits | Constants fixed when the VM is built | Not applicable | `Cogit class>>initializeMiscConstants`, `CogMethod class>>initialize`; options are passed by `PharoVMMaker>>generate:memoryManager:compilerClass:` | The literal limit, the machine-code size limit |
 
 Verified:
@@ -43,22 +46,43 @@ Verified:
 - The table of numbered primitives ends at 660
   (`MaxPrimitiveIndex := 660`; 660 itself always fails).
 
-Proposed: the core of the work is the inlined-primitive layer. Take the
-unused set 2 as the instruction set for kernel C. It cannot collide with
-ordinary Pharo methods, and the JIT can emit a few machine instructions in
-the middle of an expression.
+- The JIT compiles `+`, `-`, `bitAnd:` and `bitOr:` inline only when one
+  operand is a constant SmallInteger; between two variables it emits a send
+  (`StackToRegisterMappingCogit>>genSpecialSelectorArithmetic`: `(argIsInt
+  or: [rcvrIsInt]) ifFalse: [^self genSpecialSelectorSend]`). `*`, `/`,
+  `\\`, `bitShift:` and `//` are always sends (the bytecode table of the
+  same class). `bitXor:` has no special bytecode. The machine code of a
+  translated method shows the same
+  ([measurements](../measurements.md#the-jits-machine-code)).
+
+Proposed: two layers carry the work.
+
+- Arithmetic goes into the JIT's code for existing bytecodes. Sends are 60%
+  of the time of a 32-bit loop, and in a model, inline arithmetic that keeps
+  its checks is as fast as new instructions without checks
+  ([performance.md](performance.md#steps)). Nothing new has to be encoded,
+  every Pharo program gains, and the change can be offered upstream.
+- What has a new meaning goes into the inlined-primitive layer: memory
+  access without a send, a multiplication that never produces a large
+  integer, 64-bit values as two halves. Take the unused set 2 as the
+  instruction set for kernel C. It cannot collide with ordinary Pharo
+  methods, and the JIT can emit a few machine instructions in the middle of
+  an expression.
 
 ## Candidates
 
-In order of expected effect. The "today" column cites single rough
-measurements ([measurements](../measurements.md)); the "expected effect"
-column is not verified.
+In the order they are planned. The "today" column is measured
+([measurements](../measurements.md#where-the-time-goes)). The "expected
+effect" column is not verified: where it cites a model, the machine code was
+written in C and timed, which is not a changed VM
+([performance.md](performance.md)).
 
 | Candidate | Today | Layer | On a VM without it | Expected effect |
 |---|---|---|---|---|
-| Linear memory access | A send and five checks (receiver immediate? index a SmallInteger? byte object? size, bounds), about 10 ns | Inlined primitives | The `uint32AtOffset:` family of primitives | Several times faster. Kernel code is dense with loads and stores, so this is the largest effect overall |
-| 32-bit multiply and sign conversion | The product becomes a large integer, about 520 ns. Splitting into 16-bit halves avoids that at four times the instructions | Inlined primitives | The split multiplication | Close to 100 times for multiplication. Small for add-and-wrap, which is already fast |
-| 64-bit arithmetic | Large integers beyond 2^60 | Inlined primitives: pairs of 32-bit halves plus a multiply-high | Large integers | Depends on how often values exceed 2^60; to be measured first |
+| Arithmetic between two variables | `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:`, are sends: 1.7 to 2.7 ns each, against 0.7 ns for an inlined operation. They are 60% of the time of a 32-bit loop | The JIT's code for existing bytecodes | The same bytecode, compiled to sends | Model: the loop goes from 18 times the WebAssembly reference to 6 or 7 times, once the translator keeps values on the expression stack |
+| Linear memory access | A send and five checks (receiver immediate? index a SmallInteger? byte object? size, bounds): 4.4 ns for a load, 5.1 ns for a store | Inlined primitives | The `uint32AtOffset:` family of primitives | Model: a load under 1 ns. Kernel code is dense with loads and stores |
+| 32-bit multiplication whose product needs more than 60 bits | The product becomes a large integer, 500 to 640 ns. Splitting into 16-bit halves in the translator costs about 14 ns | Inlined primitives | The split multiplication | From 14 ns to the cost of one inline operation. Small, once the translator splits |
+| 64-bit arithmetic | Large integers beyond 2^60: 120 to 700 ns per operation, 2,365 ns for the test function `mul64` | Inlined primitives: pairs of 32-bit halves plus a multiply-high | Large integers | Model: `mul64` at about 26 ns. How often kernel values exceed 2^60 is not known |
 | The JIT's literal limit | 60; a method beyond it is interpreted, [measured](../measurements.md#the-jit-literal-limit) at about five times slower on a simple loop | A limit constant | The interpreter | Measured for the loop: raising the limit to 255 removes the slowdown up to 255 literals. For the kernel it depends on how many functions exceed 60 |
 | The JIT's machine-code size limit | 65,535 bytes | A limit constant, and the width of a field in the method header structure | The interpreter | Depends on how many functions exceed it |
 | An interrupt entry | A high-priority process and a flag ([kernel-port.md](kernel-port.md#delivering-interrupts)) | A hook at the interpreter's event check that calls a fixed method | Poll the flag at fixed points | Not speed but shape: closer to a real machine's interrupt |
@@ -66,8 +90,14 @@ column is not verified.
 | The frame limit of 56 | Temporaries plus stack | No change; spill to a temp vector | | Not worth it: it reaches into the image's conventions and the size of contexts |
 
 Proposed order: a limit constant first (the smallest change, to settle how a
-change is built, tested and measured; this is the change that exists), then memory
-access, then multiplication. The order is an
+change is built, tested and measured; this is the change that exists), then
+arithmetic between two variables in the JIT, then memory access, then the
+64-bit instructions and the multiplication. Two changes to the translator
+come before any of the arithmetic work, because they need no VM: keeping
+64-bit values signed, which removes the worst slowness on a released VM, and
+keeping values on the expression stack, without which inline arithmetic
+gains little. The reasons and the numbers are in
+[performance.md](performance.md#steps). The order is an
 [open question](../decisions/0006-change-the-vm-too.md#open).
 
 ## Proposed instruction set
@@ -81,17 +111,25 @@ set, instruction numbers would be grouped in thousands by argument count.
 | Store 8, 16, 32 bits | address, value | Write to linear memory |
 | Multiply 32 x 32, low half | two values | The low 32 bits of the product |
 | Multiply 32 x 32, high half, unsigned and signed | two values | The high 32 bits; used for 64-bit multiplication and division by constants |
-| Wrap to 32 bits | one value | Same as `bitAnd: 16rFFFFFFFF`; placed after add and subtract |
-| To signed, to unsigned | one value | Map values at or above 2^31 to negative, and back |
+| Add, subtract, multiply, shift, compare, divide on 64-bit values | two values, each as a high and a low 32-bit half | The result as two halves. Whether one instruction pushes both halves or there is one instruction per half is not decided |
 | Disable, enable, test interrupts | none | The machine's "interrupts enabled" state lives in a VM variable |
+
+Wrapping to 32 bits and converting between signed and unsigned need no
+instruction: they are `bitAnd:`, a comparison and a subtraction with
+constants, which the JIT already compiles inline. Exclusive or is undecided:
+`bitXor:` has no special bytecode, so compiling it inline means either that
+the JIT recognizes the selector at an ordinary send, or that exclusive or
+becomes an instruction of this set.
 
 Linear memory stays a pinned `ByteArray`, registered in a fixed slot known to
 the VM (an entry of the special objects array), so that saving the image
 still saves the kernel's memory. The address check becomes one comparison
 against the registered size.
 
-64-bit values: whether a pair of 32-bit halves or a single SmallInteger
-(while it fits) is faster will be measured. A raw 64-bit value cannot simply
+64-bit values: the translator keeps them in one SmallInteger while they
+fit, signed, so that small negative values fit too. Whether values that do
+not fit become pairs of 32-bit halves everywhere, or only where the
+translator can tell, will be measured. A raw 64-bit value cannot simply
 be kept in a temporary, because the garbage collector scans frame slots and
 expects tagged values.
 
@@ -131,7 +169,13 @@ Proposed:
 - Generators keep the expression stack in registers and emit a few
   instructions, in the way
   `StackToRegisterMappingCogit>>genSpecialSelectorArithmetic` does for `+`
-  and `bitAnd:`.
+  and `bitAnd:` when one operand is a constant.
+- Arithmetic between two variables: the same method, extended to the case
+  where neither operand is a constant. It tests the tags of both operands,
+  does the operation with its overflow check, and falls back to the send it
+  emits today when a test fails. `*` and `bitShift:` get the same treatment.
+  The meaning of the bytecodes does not change, which is what makes the
+  change usable upstream.
 
 ## Choosing the encoding
 
@@ -224,6 +268,8 @@ an [open question](../decisions/0007-pharo-vm-fork-rebased-branch.md#open)):
   needs a newer VM than the one the issue names.
 - The build stops at a confirmation prompt when generated C from an earlier
   run is still there (`VMMaker>>needsToRegenerateInterpreterFile`).
+- Inline arithmetic between two variables (above), once it exists and is
+  measured on ordinary Pharo code as well.
 - The JIT's literal limit can only be set when the VM is built. The VM has a
   variable for it (`maxLiteralCountForCompile` in `CoInterpreter`), but
   nothing outside the simulator sets it; a VM parameter would make it
@@ -279,6 +325,9 @@ Notes:
 
 ## Not verified
 
+- That the JIT can be brought to emit the machine code the model assumes for
+  inline arithmetic, and what the extra inline code does to the size of
+  compiled methods.
 - Why the literal limit is 60, and what raising it does to the use of the
   code zone and to garbage collection times.
 - Whether a fixed method can be called safely from the interpreter's event

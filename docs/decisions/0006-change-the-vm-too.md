@@ -55,7 +55,11 @@ is [0007](0007-pharo-vm-fork-rebased-branch.md).
 
 The order of the additions. The recommendation is: first a limit constant
 (the smallest change, to settle how a change is built, tested and measured),
-then memory access (the largest expected effect), then multiplication.
+then inline arithmetic between two variables in the JIT, then memory access,
+then the 64-bit instructions and multiplication. Measurements moved
+arithmetic to the front: its sends are 60% of the time of a 32-bit loop, and
+it needs no new instruction
+([performance](../design/performance.md#steps)).
 
 ## When to turn back
 
