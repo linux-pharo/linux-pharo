@@ -47,6 +47,19 @@ How the repositories are tied together:
   that only grow (`llvm2pharo`, the entry) are never force-pushed.
 - No git submodules: a rebase would remove the commit a submodule points at,
   and a submodule would pull the kernel with its whole history.
+- The kernel fork is fetched shallow, only the commits on top of the
+  version tag. torvalds/linux is about 6.7 GB on GitHub. This is how
+  Linux/Wasm's
+  [build script](https://github.com/joelseverin/linux-wasm/blob/master/linux-wasm.sh)
+  fetches its forks:
+
+  ```sh
+  git clone -b pharo-7.0 --shallow-exclude=v7.0 --single-branch --no-tags https://github.com/linux-pharo/linux.git
+  git -C linux fetch --deepen=1 --no-tags
+  ```
+
+How other projects split their repositories is compared in
+[design/prior-art.md](../design/prior-art.md#how-others-split-their-repositories).
 
 Working plan for the license of the Pharo side: MIT, as Pharo and pharo-vm
 are. MIT code can be distributed together with GPL code, so a built

@@ -117,6 +117,19 @@ contexts, so `arch/pharo` should be able to have a plain `switch_to` on one
 CPU. That expectation is the central bet of the design and has not been
 tested ([machine.md](machine.md#scheduling-and-interrupts)).
 
+## How others split their repositories
+
+Looked up on GitHub on 2026-12-31 (repository metadata and directory
+listings). What we take from each is our conclusion.
+
+| Project | Split | What we take |
+|---|---|---|
+| Linux/Wasm | Three: [linux-wasm](https://github.com/joelseverin/linux-wasm) (new: build script, runtime, patches for musl and busybox), [linux](https://github.com/joelseverin/linux) (fork; one branch per kernel version such as `wasm-6.19.3`, which is 8 commits on top of the tag v6.19.3), [llvm](https://github.com/joelseverin/llvm) (fork; changes to wasm-ld and the assembler). Versions are pinned by branch names inside the script | An entry repository next to the forks, a branch per kernel version, shallow fetching |
+| LKL | One: [lkl/linux](https://github.com/lkl/linux), a kernel fork that contains `arch/lkl` and `tools/lkl` (the host side and tests) | A change across the boundary is one commit. The tool is buried in the kernel tree, so this is only our fallback |
+| llvm-mos | [llvm-mos](https://github.com/llvm-mos/llvm-mos) (LLVM with a new target, about 3.3 GB) and [llvm-mos-sdk](https://github.com/llvm-mos/llvm-mos-sdk) (runtime, about 21 MB) | The shape after a backend exists: a fork of LLVM in front, loader and runtime behind |
+| Cheerp | [cheerp-compiler](https://github.com/leaningtech/cheerp-compiler) is active; the earlier separate `cheerp-llvm` and `cheerp-clang` repositories are archived | Do not split too finely (that they were merged for this reason is our reading) |
+| Sulong, llvm-cbe, wasi-sdk | Sulong is a directory inside [oracle/graal](https://github.com/oracle/graal). [llvm-cbe](https://github.com/JuliaHubOSS/llvm-cbe) is a small repository built against an installed LLVM. [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) points at llvm-project with a submodule | A tool that uses LLVM can be a small repository of its own, without a copy of LLVM |
+
 ## C on another VM
 
 - [Sulong](https://github.com/oracle/graal/blob/master/sulong/README.md)
