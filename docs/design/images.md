@@ -185,8 +185,10 @@ small program in bitcode. Same machine, same way of measuring.
   started. A run image has no translator, and the boot ends there (above).
   Programs have to arrive as method files as well, placed where the kernel
   puts their variables; kind 1 of the format is set aside for that and
-  nothing of it is written. Until then the kernel with an init boots only
-  in the tool image, and so does CI.
+  nothing of it is written
+  ([0021](../decisions/0021-programs-as-method-files.md) proposes how).
+  Until then the kernel with an init boots only in the tool image, and so
+  does CI.
 - **Be made by `build.sh`.** The scripts are in `tools/boot`; the build at
   the root of the repository and the workflow that checks the boot do not
   call them.
