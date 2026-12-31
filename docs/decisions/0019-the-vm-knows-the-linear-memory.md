@@ -1,8 +1,9 @@
 # 0019 Memory access: the VM knows which object is the memory
 
 - Date: 2027-01-01
-- Status: Proposed
-- Decided by: not decided; proposed after the first way of making memory
+- Status: Working plan, option 3 is built and measured next
+- Decided by: two independent reviews that agreed (the maintainer delegates
+  choices of this kind to them), after the first way of making memory
   access faster was built and measured
   ([experiment](../../experiments/jit-inline-memory-access.md))
 
@@ -110,7 +111,7 @@ interpreter and in the JIT, against the registered memory.
   method file ([0016](0016-the-method-file.md) keeps the portable encoding
   always there), and methods that a released VM cannot run.
 
-## Recommendation
+## Decision
 
 **Option 3**, as the next thing to build and measure; option 2 is not
 published by itself.
@@ -131,6 +132,15 @@ Adopt option 3 if, measured as option 2 was (both machines, the two VMs in
 turn): a 32-bit load is at most half of today's, the answers are the same,
 `checks/kernel-lib` passes, and the kernel's part of the boot is not
 slower than today's at the default code zone.
+
+It is measured before it is made safe: first a registration that does
+not yet follow the object when it moves or is saved, to see the time of a
+load and of the boot. The fast path is measured in two places. In place of
+the send, about 13 instructions stand at every access; judged by what
+option 2 did to the boot, that may already be too much for the default code
+zone. At the head of the accessor's machine code, an access stays two
+instructions long, and the interpreter's primitive can make the same short
+test.
 
 Whatever is chosen here, the code zone is worth a look by itself: 16 MB in
 place of the default halves the kernel's part of the boot on the VM as it

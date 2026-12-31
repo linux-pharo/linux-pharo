@@ -1,9 +1,10 @@
 # 0021 User programs as method files: the base is added where a variable is used
 
 - Date: 2027-01-01
-- Status: Proposed
-- Decided by: not decided; proposed when the kernel first booted in the run
-  image and stopped at its init
+- Status: Working plan, option 1
+- Decided by: two independent reviews that agreed (the maintainer delegates
+  choices of this kind to them); proposed when the kernel first booted in
+  the run image and stopped at its init
 
 ## Context
 
@@ -144,9 +145,9 @@ addresses. But what is built here, code that holds no address of its own
 data and a base in the running program, is the first part of that road
 too, should `fork` ever turn to it.
 
-## Proposal
+## Decision
 
-Take option 1, in steps that each leave everything working:
+Option 1, in steps that each leave everything working:
 
 1. The translator can form addresses from a base, as a setting of the
    module compiler. Tried and measured, above; the trial is not yet fit
@@ -157,6 +158,19 @@ Take option 1, in steps that each leave everything working:
 3. Kind 1 of the method file, and `build.sh` packs `/init` as one. The run
    image then starts the init, and the comparison of the two images goes
    on past `Run /init as init process`.
+
+Two precautions belong to the first step:
+
+- While translating, count how deep each function stacks its arguments.
+  The addition makes a call one deeper, and a call of 15 arguments may then
+  not fit into a method. Such a function, and one that names the same
+  variable again and again in a loop, adds the base once at its start and
+  keeps the sum. One translation of busybox and of the kernel shows how
+  many there are.
+- The checks run programs with their variables moved, and with nothing
+  readable where the variables were compiled for. An address in the data
+  that the list missed then stops the program, where it would otherwise
+  read the wrong place and say nothing.
 
 ## If it does not work out
 
