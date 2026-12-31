@@ -1,0 +1,238 @@
+# Log
+
+Dated notes on what was tried and what changed, oldest first under each
+heading. Failures and changes of direction stay in. The first section is for
+the project as a whole; the others are one per repository.
+
+Reasons behind the turns are written out in
+[decisions/](decisions/README.md); numbers are in
+[measurements.md](measurements.md).
+
+## Project
+
+### 2026-12-31
+
+The whole first day, in order.
+
+- **The idea.** Add the Pharo VM to Linux as an architecture, `arch/pharo`,
+  so that the kernel boots inside a Pharo image. Two things it is not: a CPU
+  emulator written in Pharo that boots a normal kernel, and ordinary use of
+  Pharo on Linux.
+- **Survey.** Read how User Mode Linux, LKL and the Linux/Wasm port put a
+  hosted kernel into `arch/`, and what the Pharo VM offers as a machine
+  ([design/prior-art.md](design/prior-art.md),
+  [design/machine.md](design/machine.md)). The result was that LKL is the
+  model for the host side and Linux/Wasm the model for building the kernel
+  for something that is not machine code.
+- **First route: through WebAssembly.** Linux/Wasm already compiles the
+  kernel to wasm, so the first plan was to translate wasm functions to Pharo
+  methods. It was chosen because it was the fastest and safest way to a boot.
+- **Turn 1: LLVM instead of WebAssembly.** The maintainer suggested that
+  going through LLVM looked more interesting and the result more meaningful.
+  Judged again with "how interesting" and "what is it worth to others" added
+  to speed and safety, the plan changed: nothing but the program sits between
+  C and Pharo, and the translator is useful outside the kernel. WebAssembly
+  stays as the reference to check results against, and as a fallback
+  ([0001](decisions/0001-read-llvm-ir-not-wasm.md)).
+- **Two ways through LLVM.** Read LLVM IR from Pharo now; decide on a real
+  `--target=pharo` backend after the kernel runs
+  ([0002](decisions/0002-llvm-backend-later.md)). The triple is borrowed from
+  wasm32 ([0005](decisions/0005-borrow-the-wasm32-triple.md)).
+- **Small experiments** done while writing the design: libLLVM answered FFI
+  calls from Pharo; a loop with two entry points, built from raw jumps, gave
+  the right results under the JIT; `opt -passes=reg2mem` removed all phi
+  nodes from a test function. Whether the whole kernel can be compiled to
+  bitcode was not tried.
+- **Turn 2: change the VM as well.** The next proposal was to keep the stock
+  VM and aim for a small init, because that shows something running soonest
+  and works with anyone's Pharo. The maintainer judged that changing the VM
+  too was the stronger plan overall. The measurements agreed once they were
+  looked at that way: a multiplication that overflows into a large integer
+  costs about 520 ns against about 10 ns for a memory access, and the JIT
+  gives up on methods with more than 60 literals. The proposal had again
+  leaned towards "fast and safe"
+  ([0006](decisions/0006-change-the-vm-too.md)).
+- **Where the VM changes live.** The maintainer already has pull requests
+  going into pharo-vm and asked for a branch that can catch up with upstream
+  by rebase. Decided: a fork under the project's organization, one branch,
+  rebased ([0007](decisions/0007-pharo-vm-fork-rebased-branch.md)).
+- **Images.** The maintainer asked whether the standard image is not too
+  heavy. Measured: 60 MB and about 4 s to start against 8.4 MB and about
+  0.3 s for the minimal image that Pharo publishes. Plan: a tool image and a
+  run image ([0003](decisions/0003-two-images.md)).
+- **Repositories.** Redrawn from scratch after turn 2 and the image plan:
+  four repositories, the translator on its own from the start
+  ([0008](decisions/0008-four-repositories.md)). A correction made on the
+  way: Linux/Wasm consists of three repositories, not two; it also has a fork
+  of LLVM.
+- **Turn 3: public from the first day.** The proposal was to publish the
+  translator once its first function ran. The maintainer asked why not
+  everything from the start, since this process is what the history should
+  keep ([0009](decisions/0009-public-from-the-first-day.md)).
+- **Scope.** "llvm2pharo" suggests that other languages work too. A first
+  answer went in that direction (C++, Rust, what each would need). The
+  maintainer cut it back: stop at what Linux needs
+  ([0004](decisions/0004-scope-is-what-linux-needs.md)).
+- **Turn 4: the name.** The project was called pharo-linux until now. With
+  the outline visible and no repository created yet, the organization was
+  renamed to linux-pharo, and then the VM branch and every working name with
+  it ([0011](decisions/0011-the-name-is-linux-pharo.md)).
+- **First repository published:** llvm2pharo.
+- **Turn 5: one place for documentation.** Decision records and the log had
+  started in llvm2pharo. They were moved to a new entry repository, created
+  earlier than planned for this purpose
+  ([0010](decisions/0010-documentation-lives-here.md)). The same day:
+  everything public is written in English
+  ([0009](decisions/0009-public-from-the-first-day.md)).
+
+A pattern worth noting from this day: three times the working proposal was
+the quickest and safest option, and three times the maintainer chose the
+option with the more valuable result. The decision records now state the
+yardstick explicitly: speed, certainty, interest, and worth to others.
+
+## llvm2pharo
+
+Repository: <https://github.com/linux-pharo/llvm2pharo>
+
+### 2026-12-31
+
+These entries were written in llvm2pharo's own `docs/log.md` and moved here.
+
+- First code: the binding to libLLVM and the bitcode reader. LLVM references
+  are passed over the FFI as plain integers, not as `ExternalAddress`
+  objects. They are opaque anyway, and integers are cheap dictionary keys.
+- The diagnostic handler of the LLVM context is an FFI callback. It works on
+  Linux aarch64, and gives the reason when a file cannot be read ("Invalid
+  bitcode signature") instead of a line on stderr.
+- **Loading failed at first** on Linux aarch64: Pharo 14 needs VM 10.3.9 for
+  UUIDs, the newest prebuilt VM for this platform is 10.2.1, and Monticello
+  creates a UUID for every package it loads from Tonel. `scripts/load.st`
+  now installs a fallback in the unsaved image. This goes away with a newer VM.
+- Bitcode from a newer producer: rustc 1.99.1 (LLVM 23.1.1) output for a
+  two-instruction function was refused by `llvm-dis` 21 and 22 ("Invalid
+  summary version 14"), but libLLVM 21.1 and 22.1 read it through
+  `LLVMParseBitcodeInContext2`, which does not parse the summary. Larger
+  files from a newer producer can still fail on unknown attribute kinds, so
+  the rule stays: read with a libLLVM as new as the writer.
+- Loading the three packages and reading the test bitcode takes under two
+  seconds on this machine; the FFI walk is not a bottleneck at this size.
+- Published. The first commit message still names the project pharo-linux;
+  the second commit is the rename. At that point nothing was translated to
+  methods.
+- The first translation works: the four functions of `tests/c/basics.c` give
+  the reference's results for 1,000 inputs each. It worked on the first run
+  of the comparison, which says more about the size of the functions than
+  about the translator; the instruction set it covers is tiny.
+- Built with `OCIRBuilder`. Two things were not as planned:
+  - Its jump labels are single-use: `jumpAheadTarget:` resolves one pending
+    jump and `jumpBackTo:` consumes one announced target. A block entered by
+    several branches needs the target announced once per branch. That is
+    enough for arbitrary control flow, including loops with two entries.
+  - `pushLiteral:` puts every integer except a few special ones in the
+    literal frame. The plan was to push constants with the push-integer
+    bytecode and keep literals for selectors, because the JIT does not
+    compile methods with more than 60 literals. A function with many
+    distinct constants will hit that limit until the tool emits those
+    bytecodes itself.
+- One measurement, one run, on a shared machine (`scripts/measure.sh`; the
+  reference is node calling the WebAssembly export in a loop):
+
+  | Case | Pharo method | WebAssembly in node |
+  |---|---|---|
+  | `mix_loop`, 255 rounds | 6,150 ns | 342 ns |
+  | `mix_loop`, 0 rounds | 66 ns | |
+  | `struct_ptr` | 2,790 ns | 30 ns |
+  | `func_ptr` | 143 ns | 16 ns |
+  | `mul64`, small values | 588 ns | |
+  | `mul64`, large values | 2,430 ns | 17 ns |
+
+  32-bit code is about 20 times slower than the reference. 64-bit code is
+  about 100 times slower even when the values are small: the wrap-around is
+  `bitAnd: 16rFFFFFFFFFFFFFFFF`, that mask is a LargePositiveInteger, and
+  `bitAnd:` with a large integer argument leaves the fast path whatever the
+  receiver is. `struct_ptr` is slow for the same reason, not because of its
+  memory accesses.
+- Isolated the 64-bit cost (`scripts/measure.sh` now times it): adding two
+  small integers and wrapping with `bitAnd:` takes about 2 to 3 ns with the
+  32-bit mask and about 205 ns with the 64-bit mask, on values that never
+  leave the SmallInteger range.
+- **Changed**: for types wider than 60 bits the wrap is now behind a test. A
+  sum or product that is still a SmallInteger needs no wrap; a difference or
+  a sign-extended value needs one only when negative. Same run conditions:
+
+  | Case | Before | After |
+  |---|---|---|
+  | `struct_ptr` | 2,400 ns | 280 ns |
+  | `mul64`, small values | 495 ns | 70 ns |
+  | `mul64`, large values | 2,093 ns | 2,433 ns |
+
+  Values at or above 2^60 are still large integers and still slow. A negative
+  64-bit number is always one of those in this unsigned representation;
+  whether 64-bit values should be kept signed instead is open.
+- The translated methods are small next to the method limits (63
+  temporaries, 60 literals for the JIT): the largest, `mix_loop`, has 43
+  temporaries, 13 literals and 306 bytes of bytecode. It has 47 instructions;
+  kernel functions are routinely larger, so sharing temporaries between
+  values that are not alive at the same time comes next after coverage.
+
+Entries up to here correspond to llvm2pharo commit `5dc5939`.
+
+## pharo-vm
+
+Repository: planned (`linux-pharo/pharo-vm`, a fork of
+[pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm)). The
+work so far is local.
+
+### 2026-12-31
+
+- **Building upstream as documented failed** on Linux aarch64, for two
+  reasons. The build downloads a VM to run the code generator, and the file
+  it names for this platform (`PharoVM-10.3.2-b8793dd2-Linux-aarch64-bin.zip`
+  in `cmake/vmmaker.cmake`) is not on the download server (HTTP 404). The
+  newest prebuilt VM that is there is 10.2.1, and the image that generates
+  the C code (a Pharo 14 snapshot) needs VM 10.3.9 or newer to create UUIDs;
+  loading the sources stopped with "Cannot generate UUID".
+- **Workaround:** pass the 10.2.1 VM with `-DGENERATE_PHARO_VM=`, prepare
+  the generator image by hand (`-DGENERATE_VMMAKER=OFF`), and replace
+  `ByteArray>>generateUUIDInPlace` in that image with one that fills in
+  random bytes before loading the sources. The replacement exists only in
+  the generator image; it is not part of the VM that gets built. The full
+  command is in [design/vm-changes.md](design/vm-changes.md#building-the-vm).
+- With that, upstream's default branch at commit `bba6d0e` built, and the
+  resulting VM started a Pharo 14 image and evaluated expressions. Built with
+  `-DBUILD_BUNDLE=OFF`, the VM does not find its plugins until the build
+  directory is added to `LD_LIBRARY_PATH`. Each `make` regenerates the C
+  code, even when nothing changed.
+- Confirmed in the sources: the generated C has `#define SistaVM 0`, so the
+  "inlined primitive" form of bytecode 248 is rejected by the interpreter of
+  a released VM, and the JIT rejects it in every configuration. The unused
+  instruction sets the design wants to use are therefore really unused.
+- **Measured the JIT literal limit** on the self-built upstream VM: the same
+  loop takes 47 ms in a method with 60 literals and 465 ms with 61. Past the
+  limit a method is interpreted and runs five to ten times slower
+  ([measurements](measurements.md#the-jit-literal-limit)).
+- First change on the local `linux-pharo` branch: raise the JIT literal
+  limit from 60 to 255 through the build options. It is one line. The
+  patched VM was still building when this entry was written, so there is no
+  "after" number yet. Nothing has been pushed.
+
+## linux-pharo
+
+Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
+
+### 2026-12-31
+
+- Created, earlier than planned, to hold the documentation
+  ([0010](decisions/0010-documentation-lives-here.md)). The design documents
+  were written from the project's working notes, reorganized for readers who
+  were not there; the decision records 0001 to 0005 and the llvm2pharo log
+  entries were moved in.
+- No build script, no `versions.lock`, no code yet.
+
+## linux
+
+Repository: planned (`linux-pharo/linux`, a fork of
+[torvalds/linux](https://github.com/torvalds/linux)).
+
+Nothing yet. No file of `arch/pharo` has been written. The design is in
+[design/kernel-port.md](design/kernel-port.md).
