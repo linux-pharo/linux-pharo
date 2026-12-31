@@ -1,0 +1,18 @@
+# name  argument types  ->  result type   (see drivers.c)
+check_lengths    i32 i32      -> i32
+check_compare    i32 i32 i32  -> i32
+check_search     i32 i32 i32  -> i32
+check_copy       i32 i32 i32  -> i32
+check_trim       i32 i32      -> i32
+check_sort       i32 i32      -> i32
+check_list_sort  i32 i32      -> i32
+check_bsearch    i32 i32      -> i32
+check_numbers    i32 i32 i32  -> i32
+check_options    i32 i32      -> i32
+check_hex        i32 i32      -> i32
+check_crc        i32 i32      -> i32
+check_division   i64 i64      -> i64
+check_roots      i32 i32      -> i32
+check_bitmaps    i32 i32 i32  -> i32
+check_print      i32 i64 i32  -> i32
+check_scan       i32 i32      -> i32

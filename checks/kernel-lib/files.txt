@@ -1,0 +1,21 @@
+# Files of the kernel's lib/ that are compiled, translated and compared.
+# One path per line, relative to the kernel tree.
+lib/ctype.c
+lib/string.c
+lib/string_helpers.c
+lib/sort.c
+lib/list_sort.c
+lib/bsearch.c
+lib/kstrtox.c
+lib/cmdline.c
+lib/hexdump.c
+lib/vsprintf.c
+lib/uuid.c
+lib/bitmap.c
+lib/find_bit.c
+lib/hweight.c
+lib/crc/crc16.c
+lib/crc/crc32-main.c
+lib/math/div64.c
+lib/math/gcd.c
+lib/math/int_sqrt.c

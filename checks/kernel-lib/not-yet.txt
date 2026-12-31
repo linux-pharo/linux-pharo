@@ -1,0 +1,6 @@
+# Functions of the compiled files that the translator does not handle yet.
+# Their bodies are taken out of the linked module before it is translated, so
+# that the rest can be checked. A call that reaches one fails loudly.
+#
+# name                      why
+mul_u64_add_u64_div_u64   # 128-bit multiplication and addition, llvm.ctlz
