@@ -1,0 +1,123 @@
+== chain 10 1 (copier full, child first)
+child: calls returned from 11
+child: errors 0
+parent: calls returned from 11
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 0, switches 1
+== chain 100 3 (copier full, child first)
+child: calls returned from 101
+child: errors 0
+parent: calls returned from 101
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 202, switches 203
+== chain 1000 3 (copier full, child first)
+child: calls returned from 1001
+child: errors 0
+parent: calls returned from 1001
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 2002, switches 2003
+== chain 10 3 (copier full, parent first)
+parent: calls returned from 11
+parent: errors 0
+child: calls returned from 11
+child: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 23, switches 23
+== chain 100 3 (copier chain, child first)
+child: calls returned from 101
+child: errors 0
+parent: calls returned from 101
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 202, switches 203
+== chain 10 4 (copier full, child first)
+child: calls returned from 11
+child: errors 0
+parent: calls returned from 11
+parent: errors 11
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 1
+kernel: forks 1, copies of memory 0, exchanges 0, switches 1
+== unwind (copier full, child first)
+child: returned through ensure 101
+child: ensure blocks run 1
+parent: returned through ensure 100
+parent: ensure blocks run 1
+child: caught 201
+child: ensure blocks run 2
+child: errors 0
+parent: caught 200
+parent: ensure blocks run 2
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 3 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 2, copies of memory 4, exchanges 0, switches 2
+== handler (copier full, child first)
+child: returned from handler block 301
+child: errors 0
+parent: returned from handler block 300
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 0, switches 1
+== block (copier full, child first)
+child: returned by block 402
+child: errors 0
+parent: returned by block 401
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 0, switches 1
+== jump (copier full, child first)
+child: longjmp passed 501
+child: errors 0
+parent: longjmp passed 500
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 0, switches 1
+== wide (copier full, child first)
+child: values kept 48
+child: errors 0
+parent: values kept 48
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 4, switches 5
+== ping 1000 65536 (copier full, child first)
+child: rounds counted 1000
+child: errors 0
+parent: rounds counted 1000
+parent: errors 0
+parent: child exited with 7
+kernel: task 2 ended with 7
+kernel: task 1 ended with 0
+kernel: forks 1, copies of memory 2, exchanges 2000, switches 2001
+== shell 100 65536 30 (copier full, child first)
+parent: commands run 100
+kernel: 101 tasks ended, 101 of them with 0
+kernel: forks 100, copies of memory 200, exchanges 0, switches 100
+== shell 100 65536 30 (copier full, parent first)
+parent: commands run 100
+kernel: 101 tasks ended, 101 of them with 0
+kernel: forks 100, copies of memory 200, exchanges 100, switches 100
