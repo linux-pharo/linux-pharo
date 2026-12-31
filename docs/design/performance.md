@@ -25,18 +25,22 @@ called from node.
 ## Summary
 
 - A loop of 32-bit arithmetic runs 18 times slower than the WebAssembly
-  reference. With the JIT in its present shape the floor is about 6 to 7
-  times (model).
-- 60% of that loop's time is sends. Arithmetic between two variables is a
-  send in the JIT's machine code; only arithmetic with a constant is inlined
-  (measured, and read in the machine code).
+  reference on the development machine, and 14.6 times slower on a quiet
+  machine with a newer processor. With the JIT in its present shape the
+  floor is about 6 to 7 times (model).
+- On the development machine 60% of that loop's time is sends; on the newer
+  processor sends are cheap and the split is different
+  ([below](#measured-again-on-a-quiet-machine)). Arithmetic between two
+  variables is a send in the JIT's machine code; only arithmetic with a
+  constant is inlined (measured, and read in the machine code).
 - The worst slowness is not the average but cliffs: any operation that
   reaches a large integer costs 120 to 700 ns, against 1 to 3 ns otherwise. A
   negative `int` widened to 64 bits is enough: `struct_ptr` goes from 232 ns
   to between 16,200 and 20,800 ns per call when the balance is negative
   (measured).
 - Two of the four steps need no VM change, and the first removes the cliffs
-  on a released VM.
+  on a released VM. It is done: the function above now takes the same time
+  with either sign.
 - Compiling whole functions to native code would reach the reference's speed
   and is not planned: what would run then is no longer bytecode.
 
@@ -161,7 +165,7 @@ In the order they are done. `mix_loop` is 255 rounds; the reference takes
 | Step | Where | `mix_loop` | Other effects | Kind |
 |---|---|---|---|---|
 | Today | | 6,174 ns, 18 times the reference | | Measured |
-| 1. Keep 64-bit values signed. Multiply in 16-bit halves when the product can exceed 60 bits | Translator | Unchanged | Adding to a negative 64-bit value: about 600 ns to 0.7 ns. An overflowing 32-bit multiplication: 500 ns to 14 ns. `struct_ptr` with a negative balance should cost what it costs with a positive one | The single operations are measured; the whole function is reasoning |
+| 1. Keep 64-bit values signed. Multiply in 16-bit halves when the product can exceed 60 bits. **Done** | Translator | Unchanged | Adding to a negative 64-bit value: about 600 ns to 0.7 ns. An overflowing 32-bit multiplication: 500 ns to 14 ns. `struct_ptr` with a negative balance should cost what it costs with a positive one | The single operations are measured; the whole function is reasoning |
 | 2. Leave values that are used once on the expression stack. Wrap only where the range matters. Branch on a comparison without storing its result | Translator | 4,921 ns, 14 times | Fewer temporaries, against the limit of 63 | Measured on methods written by hand |
 | 3. Compile arithmetic between two variables inline: `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:` | JIT | 1,900 to 2,400 ns after step 2, 6 to 7 times; 4,200 to 4,350 ns without step 2 | Every Pharo program gains, not only translated code | Model |
 | 4. Instructions for memory access, and for 64-bit values as pairs of 32-bit halves | VM and translator | Unchanged | A load: 4.4 ns to under 1 ns. `mul64` with large values: 2,365 ns to about 26 ns. `struct_ptr`: about 100 ns | Model for the load and for `mul64`; reasoning for `struct_ptr` |
@@ -184,6 +188,41 @@ Notes on the steps:
   load without a send, a 32-bit multiplication that never produces a large
   integer, and arithmetic on a 64-bit value held as two halves.
   ([vm-changes.md](vm-changes.md#proposed-instruction-set).)
+
+## Measured again on a quiet machine
+
+Everything above was taken on the development machine, a Neoverse-N1 that
+was busy. On 2027-01-01 the same script ran on a rented machine with nothing
+else on it and a different processor, a Neoverse-V2
+([measurements](../measurements.md#on-a-quiet-machine-with-another-processor)).
+All of this section is measured, except where it says reasoning.
+
+- **Step 1 is done** (llvm2pharo commit `7d18172`). `struct_ptr` takes 168
+  to 170 ns with either balance; the cliff is gone.
+- `mix_loop` as translated takes 5,364 to 5,393 ns against 368 ns for the
+  reference on the same machine: 14.6 times.
+- Step 2, written by hand: 4,372 to 4,432 ns with values on the expression
+  stack, 4,103 to 4,189 ns with the wrap put off as well: 11.2 to 11.4 times
+  the reference. On this processor keeping values on the stack helps by
+  itself (from 5,583 to 5,678 ns); on the N1 it did not.
+- A send costs far less here: 0.3 to 1.1 ns above the empty loop, against
+  about 0.4 ns for an inlined operation, where the N1 showed 1.7 to 2.7 ns
+  against 0.7. The split "60% sends" is a property of the N1. Reasoning:
+  on the V2 the loop waits for the chain of values that pass through memory,
+  at every store to a temporary and around every send, more than for the
+  sends themselves.
+- A trial VM that compiles `+` between two variables inline, and nothing
+  else, shows no gain on `mix_loop`: 5,409 to 5,472 ns as translated against
+  5,295 to 5,336 ns for the same VM without the change, and 4,053 to 4,068 ns
+  against 4,184 to 4,361 ns in the shape of step 2. Reasoning: four of the
+  seven sends of a round remain (`*`, the two shifts, `bitXor:`), and the
+  chain is as slow as before while any of them remains. The check of step 3
+  in [Order](#order-and-when-to-step-back), below 3,000 ns with `+` alone,
+  is not met; whether arithmetic is taken further in the JIT or moves to the
+  new instructions is being decided with these numbers.
+- The model has not been run on the V2. On a Neoverse-V1 it gives what it
+  gave on the N1 (2,319 to 2,356 ns for inline arithmetic with values on the
+  stack).
 
 ## The ceiling
 

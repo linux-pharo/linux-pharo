@@ -393,6 +393,72 @@ invocations.
 - `mul64` with 64-bit values held as two tagged 32-bit halves in frame
   slots: 25 to 26 ns. As native code: 2 ns.
 
+### On a quiet machine, with another processor
+
+2027-01-01, on a rented machine with nothing else running (load average
+0.00): Linux aarch64, Neoverse-V2, 4 cores, Debian 13, clang 21.1.8, node
+20.19.2. llvm2pharo at commit `d62026a`, which keeps 64-bit values signed;
+Pharo 15 build 394; all 33 tests passed on this setup. `scripts/breakdown.sh`
+was run twice with each of three VMs, one after the other:
+
+- the project's release `linux-pharo-20270101-884efbe`;
+- two builds from the VM work in progress, identical except for one change:
+  in the second, `+` between two operands that are not constants is compiled
+  inline, with tag and overflow checks, and falls back to the send.
+
+`mix_loop`, 255 rounds, nanoseconds per call (two runs each). The reference
+on the same machine: 368 ns, and 16 ns for 0 rounds.
+
+| Shape | Release VM | Trial VM, before | Trial VM, `+` inline |
+|---|---|---|---|
+| As translated | 5,364, 5,393 | 5,336, 5,295 | 5,409, 5,472 |
+| By hand: one temporary per value, a wrap after every operation | 5,678, 5,583 | 5,730, 5,652 | 5,679, 5,669 |
+| By hand: values stay on the expression stack | 4,432, 4,372 | 4,719, 4,376 | 4,282, 4,394 |
+| By hand: and the wrap put off to where it is needed | 4,103, 4,189 | 4,361, 4,184 | 4,068, 4,053 |
+| By hand: and exclusive or without a send | 5,334, 5,299 | 5,227, 5,174 | 5,087, 5,185 |
+| By hand: and multiplication and left shift as additions | 11,161, 11,153 | 11,164, 11,010 | 9,994, 10,141 |
+
+The other functions, release VM, with the reference in the last column:
+
+| Function | Translated, two runs | WebAssembly in node |
+|---|---|---|
+| `struct_ptr`, balance 1000 | 170, 168 | 39 |
+| `struct_ptr`, balance -1000 | 170, 168 | 39 |
+| `func_ptr` | 64, 62 | 31 |
+| `mul64`, small values | 26, 26 | 22 |
+| `mul64`, values beyond 2^60 | 3,844, 3,656 (trial VMs: 2,933 to 3,617) | 22 |
+
+Single operations, release VM, nanoseconds per iteration with the loop
+included (two runs). The empty loop itself came out at 2.23 or 2.65 from run
+to run, so differences below 0.4 ns mean nothing here.
+
+| Body | ns per iteration |
+|---|---|
+| empty | 2.23, 2.65 |
+| `y := y + 3` | 2.60, 2.23 |
+| `y := i bitAnd: 16rFFFF` | 2.60, 2.60 |
+| `y := y + i bitAnd: 16rFFFFFFFF` | 2.70, 3.09 (trial VMs: 2.91, 3.34 before; 3.52, 3.23 with `+` inline) |
+| `y := i * 31` | 3.37, 3.35 |
+| `y := i bitShift: -7`, `y := i bitShift: 3` | 2.94, 3.12 and 2.60, 3.18 |
+| `y := i // 128` | 3.22, 3.45 |
+| `y := i bitXor: 12345` | 2.60, 2.56 |
+| `a := i. b := a. c := b. y := c` | 2.69, 2.69 |
+| `i < 5 ifTrue: [ y := 1 ]`; with the comparison stored first | 2.87, 2.85; 3.48, 2.70 |
+| `y := self id: i`; `y := self perform: #id: with: i` | 2.60, 2.61; 3.62, 3.65 |
+| `y := memory uint32AtOffset: 16`; `memory uint32AtOffset: 16 put: i` | 3.92, 3.92; 5.92, 5.74 |
+| 32 x 32 multiplication, product beyond 2^60; in 16-bit halves | 235, 204; 9.7, 9.7 |
+| `y := 16rFFFFFFFFFFFFFFFF + i bitAnd: 16rFFFFFFFFFFFFFFFF` | 282, 278 |
+| 64-bit multiplication beyond 2^60; with the wrap | 132, 131; 239, 238 |
+| Shift right, exclusive or, beyond 2^60 | 75, 75; 74, 74 |
+
+The model (`jit-model.c`) was run three times on another rented machine,
+which turned out to be a Neoverse-V1, so its figures are not from the same
+processor as the table above: native 571 ns, today 5,674 to 5,679, checked
+inline with slots 4,820 to 4,866, checked inline with values on the stack
+and late wrap 2,319 to 2,356, instructions without checks with values on
+the stack 2,741, register temporaries 2,252; `mul64` as pairs 17.8 ns,
+native 2.5 ns.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on
