@@ -74,11 +74,17 @@ The order of the work and the check that ends each stage are in
 |---|---|---|
 | [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates four small test functions |
 | [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Public. One change so far: the JIT's literal limit, 60 to 255 |
-| linux-pharo/linux-pharo (this one) | Documentation now. Later: the script that fetches and builds everything, the record of version combinations that worked, the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. Documentation only |
+| linux-pharo/linux-pharo (this one) | What spans the repositories: the documentation (`docs/`) now; later the site built from it (`site/`), scripts for jobs across repositories (`tools/`), the script that fetches and builds everything and the record of version combinations that worked. Also the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. Documentation only |
 | `linux-pharo/linux` | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Planned. Created when work on the first `printk` starts |
 
 Why four, and how they are tied together, is in
-[decision 0008](docs/decisions/0008-four-repositories.md).
+[decision 0008](docs/decisions/0008-four-repositories.md). What spans
+repositories lives here, and what one repository uses stays there, so that
+each can be used alone
+([decision 0013](docs/decisions/0013-shared-tooling-lives-in-the-entry-repository.md)).
+Builds and tests run on GitHub Actions, large one-off jobs on rented
+compute, and only small checks locally
+([decision 0014](docs/decisions/0014-where-heavy-work-runs.md)).
 
 The project is developed on Pharo 15, the version under development, with a
 pinned image build ([decision 0012](docs/decisions/0012-build-on-pharo-15.md)).

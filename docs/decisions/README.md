@@ -27,6 +27,8 @@ here by [0010](0010-documentation-lives-here.md).
 | [0010 Documentation lives in the entry repository](0010-documentation-lives-here.md) | Decided |
 | [0011 The name is linux-pharo](0011-the-name-is-linux-pharo.md) | Decided |
 | [0012 Build on Pharo 15; send upstream VM changes from Pharo 14](0012-build-on-pharo-15.md) | Decided |
+| [0013 What spans repositories lives in the entry repository](0013-shared-tooling-lives-in-the-entry-repository.md) | Decided |
+| [0014 Where heavy work runs](0014-where-heavy-work-runs.md) | Decided |
 
 ## Not decided yet
 
