@@ -34,6 +34,8 @@ looked for. That is not a claim that it does not exist.
 | [overview.md](overview.md) | What are the parts, and how does a C function end up running in an image? |
 | [machine.md](machine.md) | What kind of machine is the Pharo VM, seen from a C program? |
 | [translation.md](translation.md) | How does LLVM IR become Pharo methods, and what happens at the limits? |
+| [llvm-backend-route.md](llvm-backend-route.md) | What would a real `--target=pharo` take? (Not started; decided after the kernel runs) |
+| [wasm-route.md](wasm-route.md) | How is WebAssembly used as the reference and as the fallback, and what would translating wasm look like? |
 | [vm-changes.md](vm-changes.md) | What is added to the VM, where, and how is the fork kept close to upstream? |
 | [kernel-port.md](kernel-port.md) | What does `arch/pharo` contain, and what does it ask Pharo to do? |
 | [images.md](images.md) | Which Pharo image translates, which one runs the kernel, and what passes between them? |
