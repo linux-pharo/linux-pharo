@@ -1,0 +1,118 @@
+# linux-pharo
+
+linux-pharo is a port of the Linux kernel to the Pharo virtual machine. The
+VM is treated as a machine in its own right and gets its own architecture
+directory, `arch/pharo`. The goal is that
+
+```sh
+pharo vmlinux.image
+```
+
+boots Linux inside a Pharo image and prints the kernel's boot log on Pharo's
+standard output.
+
+- Every C function of the kernel becomes one Pharo method (Sista V1
+  bytecode). There is no CPU emulator in between.
+- Kernel memory is one `ByteArray`. A kernel task is a Pharo `Process`. An
+  interrupt is a high-priority `Process` and a flag. The clock, the console
+  and the disk are Pharo classes.
+- The VM is changed as well: it gets instructions made for the kernel
+  (linear memory access, 32-bit arithmetic). On a VM without them the same
+  kernel still runs, only slower.
+- On the kernel side, `arch/pharo` is a port with one CPU, no MMU, no
+  preemption and no modules.
+
+This repository is the entry point of the project. Today it holds the
+documentation of the whole project: the design, the decisions with their
+reasons, a dated log that includes what did not work, and the measurements.
+The other repositories carry only a README about how to use them and what
+works there.
+
+## Status
+
+**The kernel does not boot yet.** No kernel code has been translated, and no
+line of `arch/pharo` has been written. The project started on 2026-12-31.
+
+Works today:
+
+- [llvm2pharo](https://github.com/linux-pharo/llvm2pharo) reads LLVM bitcode
+  from Pharo through libLLVM's C API and translates functions into Pharo
+  methods. Four small C functions (a loop, a pointer to a struct, function
+  pointers, 64-bit multiplication and division) give the same results as the
+  same C compiled to WebAssembly and run by node, for 1,000 inputs each. Only
+  the instructions those four functions need are covered. Its README has the
+  current details.
+- The Pharo VM builds from upstream source on Linux aarch64 with a
+  workaround, and the result starts a Pharo 14 image
+  ([log](docs/log.md#pharo-vm)).
+- Small experiments that the design rests on: a loop with two entry points
+  written with raw bytecode jumps runs correctly under the JIT, libLLVM can
+  be called from Pharo over the FFI, and a 256 MiB `ByteArray` can be
+  allocated and pinned ([measurements](docs/measurements.md)).
+
+Does not work yet:
+
+- Anything kernel-sized. The translated test functions run 10 to 100 times
+  slower than the WebAssembly reference, most of the LLVM instruction set is
+  not covered, and nobody has tried to compile the kernel to bitcode.
+- Any VM instruction for the kernel. One change exists locally (a higher JIT
+  literal limit); it has not been measured and is not published.
+- Laying out kernel globals in linear memory, the file format for translated
+  methods, the image that runs the kernel, `arch/pharo`, user space.
+
+The order of the work and the check that ends each stage are in
+[docs/design/plan.md](docs/design/plan.md).
+
+## Repositories
+
+| Repository | What it holds | State |
+|---|---|---|
+| [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates four small test functions |
+| `linux-pharo/pharo-vm` | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on a branch named `linux-pharo`, rebased onto upstream. MIT | Planned. Created when the first change works and its effect is measured |
+| linux-pharo/linux-pharo (this one) | Documentation now. Later: the script that fetches and builds everything, the record of version combinations that worked, the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. Documentation only |
+| `linux-pharo/linux` | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Planned. Created when work on the first `printk` starts |
+
+Why four, and how they are tied together, is in
+[decision 0008](docs/decisions/0008-four-repositories.md).
+
+## Map of the documentation
+
+| Where | What |
+|---|---|
+| [docs/design/](docs/design/README.md) | The design. Start with the [overview](docs/design/overview.md). Every statement is marked as checked against a source or as not verified |
+| [docs/decisions/](docs/decisions/README.md) | One record per decision: date, reasons, options not taken, when to turn back |
+| [docs/log.md](docs/log.md) | Dated notes per repository, including the turns the project took and what failed |
+| [docs/measurements.md](docs/measurements.md) | Numbers measured so far, with the commands. They are single runs and only rough guides |
+
+## The name
+
+Ports of the kernel are commonly named `linux-<architecture>`, for example
+[linux-riscv](https://github.com/linux-riscv) and
+[linux-m68k](http://www.linux-m68k.org/). The architecture here is `pharo`.
+The project was first called pharo-linux, which reads as "Pharo for Linux";
+see [decision 0011](docs/decisions/0011-the-name-is-linux-pharo.md).
+
+## Public from the first day
+
+Every repository of this project is public from the day it is created,
+before anything works. The process is part of the record: unfinished states,
+changes of direction and failed attempts stay in the history instead of
+being cleaned up before a first release. See
+[decision 0009](docs/decisions/0009-public-from-the-first-day.md).
+
+Much of the code and text here is written with an AI model under the
+direction of the maintainer; commits carry a `Co-Authored-By:` line where
+that is the case.
+
+## License
+
+MIT for what is written in this repository; see [LICENSE](LICENSE). The
+kernel fork is GPL-2.0, as the kernel is.
+
+## Trademarks and affiliation
+
+Linux® is the registered trademark of Linus Torvalds in the U.S. and other
+countries. Pharo is the language and environment developed by the
+[Pharo](https://pharo.org/) community. linux-pharo is an independent project.
+It is not affiliated with, sponsored by or endorsed by Linus Torvalds, the
+Linux Foundation, the Pharo Consortium or the Pharo project.
