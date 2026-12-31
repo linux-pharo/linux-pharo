@@ -1,0 +1,20 @@
+"
+I load the Pharo side of linux-pharo: the classes a translated Linux kernel runs on.
+
+They build on llvm2pharo (https://github.com/linux-pharo/llvm2pharo), which has to be loaded first: its runtime package to run a kernel, all of it to translate one.
+"
+Class {
+	#name : 'BaselineOfLinuxPharo',
+	#superclass : 'BaselineOf',
+	#category : 'BaselineOfLinuxPharo',
+	#package : 'BaselineOfLinuxPharo'
+}
+
+{ #category : 'baselines' }
+BaselineOfLinuxPharo >> baseline: spec [
+
+	<baseline>
+	spec for: #common do: [
+		spec package: 'LinuxPharo-Kernel'.
+		spec group: 'default' with: #( 'LinuxPharo-Kernel' ) ]
+]
