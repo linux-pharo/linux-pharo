@@ -1,0 +1,5 @@
+a line for the echo
+echo typed at the prompt
+uname -sm
+ls /proc
+exit

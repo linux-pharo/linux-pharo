@@ -6,13 +6,20 @@
 #
 #   CLANG   the compiler (default: clang). It needs the wasm32 target, whose
 #           triple the project borrows; nothing is linked.
-#   MUSL    a C library built by musl.sh (its PREFIX). When set, OUT/hello
-#           is built too: hello.c, joined with the library by link.py.
+#   MUSL    a C library built by musl.sh (its PREFIX). When set, the
+#           programs that need one are built too, each joined with the
+#           library by link.py: hello, signals, jump, spawn, alarm, echo,
+#           and tests, which runs the others.
 #   LINUX   a Linux source tree. When set, OUT/initramfs.cpio is written with
 #           the tree's own scripts/gen_init_cpio.c: /dev/console, /init and,
-#           when it was built and is not the /init itself, /hello, which
-#           the small init starts when it is done.
-#   INIT    the program that becomes /init: init (default) or hello
+#           next to the small init, the programs with a C library; the
+#           small init becomes /tests when it is done.
+#   BUSYBOX a busybox built by busybox.sh (its OUT). When set, the
+#           initramfs of the small init also gets /bin/busybox, a link for
+#           each of its commands, /proc to mount on, and /shell, the
+#           script shell.sh; /tests then runs the script and a shell.
+#   INIT    the program that becomes /init: init (default) or one of
+#           the others
 #
 # An executable is LLVM bitcode. That is what the machine executes when the
 # image holds the translator, which today it always does.
@@ -22,6 +29,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 OUT=$(cd "$1" && pwd)
 INIT=${INIT:-init}
+PROGRAMS="hello signals jump spawn alarm echo tests"
 
 # The kernel's own three -f flags, so that user code is the same C dialect.
 compile() {
@@ -34,11 +42,13 @@ echo "$OUT/init"
 
 if [ -n "${MUSL:-}" ]; then
 	MUSL=$(realpath "$MUSL")
-	compile -nostdinc -isystem "$MUSL/include" "$HERE/hello.c" -o "$OUT/hello.o"
-	"$HERE/link.py" -o "$OUT/hello" --libc "$MUSL/lib" "$OUT/hello.o"
-	echo "$OUT/hello"
+	for program in $PROGRAMS; do
+		compile -nostdinc -isystem "$MUSL/include" "$HERE/$program.c" -o "$OUT/$program.o"
+		"$HERE/link.py" -o "$OUT/$program" --libc "$MUSL/lib" "$OUT/$program.o"
+		echo "$OUT/$program"
+	done
 fi
-[ -e "$OUT/$INIT" ] || { echo "no $INIT was built (hello needs MUSL)" >&2; exit 2; }
+[ -e "$OUT/$INIT" ] || { echo "no $INIT was built (all but init need MUSL)" >&2; exit 2; }
 
 [ -n "${LINUX:-}" ] || exit 0
 "${HOSTCC:-cc}" -O1 -o "$OUT/gen_init_cpio" "$LINUX/scripts/gen_init_cpio.c"
@@ -47,8 +57,27 @@ dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
 file /init $OUT/$INIT 0755 0 0
 LIST
-if [ "$INIT" != hello ] && [ -e "$OUT/hello" ]; then
-	echo "file /hello $OUT/hello 0755 0 0" >> "$OUT/initramfs.list"
+if [ "$INIT" = init ] && [ -n "${MUSL:-}" ]; then
+	for program in $PROGRAMS; do
+		echo "file /$program $OUT/$program 0755 0 0" >> "$OUT/initramfs.list"
+	done
+	if [ -n "${BUSYBOX:-}" ]; then
+		BUSYBOX=$(realpath "$BUSYBOX")
+		{
+			# busybox.links names /bin/ls, /usr/bin/..., one per line.
+			sed 's|/[^/]*$||' "$BUSYBOX/busybox.links" | sort -u | while read -r directory; do
+				while [ -n "$directory" ]; do
+					echo "dir $directory 0755 0 0"
+					directory=${directory%/*}
+				done
+			done | sort -u
+			echo "dir /bin 0755 0 0"
+			echo "dir /proc 0755 0 0"
+			echo "file /bin/busybox $BUSYBOX/busybox 0755 0 0"
+			sed 's|.*|slink & /bin/busybox 0777 0 0|' "$BUSYBOX/busybox.links"
+			echo "file /shell $HERE/shell.sh 0755 0 0"
+		} | awk '!seen[$0]++' >> "$OUT/initramfs.list"
+	fi
 fi
 "$OUT/gen_init_cpio" "$OUT/initramfs.list" > "$OUT/initramfs.cpio"
 echo "$OUT/initramfs.cpio"

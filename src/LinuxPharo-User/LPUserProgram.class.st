@@ -6,6 +6,7 @@ I am a user program of the Linux that runs in this image. The C functions of one
 - functionTable: the selectors of this program's functions. A function pointer of a user program is a number in this table, not in the kernel's.
 - kernel: what answers system calls. The kernel machine, or an LPFakeKernel.
 - threadPointer: the value the C library keeps per thread (its thread control block).
+- jumps: what __pharo_setjmp remembered, by the address of the C library's buffer.
 
 My class side is what a loader needs. roomFor: says how much memory a program's variables take, before anyone has decided where they go. translate:at: makes the class once the address is known: the translated methods hold absolute addresses, so a class serves the processes whose variables are at that address. placeIn: writes the variables' initial contents there.
 
@@ -18,8 +19,14 @@ What a program asks of the machine it declares as C functions without a body:
 	long __pharo_syscall(long nr, long a0, long a1, long a2, long a3, long a4, long a5);
 	unsigned long __pharo_get_tp(void);
 	void __pharo_set_tp(unsigned long tp);
+	long __pharo_setjmp(void *env);
+	void __pharo_longjmp(void *env, long value);
 
 A system call is therefore a message: the translated call sends fn___pharo_syscall:_:_:_:_:_:_: to me, and I send fn_pharo_syscall:_:_:_:_:_:_:_: to the kernel with my stack pointer in front. In the real kernel that selector is the C function pharo_syscall() of arch/pharo. When the call is back I ask the kernel for signal frames (fn_pharo_signal_frame, the C function pharo_signal_frame()) and run their handlers as ordinary calls on top of what was running.
+
+The kernel machine has to know whether my task runs the program's code or the kernel's, because an interrupt reaches the two differently. I say userCode: self whenever translated code of the program is about to run (before _start, when a system call is back, before a signal handler) and userCode: nil before I call the kernel. While the mark is set and an interrupt is pending, the machine sends me interruptedInUserCode on top of whatever the program is doing, which is how a program that loops without a system call is made to give way, and gets its signals.
+
+setjmp and longjmp. A function's state is a context, not bytes in memory, so the C library's setjmp cannot save it; it calls __pharo_setjmp, and I remember the context that called the library's function: where it stood and what its temporaries and its stack held. __pharo_longjmp puts that back and lets that context go on as if the library's function had returned the value. I find the context by how far it is from the bottom of the program's calls, not by identity, so that a child made by vfork, which runs in a copy of the calls, finds its own.
 
 The program starts in the C function _start(long *sp). Its one argument is the address of argc; argv, envp and the auxiliary vector follow it, as on every Linux.
 "
@@ -28,7 +35,8 @@ Class {
 	#superclass : 'L2PMachine',
 	#instVars : [
 		'kernel',
-		'threadPointer'
+		'threadPointer',
+		'jumps'
 	],
 	#category : 'LinuxPharo-User',
 	#package : 'LinuxPharo-User'
@@ -96,11 +104,69 @@ LPUserProgram class >> translator [
 		  yourself
 ]
 
+{ #category : 'jumps' }
+LPUserProgram >> callsBelow: aContext [
+	"The contexts of my program's calls from aContext down to the one that called _start,
+	which is last."
+
+	| contexts context bottom |
+	bottom := LPUserProgram >> #start.
+	contexts := OrderedCollection new.
+	context := aContext.
+	[
+	contexts add: context.
+	context method == bottom ] whileFalse: [ context := context sender ].
+	^ contexts
+]
+
 { #category : 'system calls' }
 LPUserProgram >> fn___pharo_get_tp [
 	"unsigned long __pharo_get_tp(void)"
 
 	^ threadPointer
+]
+
+{ #category : 'jumps' }
+LPUserProgram >> fn___pharo_longjmp: anAddress _: aValue [
+	"void __pharo_longjmp(void *env, long value)
+
+	The function that called the C library's setjmp with this buffer goes on as if that
+	call had returned aValue: its context gets back the place, the temporaries and the
+	stack it had then, the calls made since are dropped, and aValue is returned to it.
+	Variables the program keeps in memory are as they are now, as on every machine."
+
+	| record contexts target |
+	record := jumps at: anAddress ifAbsent: [ ^ self error: 'longjmp with a buffer that setjmp has not filled' ].
+	contexts := self callsBelow: thisContext.
+	target := contexts at: contexts size - (record at: 1) ifAbsent: [ nil ].
+	(target notNil and: [ target method == (record at: 2) ]) ifFalse: [
+		^ self error: 'longjmp to a function that has returned' ].
+	target pc: (record at: 3).
+	target stackp: (record at: 4) size.
+	(record at: 4) doWithIndex: [ :each :index | target at: index put: each ].
+	stackPointer := record at: 5.
+	thisContext terminateTo: target.
+	^ aValue
+]
+
+{ #category : 'jumps' }
+LPUserProgram >> fn___pharo_setjmp: anAddress [
+	"long __pharo_setjmp(void *env)
+
+	Called by the C library's setjmp and sigsetjmp, which return what this answers. What is
+	remembered is their caller, two contexts up: it waits for the value of the call it made,
+	with the arguments already taken from its stack. Those functions must take nothing from
+	the C stack, since the stack pointer remembered here is taken to be their caller's."
+
+	| caller |
+	caller := thisContext sender sender.
+	jumps at: anAddress put: {
+			(self callsBelow: caller) size - 1.
+			caller method.
+			caller pc.
+			((1 to: caller stackPtr) collect: [ :index | caller at: index ]).
+			stackPointer }.
+	^ 0
 ]
 
 { #category : 'system calls' }
@@ -124,13 +190,31 @@ LPUserProgram >> fn___pharo_syscall: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5
 
 	| saved result |
 	saved := stackPointer.
+	kernel userCode: nil.
 	[
 	result := kernel fn_pharo_syscall: saved _: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5.
 	stackPointer := saved.
 	self runSignalHandlers.
 	stackPointer := saved.
 	result = 16rFFFFFE00 or: [ result = 16rFFFFFDFF ] ] whileTrue.
+	kernel userCode: self.
 	^ result
+]
+
+{ #category : 'system calls' }
+LPUserProgram >> interruptedInUserCode [
+	"Sent by the kernel machine on top of whatever my program was doing, when an interrupt
+	is pending and the program is not in a system call. The kernel takes the interrupt
+	(pharo_user_interrupt() of arch/pharo), may let another task run in between, and may
+	have signals for me on the way back. The machine has cleared the mark of user code and
+	sets it again when this returns."
+
+	| saved |
+	saved := stackPointer.
+	kernel fn_pharo_user_interrupt: saved.
+	stackPointer := saved.
+	self runSignalHandlers.
+	stackPointer := saved
 ]
 
 { #category : 'accessing' }
@@ -145,16 +229,22 @@ LPUserProgram >> runSignalHandlers [
 	the kernel that the handler is done (rt_sigreturn, number 139, with the stack pointer at
 	the frame). A frame starts with four words: the handler, a number in my function table,
 	and its three arguments (the signal, siginfo, ucontext). The handler gets as many of
-	them as the C function takes, so the C library needs no trampoline."
+	them as the C function takes, so the C library needs no trampoline.
 
-	| frame selector |
+	Called while the task counts as running the kernel's code, and returns that way: only
+	the handler itself is user code."
+
+	| frame selector arguments |
 	[ (frame := kernel fn_pharo_signal_frame) = 0 ] whileFalse: [
 		stackPointer := frame.
 		selector := functionTable at: (memory uint32AtOffset: frame).
-		self perform: selector withArguments: ((1 to: selector numArgs) collect: [ :index |
-				 index <= 3
-					 ifTrue: [ memory uint32AtOffset: frame + (index * 4) ]
-					 ifFalse: [ 0 ] ]).
+		arguments := (1 to: selector numArgs) collect: [ :index |
+			             index <= 3
+				             ifTrue: [ memory uint32AtOffset: frame + (index * 4) ]
+				             ifFalse: [ 0 ] ].
+		kernel userCode: self.
+		self perform: selector withArguments: arguments.
+		kernel userCode: nil.
 		stackPointer := frame.
 		kernel fn_pharo_syscall: frame _: 139 _: 0 _: 0 _: 0 _: 0 _: 0 _: 0 ]
 ]
@@ -166,6 +256,7 @@ LPUserProgram >> setKernel: aKernel memory: aByteArray stackPointer: anAddress [
 	memory := aByteArray.
 	stackPointer := anAddress.
 	threadPointer := 0.
+	jumps := Dictionary new.
 	functionTable := self class functionSelectors
 ]
 
@@ -174,5 +265,6 @@ LPUserProgram >> start [
 	"Call _start with the address of argc, which is where the kernel left the stack pointer.
 	_start does not return: the program ends with the exit system call."
 
+	kernel userCode: self.
 	^ self perform: (self class selectorOf: '_start') with: stackPointer
 ]

@@ -10,10 +10,19 @@ machine code, so "linking" is joining bitcode files.
 
 | File | What it is |
 |---|---|
-| `init.c` | The smallest `/init`: no C library, three system calls. Prints its arguments and its environment, then becomes `/hello` when there is one |
+| `init.c` | The smallest `/init`: no C library, three system calls. Prints its arguments and its environment, then becomes `/tests` when there is one |
 | `hello.c` | The first program with a C library: one `printf` with conversions |
-| `build.sh` | Compiles them, and packs them into an initramfs: one as `/init`, and `hello` as `/hello` next to the small init |
+| `signals.c` | Signal handlers: one and three arguments, blocked signals, a handler inside a handler, system calls that a signal ends or that go on after it |
+| `jump.c` | `setjmp` and `longjmp`: from several calls deep, from a loop, out of a signal handler |
+| `spawn.c` | A second process: `vfork` with a child that exits, one that becomes another program, and `posix_spawn` |
+| `alarm.c` | A loop without system calls that an alarm ends |
+| `echo.c` | Reads a line from the console and prints it back |
+| `tests.c` | Runs the programs above one after the other as children, then the script and the shell below |
+| `shell.sh` | A script for the busybox shell: mounts `/proc`, lists it, a pipe, command substitution |
+| `typed.txt` | What is typed on the console for a boot that is checked: the line for `echo`, then commands for the shell |
+| `build.sh` | Compiles the programs, and packs them into an initramfs |
 | `musl.sh` | Builds the C library, musl with its port to this machine, as bitcode |
+| `busybox.sh`, `busybox.config` | Build busybox, unchanged, as bitcode: the hush shell for a kernel without an MMU and a few commands |
 | `link.py` | Joins a program's bitcode files with `crt1.o` and the members of `libc.a` it needs, and drops what nothing reaches |
 | `run.sh`, `run.st` | Run a program without a kernel, on a stand-in that answers a few system calls (`LPFakeKernel`) |
 
@@ -37,16 +46,26 @@ LLVM2PHARO=/path/to/llvm2pharo tools/user/run.sh out/hello
 ## Under the kernel
 
 `build.sh` writes `out/initramfs.cpio` when `LINUX` names a kernel tree:
-the small init as `/init` and, when `MUSL` is set, the C program as
-`/hello`, which the small init starts when it is done. `INIT=hello` makes
-the C program the `/init` itself. The top-level `build.sh` does all of this
-for the versions in `versions.lock`. The boot scripts take the
-archive as `INITRD` ([tools/boot](../boot)).
+the small init as `/init`; when `MUSL` is set, the C programs next to it,
+which `/tests` runs when the small init has become it; and when `BUSYBOX`
+is set, `/bin/busybox` with a link for each of its commands and the script
+`/shell`. `INIT=hello` makes one C program the `/init` itself. The
+top-level `build.sh` does all of this for the versions in `versions.lock`.
+The boot scripts take the archive as `INITRD` and what is typed as `INPUT`
+([tools/boot](../boot)).
 
 ```sh
-MUSL=out/musl LINUX=/path/to/linux tools/user/build.sh out
-INITRD=out/initramfs.cpio LLVM2PHARO=/path/to/llvm2pharo tools/boot/boot.sh BUILD console=pharo
+tools/user/busybox.sh /path/to/busybox out/musl out/busybox
+MUSL=out/musl BUSYBOX=out/busybox LINUX=/path/to/linux tools/user/build.sh out
+INITRD=out/initramfs.cpio INPUT=tools/user/typed.txt \
+	LLVM2PHARO=/path/to/llvm2pharo tools/boot/boot.sh BUILD console=pharo
 ```
+
+For a shell to type into, start the kernel from a terminal without `INPUT`
+and with `rdinit=/bin/sh` after `console=pharo`. busybox is the release
+that `versions.lock` names, from
+[a mirror of its repository](https://github.com/mirror/busybox); nothing
+in it is changed.
 
 ## A program of your own
 
@@ -57,6 +76,6 @@ tools/user/link.py -o program --libc out/musl/lib program.o
 ```
 
 What does not work yet: floating point (a program stops where it would
-compute with one; `printf` of integers and strings is fine), `setjmp`,
-threads, `fork`. A `main` that takes `envp` as a third parameter is not
+compute with one; `printf` of integers and strings is fine), threads,
+`fork`. A `main` that takes `envp` as a third parameter is not
 called correctly; use `environ`.

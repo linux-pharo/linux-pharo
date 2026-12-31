@@ -20,25 +20,35 @@ init: lines printed 3
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 ```
 
-A program with a C library ran the same day: musl, built as bitcode with
-a port to this machine, and one `printf` with conversions
-([tools/user/hello.c](../../tools/user/hello.c)). The small init starts it
-with `execve` when it is done, so one boot shows both, and a second
-`execve` in the same process:
+Programs with a C library ran the same day: musl, built as bitcode with a
+port to this machine. The small init becomes `/tests`
+([tools/user/tests.c](../../tools/user/tests.c)), which starts each program
+of [tools/user](../../tools/user) as a child with `vfork` and `execve` and
+waits for it: `printf`, signal handlers, `setjmp` and `longjmp`, `vfork`
+and `posix_spawn`, an alarm that ends a loop without system calls, a line
+read from the console. Then it starts a script for the shell of busybox
+and that shell on the console:
 
 ```
-Run /init as init process
-init: hello from user space
-init: argument /init
-init: environment HOME=/
-init: environment TERM=linux
-init: lines printed 3
 hello from /hello: printf works, 0 arguments, 40 + 2 = 42
+tests: /hello exited with 0
+...
+shell: hello from a script that /bin/sh runs
+1             5             devices       loadavg       thread-self
+10            6             driver        maps          timer_list
+...
+shell: done
+tests: /shell exited with 0
+...
+/ # typed at the prompt
+...
+tests: 8 programs, 0 failed
 ```
 
 The same programs run without a kernel against a stand-in that answers a
 few system calls ([tools/user](../../tools/user)), which is how a program is
-tried quickly. **Signals, `vfork` and `clone` have not run**; where a section is written but not run, or design only, it says so.
+tried quickly; it has no signals and no second process. **Threads and
+`fork` have not run**; where a section is design only, it says so.
 The choice of executable format and its reasons are in
 [decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md).
 
@@ -108,8 +118,21 @@ of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitc
   so `printf` works for integers and strings and stops at `%f`. 340 of the
   library's 1,858 functions touch floating point; 314 of them are in `math`
   and `complex`.
-- Missing in the port: `setjmp` and `longjmp`, `clone` and threads,
-  cancellation points.
+- **`setjmp` and `longjmp`** are C. A function's state is a context in
+  the image, not bytes in memory, so there is nothing to save in the
+  buffer. `setjmp`, `_setjmp` and `sigsetjmp` call `__pharo_setjmp(env)`,
+  and the image remembers the function that called them: where it stood,
+  and what its temporaries and its stack held. `longjmp` calls
+  `__pharo_longjmp(env, value)`: that function gets all of it back, the
+  calls made since are dropped, and it goes on as if its call had returned
+  the value. Variables whose address is taken are in memory and keep what
+  they hold now, as on every machine. The image finds the function by how
+  far it is from the bottom of the program's calls, so a child of `vfork`,
+  which runs in a copy of the calls, finds its own. The buffer holds only
+  the flag and the signal mask of `sigsetjmp`, which `longjmp` puts back.
+- **`vfork`** is the `clone` system call from C (below), and `__clone`
+  works for the flags `posix_spawn` uses.
+- Missing in the port: threads, cancellation points.
 
 ## System calls
 
@@ -270,14 +293,10 @@ void __pharo_set_tp(unsigned long tp);
 
 ## Signals
 
-Written on both sides (`arch/pharo/kernel/signal.c`,
-`LPUserProgram>>runSignalHandlers`), not run: no program has installed a
-handler yet.
-
 - The kernel cannot make user code continue somewhere else. When a handler
   has to run, the kernel writes a frame to the user stack (the handler's
   number, the signal number, `siginfo`, `ucontext`) and remembers its
-  address in `pt_regs`.
+  address in `pt_regs` (`arch/pharo/kernel/signal.c`).
 - After every system call, the `LPUserProgram` method asks the kernel for
   such a frame (`pharo_signal_frame`). If there is one, it calls the handler
   as an ordinary function on top of what was running, with as many of
@@ -288,42 +307,57 @@ handler yet.
 - Linux/Wasm delivers signals the same way, from its host
   ([`signal.c`](https://github.com/joelseverin/linux/blob/wasm-7.0/arch/wasm/kernel/signal.c)).
 
-**Designed, not built:** a signal for a program that loops without making
-a system call. It comes with the interrupt for such a program
-([kernel-port.md](kernel-port.md#an-interrupt-for-a-program-that-makes-no-system-call)):
-a call put on top of the program's process enters the kernel, and its way
-out is the same path as the return from a system call.
+**A program that makes no system call** gets its signals with the interrupt
+that reaches it
+([kernel-port.md](kernel-port.md#an-interrupt-for-a-program-that-makes-no-system-call)).
+The program tells the kernel machine when its own code runs and when the
+kernel's does (`userCode:`: set before `_start`, when a system call is
+back and before a handler; cleared before the kernel is called). While it
+is set and an interrupt is pending, the machine sends the program
+`interruptedInUserCode` on top of whatever it is doing. That calls
+`pharo_user_interrupt(sp)`, the interrupt entry from user mode: the kernel
+takes the interrupt, may let another task run, and sets up signal frames
+on the way out, which the program then runs as after a system call.
+
+**Run** ([signals.c](../../tools/user/signals.c),
+[alarm.c](../../tools/user/alarm.c)): a handler with one argument and one
+with three, a signal that waits while it is blocked, a handler inside a
+handler, `pause` and `ppoll` ended by a signal, a `read` that goes on after
+the handler, a jump out of a handler with `siglongjmp`, and a loop without
+system calls that an alarm ends.
 
 ## vfork, clone and execve
 
-Design only.
-
-- There is no `fork`: without an MMU a process cannot be copied. How it
-  could be provided all the same is proposed in
+- There is no `fork`: without an MMU a process cannot be copied. How it is
+  to be provided all the same is in
   [decision 0018](../decisions/0018-fork-without-an-mmu.md).
 - **`vfork`** (`clone` with `CLONE_VM | CLONE_VFORK`). The child shares the
   parent's memory, stack and instance, and the parent waits until the child
   calls `execve` or exits; the kernel does the waiting. What the child
   needs of its own is the chain of calls it is in. On this machine that is
-  a chain of contexts, and it can be copied: the child's process starts
-  with a copy of the parent's chain from the `fn___pharo_syscall` method
-  downwards, in which the system call returns 0. A child that returns from
-  the function that called `vfork` does not damage a return address, because
-  those are not in the shared memory. It is still not allowed, as on every
-  Linux: what the child calls next uses the stack again and overwrites the
-  variables that the frames it left keep in memory. Tried on a stand-in for
-  the kernel, the parent found the variable of all 11 frames changed
-  ([experiments/fork-copy](../../experiments/fork-copy), case `chain 10 4`).
-  The parent's stack pointer is put back when its system call returns.
-- **A new thread** (`clone` with `CLONE_VM` and a new stack) does not copy
-  the chain. It is a new instance of the same class with the new stack
-  pointer, and it starts in a function of the C library, as Linux/Wasm does.
+  a chain of contexts, and it is copied: `copy_thread()` asks the image
+  (`pharo_host_task_clone`), which copies the program's contexts from the
+  method that passed the system call on down to the one that called
+  `_start`. When the child's task first runs, it calls the kernel's entry
+  for it (the way out of the system call), and the copy goes on with 0 as
+  the result of its `clone`. The parent's stack pointer is put back when
+  its system call returns.
+- The child may return from the function that called `vfork`, which no
+  other Linux allows: return addresses are not in the shared memory. What
+  it must not do there is change what the parent still needs in memory:
+  variables whose address is taken are on the stack both use, and a
+  function the child calls after returning overwrites them.
+- **`posix_spawn`** uses the C library's `__clone` with the same flags.
+  The child runs the given function on the parent's stack, below what the
+  parent uses, so the stack that was passed is not needed.
 - **`execve`** in a child or anywhere else: step 6 above drops the chain.
-- A copied chain runs, in the parent and in the child, also when the JIT
-  compiled its methods: tried on a stand-in for the kernel, up to 1,001
-  calls deep ([experiments/fork-copy](../../experiments/fork-copy)). The
-  copy has to take more than the contexts along; what, is in
-  [decision 0018](../decisions/0018-fork-without-an-mmu.md#what-was-tried).
+- **A new thread** (`clone` with `CLONE_VM` and a new stack) is refused.
+  Design: it does not copy the chain. It is a new instance of the same
+  class with the new stack pointer, and it starts in a function of the C
+  library, as Linux/Wasm does.
+- The copy is taken while the JIT has compiled the frames; the VM turns
+  them into contexts when they are copied. That it works is what
+  [spawn.c](../../tools/user/spawn.c) and every command of the shell show.
 
 ## What the kernel asks of the image for this
 
@@ -336,10 +370,12 @@ Added to the services in
 | `pharo_host_exec_load(file, size, info)` | Find or make the program's class; answer a handle, and the size and alignment of its variables |
 | `pharo_host_exec_place(handle, address)` | Write the variables' initial contents at the address the kernel allocated |
 | `pharo_host_enter_user(handle, sp)` | Drop what the task was running, make an instance, call `_start`. Does not return |
+| `pharo_host_task_clone(entry, arg, stack_top)` | A task with a copy of the calls the running program is in. When first run it calls `entry(arg)`, and the copy goes on with the answer as the result of its system call |
 
-And three C functions of the kernel that the image calls: `pharo_syscall`,
-`pharo_signal_frame`, and `pharo_user_returned` (`_start` came back). A
-fourth, `pharo_ret_to_user`, is called inside the kernel: it is the way to
+And four C functions of the kernel that the image calls: `pharo_syscall`,
+`pharo_signal_frame`, `pharo_user_interrupt` (an interrupt for a task that
+runs user code) and `pharo_user_returned` (`_start` came back). A fifth,
+`pharo_ret_to_user`, is called inside the kernel: it is the way to
 user code for a task that did not come through a system call.
 
 ## Open
@@ -347,12 +383,11 @@ user code for a task that did not come through a system call.
 - The executable kind of the method file, and code that does not depend on
   where the variables are
   ([0017](../decisions/0017-executables-are-loaded-by-the-image.md)).
-- `setjmp` and `longjmp` for user programs (a shell needs them): return to a
-  remembered context ([translation.md](translation.md#the-hard-parts-of-c)).
+- What `__pharo_setjmp` remembered is kept until the same buffer is used
+  again; a program that fills ever new buffers makes the list grow.
+- Threads, and cancellation points in the C library.
 - How much stack a program gets, and whether the limit follows
   `RLIMIT_STACK`.
-- Input from the console. `/dev/console` is a terminal that writes; a read
-  from it waits for ever.
 - Dropping a handle when `execve` fails after the image has loaded the
   file, and ending only the process when a function that could not be
   translated is called.

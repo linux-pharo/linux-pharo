@@ -4,27 +4,32 @@
 #
 #   ./build.sh [--local] [fetch|build|boot|all]      (default: all)
 #
-#   fetch   get what versions.lock names: the kernel fork, llvm2pharo and
-#           the C library at their commits, the Pharo VM release, the Pharo
-#           image
+#   fetch   get what versions.lock names: the kernel fork, llvm2pharo, the
+#           C library and busybox at their commits, the Pharo VM release,
+#           the Pharo image
 #   build   compile the kernel to vmlinux.bc (tools/boot/build.sh)
-#   boot    build the C library (tools/user/musl.sh), compile the small
-#           init and the hello it starts and pack them into an initramfs
+#   boot    build the C library (tools/user/musl.sh) and busybox
+#           (tools/user/busybox.sh), compile the small init and the
+#           programs it runs and pack all of it into an initramfs
 #           (tools/user/build.sh), translate the kernel, call start_kernel
 #           with that initramfs (tools/boot/boot.sh), keep the console in
 #           WORK/boot.log and check it for the lines listed in
 #           tools/boot/expected-lines.txt
 #
 #   --local   do not fetch the sources: use the clones next to this
-#             repository (../linux, ../llvm2pharo and ../musl-pharo) as
-#             they are
+#             repository (../linux, ../llvm2pharo, ../musl-pharo and
+#             ../busybox) as they are
 #
 #   WORK          where everything goes (default: ./work)
 #   LINUX_SRC     with --local, the kernel checkout     (default: ../linux)
 #   LLVM2PHARO    with --local, the llvm2pharo checkout (default: ../llvm2pharo)
 #   MUSL_SRC      with --local, the C library checkout  (default: ../musl-pharo)
+#   BUSYBOX_SRC   with --local, the busybox source      (default: ../busybox)
 #   PHARO_VM      a Pharo VM launcher to use instead of the release
 #   INITRD        a cpio archive to boot with instead of the one built here
+#   INPUT         a file whose bytes are typed on the kernel's console
+#                 (default, with the initramfs built here: what /echo
+#                 and the shell read, tools/user/typed.txt)
 #   BOOT_TIMEOUT  seconds after which the boot is stopped (default: 600)
 #   JOBS          parallel jobs of the kernel's build (default: all CPUs)
 #
@@ -54,10 +59,12 @@ if [ -n "$local" ]; then
 	LINUX_SRC=${LINUX_SRC:-$HERE/../linux}
 	LLVM2PHARO=${LLVM2PHARO:-$HERE/../llvm2pharo}
 	MUSL_SRC=${MUSL_SRC:-$HERE/../musl-pharo}
+	BUSYBOX_SRC=${BUSYBOX_SRC:-$HERE/../busybox}
 else
 	LINUX_SRC=$WORK/linux
 	LLVM2PHARO=$WORK/llvm2pharo
 	MUSL_SRC=$WORK/musl-pharo
+	BUSYBOX_SRC=$WORK/busybox-src
 fi
 PHARO_VM=${PHARO_VM:-$WORK/vm/pharo}
 export LLVM2PHARO PHARO_VM
@@ -109,7 +116,7 @@ find_libllvm() {
 }
 
 # One commit and nothing below it: the kernel's history is several GB.
-fetch_commit() {
+try_fetch_commit() {
 	directory=$1 url=$2 commit=$3
 	if [ "$(git -C "$directory" rev-parse HEAD 2>/dev/null)" = "$commit" ]; then
 		return
@@ -117,8 +124,32 @@ fetch_commit() {
 	echo "fetching $url at $commit"
 	mkdir -p "$directory"
 	git -C "$directory" init -q
-	git -C "$directory" fetch -q --depth 1 --no-tags "$url" "$commit" || stop "could not fetch $commit from $url"
+	git -C "$directory" fetch -q --depth 1 --no-tags "$url" "$commit" || return 1
 	git -C "$directory" -c advice.detachedHead=false checkout -q FETCH_HEAD
+}
+
+fetch_commit() {
+	try_fetch_commit "$@" || stop "could not fetch $3 from $2"
+}
+
+# busybox is used unchanged, so there is no fork of it: the commit of the
+# release in a mirror of busybox's own repository, or else the release's
+# archive from busybox.net, checked against the checksum recorded here.
+fetch_busybox() {
+	[ "$(cat "$BUSYBOX_SRC/.fetched" 2>/dev/null)" != "$BUSYBOX_REF" ] || return 0
+	rm -rf "$BUSYBOX_SRC"
+	if ! try_fetch_commit "$BUSYBOX_SRC" https://github.com/mirror/busybox.git "$BUSYBOX_REF"; then
+		need bzip2
+		archive=busybox-$BUSYBOX_VERSION.tar.bz2
+		url=https://busybox.net/downloads/$archive
+		echo "fetching $url instead"
+		rm -rf "$BUSYBOX_SRC"
+		mkdir -p "$BUSYBOX_SRC"
+		curl --fail --silent --show-error --location -o "$WORK/$archive" "$url" || stop "could not fetch $url"
+		echo "$BUSYBOX_SHA256  $WORK/$archive" | sha256sum --check --quiet || stop "$archive does not match its checksum"
+		tar -xjf "$WORK/$archive" -C "$BUSYBOX_SRC" --strip-components 1 && rm "$WORK/$archive"
+	fi
+	echo "$BUSYBOX_REF" > "$BUSYBOX_SRC/.fetched"
 }
 
 fetch_vm() {
@@ -151,10 +182,12 @@ fetch() {
 		fetch_commit "$LINUX_SRC" https://github.com/linux-pharo/linux.git "$LINUX_REF"
 		fetch_commit "$LLVM2PHARO" https://github.com/linux-pharo/llvm2pharo.git "$LLVM2PHARO_REF"
 		fetch_commit "$MUSL_SRC" https://github.com/linux-pharo/musl-pharo.git "$MUSL_REF"
+		fetch_busybox
 	fi
 	[ -d "$LINUX_SRC/arch/pharo" ] || stop "no kernel with arch/pharo in $LINUX_SRC"
 	[ -e "$LLVM2PHARO/scripts/load.st" ] || stop "no llvm2pharo in $LLVM2PHARO"
 	[ -d "$MUSL_SRC/arch/pharo" ] || stop "no musl with arch/pharo in $MUSL_SRC"
+	[ -e "$BUSYBOX_SRC/shell/hush.c" ] || stop "no busybox in $BUSYBOX_SRC"
 	[ "$PHARO_VM" != "$WORK/vm/pharo" ] || fetch_vm
 	# The image is the one llvm2pharo pins for itself (scripts/pharo-version).
 	[ -e "$LLVM2PHARO/build/image/Pharo.image" ] || "$LLVM2PHARO/scripts/get-image.sh" || stop "could not fetch the Pharo image"
@@ -185,23 +218,32 @@ llvm_tool() {
 }
 
 # The root file system the kernel unpacks: /dev/console, /init (the small
-# init without a C library) and /hello (a program with the C library, which
-# the small init starts when it is done).
+# init without a C library), the programs with the C library, and busybox
+# with a script for its shell. /tests, which the small init becomes, runs
+# them one after the other.
 make_initrd() {
 	[ -z "${INITRD:-}" ] || return 0
 	need gcc make python3
 	find_clang
-	need "$(llvm_tool llvm-ar)" "$(llvm_tool llvm-ranlib)" "$(llvm_tool llvm-nm)" "$(llvm_tool opt)"
+	need "$(llvm_tool llvm-ar)" "$(llvm_tool llvm-ranlib)" "$(llvm_tool llvm-nm)" "$(llvm_tool opt)" "$(llvm_tool llvm-link)"
 	[ -e "$LINUX_SRC/scripts/gen_init_cpio.c" ] || stop "no kernel in $LINUX_SRC: run '$0 fetch' first"
 	[ -d "$MUSL_SRC/arch/pharo" ] || stop "no C library in $MUSL_SRC: run '$0 fetch' first"
+	[ -e "$BUSYBOX_SRC/shell/hush.c" ] || stop "no busybox in $BUSYBOX_SRC: run '$0 fetch' first"
 	echo "building the C library; the output is in $WORK/libc/build/make.log"
 	started=$(date +%s)
 	CLANG=$(llvm_tool clang) LLVM_AR=$(llvm_tool llvm-ar) LLVM_RANLIB=$(llvm_tool llvm-ranlib) \
 		"$HERE/tools/user/musl.sh" "$MUSL_SRC" "$WORK/libc" > /dev/null || stop "the C library did not build"
 	echo "built libc.a in $(( $(date +%s) - started )) s"
-	CLANG=$(llvm_tool clang) HOSTCC=gcc LINUX=$LINUX_SRC MUSL=$WORK/libc "$HERE/tools/user/build.sh" "$WORK/user" > /dev/null ||
+	echo "building busybox; the output is in $WORK/busybox/make.log"
+	started=$(date +%s)
+	CLANG=$(llvm_tool clang) HOSTCC=gcc LLVM_AR=$(llvm_tool llvm-ar) LLVM_LINK=$(llvm_tool llvm-link) \
+		"$HERE/tools/user/busybox.sh" "$BUSYBOX_SRC" "$WORK/libc" "$WORK/busybox" > /dev/null || stop "busybox did not build"
+	echo "built busybox in $(( $(date +%s) - started )) s"
+	CLANG=$(llvm_tool clang) HOSTCC=gcc LINUX=$LINUX_SRC MUSL=$WORK/libc BUSYBOX=$WORK/busybox "$HERE/tools/user/build.sh" "$WORK/user" > /dev/null ||
 		stop "the programs of the initramfs did not build"
 	INITRD=$WORK/user/initramfs.cpio
+	# Typed ahead, so that the run needs nobody at the keyboard.
+	INPUT=${INPUT:-$HERE/tools/user/typed.txt}
 }
 
 boot() {
@@ -211,6 +253,7 @@ boot() {
 	[ -x "$PHARO_VM" ] || stop "no Pharo VM at $PHARO_VM: run '$0 fetch' first"
 	make_initrd
 	export INITRD
+	[ -z "${INPUT:-}" ] || export INPUT
 	# The boot's own exit status is not judged: until the
 	# kernel boots to the end it stops with an error at some point, and
 	# what counts is how far it got.

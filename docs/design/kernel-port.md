@@ -461,9 +461,11 @@ Different from a linker script:
   argument, and where its in-memory stack starts. The image answers a
   handle, kept in `thread.host`; the task that called `start_kernel` has
   the handle 0. In the image a task is a `Process` and a `Semaphore`, and
-  exactly one task's process runs. Only kernel threads are created this
-  way: `copy_thread()` refuses a `vfork` or `clone` from a program
-  (`-ENOSYS`).
+  exactly one task's process runs. Kernel threads are created this way.
+  For a `vfork` from a program `copy_thread()` asks with
+  `pharo_host_task_clone()` instead, and the task gets a copy of the
+  program's calls ([user-space.md](user-space.md#vfork-clone-and-execve));
+  a thread or a `fork` is refused (`-EINVAL`).
 - `__switch_to()` has LKL's shape. It notes the previous task in a
   variable, makes the next one `current` (a variable too,
   `pharo_current_task`) and calls `pharo_host_task_switch(prev, next)`,

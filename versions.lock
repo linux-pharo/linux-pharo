@@ -5,11 +5,17 @@
 PHARO_VM_REF=884efbed9c128b12c2a3049cabce9710d9518b50
 PHARO_VM_RELEASE=linux-pharo-20270101-884efbe
 # linux-pharo/linux, branch pharo-7.4, on top of v7.4.
-LINUX_REF=f882cc61b9d5b79dec36990af90504f286999334
+LINUX_REF=fea0f826869fb0d583f0e7fc818d36bde29b1281
 # linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
 # (scripts/pharo-version), which is the image the kernel boots in for now.
-LLVM2PHARO_REF=ec5a6ddd3f3ca1c2b6425d85a26f9556b66b571f
+LLVM2PHARO_REF=0cff7ad2836425db8f0ff03824250e40107d8a87
 # linux-pharo/musl-pharo, branch pharo: musl with the port to this machine.
-MUSL_REF=4243e60ad1db9272b89ea7402bec034d49f968ae
+MUSL_REF=8fef976e4e9aa59239632a59a09fb696e50c29e0
+# busybox, unchanged: the commit of the release 1.38.0 (tag 1_38_0) in
+# github.com/mirror/busybox, a mirror of git.busybox.net/busybox, and the
+# release's archive at busybox.net/downloads in case the mirror fails.
+BUSYBOX_REF=fc71374dfccd46448c62947269a35f1420d7ee28
+BUSYBOX_VERSION=1.38.0
+BUSYBOX_SHA256=34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
 # The major version of clang and libLLVM.
 CLANG_VERSION=21

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 /*
  * The smallest /init: no C library, three system calls. It prints a line,
- * its arguments and its environment. Then it becomes /hello, the program
- * with a C library, when the file system has one; otherwise it exits with
- * status 0.
+ * its arguments and its environment. Then it becomes /tests, which runs
+ * the programs that use a C library, when the file system has one;
+ * otherwise it exits with status 0.
  *
  * The machine has no trap instruction. A system call is a call of
  * __pharo_syscall(), a function the program declares and never defines:
@@ -75,7 +75,7 @@ void _start(long *sp)
 	for (i = 0; envp[i]; i++)
 		show("init: environment ", envp[i]);
 	print_number("init: lines printed ", lines);
-	next[0] = "/hello";
+	next[0] = "/tests";
 	next[1] = 0;
 	/* Comes back only when there is no such program. */
 	__pharo_syscall(NR_execve, (long)next[0], (long)next, (long)envp, 0, 0, 0);

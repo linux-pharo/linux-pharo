@@ -823,6 +823,37 @@ the tag `v7.4`.
   commit of [musl-pharo](https://github.com/linux-pharo/musl-pharo), and
   the boot workflow expects the line that `hello` prints. On 16 rented
   arm64 cores `./build.sh` took 131 s from an empty directory.
+- **Signals, `setjmp`, `vfork`, and the shell of busybox** (2027-01-01).
+  In this order, each with a program in
+  [tools/user](../tools/user) that the boot now runs:
+  - Signal handlers ran as designed the first time a program installed
+    one. A program that only waited for an alarm waited for ever:
+    `tinyconfig` turns off `CONFIG_POSIX_TIMERS`, and `alarm()` then does
+    nothing without saying so. The small configuration of `arch/pharo`
+    names it now, with `CONFIG_PROC_FS` and `CONFIG_BINFMT_SCRIPT`.
+  - A loop without system calls is ended by an alarm: the image puts a
+    call on top of the program, and `pharo_user_interrupt()` takes the
+    interrupt and sets up the signal on the way out.
+  - `setjmp` and `longjmp` are C in the library and two functions of the
+    image, which remembers a context's place and contents and puts them
+    back.
+  - `vfork`: `copy_thread()` asks the image for a task with a copy of the
+    program's calls. The child may even return from the function that
+    called `vfork`; it must not change what the parent keeps in memory
+    there. `posix_spawn` works through the same clone.
+  - busybox 1.38.0 builds unchanged against musl: 620 functions, of which
+    14 hold floating point and stop there if they get to it. The
+    translator needed four small things for it: arrays of variable
+    length, `llvm.stacksave` and `llvm.stackrestore`, `llvm.fshr`, and an
+    inline assembly that holds only a comment, which busybox uses to hide
+    a pointer from the optimizer and which stopped every applet at its
+    first line.
+  - The shell, `hush`, ran a script as a child of `/tests` (the kernel
+    starts `/bin/sh` for its first line), with a pipe and command
+    substitution, and then took commands typed at its prompt. `ls /proc`
+    printed the kernel's files: the stage "A busybox shell" of
+    [plan.md](design/plan.md) is reached. One boot runs eight programs
+    and ends with "tests: 8 programs, 0 failed".
 - **Three pull requests to upstream were sent again** from this
   organization's fork of the VM. They had been opened from the maintainer's
   personal fork, where branches of this project do not belong. The commits

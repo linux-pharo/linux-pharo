@@ -31,14 +31,16 @@ README about how to use them and what works there.
 
 ## Status
 
-**The kernel boots to its init, and there is no shell yet.** `arch/pharo`
-exists on mainline v7.4, the whole kernel (6,878 functions) is translated,
-and `start_kernel` prints the kernel's banner and its boot messages on
-Pharo's standard output, runs the initcalls with kernel threads, interrupts
-and a timer provided by the image, unpacks an initramfs and runs its
-`/init`: a small program that prints a few lines and then becomes a second
-one, which prints through a C library ([log](docs/log.md#linux)). The run
-ends when that program exits. The project started on 2026-12-31.
+**The kernel boots to a shell.** `arch/pharo` exists on mainline v7.4, the
+whole kernel (7,465 functions) is translated, and `start_kernel` prints
+the kernel's banner and its boot messages on Pharo's standard output, runs
+the initcalls with kernel threads, interrupts and a timer provided by the
+image, unpacks an initramfs and runs its `/init`. Programs run as child
+processes, among them the shell of an unchanged busybox, which runs a
+script and takes commands typed at its prompt: `ls /proc` lists the
+kernel's files ([log](docs/log.md#linux)). There is no `fork`, no
+floating point and no disk yet, and it is slow. The project started on
+2026-12-31.
 
 Works today:
 
@@ -72,11 +74,10 @@ Works today:
 
 Does not work yet:
 
-- More user space than one program at a time: the kernel starts a small
-  `/init` without a C library from its initramfs, and that becomes a
-  program that calls `printf` from musl
-  ([user space](docs/design/user-space.md)). No shell, no second process,
-  no floating point, no input from the console yet.
+- In user space: `fork`, threads and floating point. What runs is in
+  [user space](docs/design/user-space.md): programs with musl, signals,
+  `setjmp`, `vfork` and `execve`, and the shell of busybox, which lists
+  `/proc`.
 - Speed. The translated test functions run 10 to 100 times slower than the
   WebAssembly reference.
 - Any VM instruction for the kernel. The VM changes so far are a limit
@@ -99,53 +100,28 @@ cd linux-pharo
 
 `build.sh` fetches the versions named in [`versions.lock`](versions.lock)
 (the kernel fork at one commit without its history, llvm2pharo, the C
-library, the Pharo VM and the Pharo image; about 2.3 GB on disk), compiles
-the kernel to LLVM bitcode, translates it to Pharo methods, builds the C
-library, packs a small init and a program that uses the library into an
-initramfs and calls `start_kernel`. On sixteen cores it takes a little
-over two minutes. It installs
+library, busybox, the Pharo VM and the Pharo image; about 2.3 GB on disk),
+compiles the kernel to LLVM bitcode, translates it to Pharo methods, builds
+the C library and busybox, packs them with a small init and a few test
+programs into an initramfs and calls `start_kernel`. On sixteen cores it
+takes a few minutes. It installs
 nothing; it needs clang 21 with `llvm-link`, `ld.lld` and the shared
 libLLVM (from [apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21
 llvm-21 libllvm21`), and `git make gcc flex bison bc curl unzip python3`,
 and names what is missing. `./build.sh --local` uses clones of the kernel,
-of llvm2pharo and of musl-pharo next to this directory instead of fetching
-them.
+of llvm2pharo, of musl-pharo and of busybox next to this directory instead
+of fetching them.
 
-What appears, from a run on arm64:
+What appears, from a run on arm64, without the kernel's own messages in
+the middle and most of the test programs' lines:
 
 ```text
-[pharo] 6878 functions translated in 15 s; 0 stop at an instruction that could not be, 0 could not be at all and stop when called
-[pharo] initrd: 51200 bytes
+[pharo] 7465 functions translated in 19 s; 0 stop at an instruction that could not be, 0 could not be at all and stop when called
+[pharo] initrd: 822272 bytes
+[pharo] typed ahead: 69 bytes and the end-of-file key
 [pharo] calling start_kernel
-Linux version 7.4.0+ (linux@pharo) (Ubuntu clang version 21.1.8 (...), Ubuntu LLD 21.1.8) #1 Thu Dec 31 17:20:14 UTC 2026
-printk: legacy console [pharo0] enabled
-Zone ranges:
-  Normal   [mem 0x0000000000000000-0x0000000003bfffff]
-Movable zone start for each node
-Early memory node ranges
-  node   0: [mem 0x0000000000000000-0x0000000003bfffff]
-Initmem setup node 0 [mem 0x0000000000000000-0x0000000003bfffff]
-Kernel command line: 
-printk: log buffer data + meta data: 131072 + 409600 = 540672 bytes
-Dentry cache hash table entries: 8192 (order: 3, 32768 bytes, linear)
-Inode-cache hash table entries: 4096 (order: 2, 16384 bytes, linear)
-Built 1 zonelists, mobility grouping on.  Total pages: 15360
-mem auto-init: stack:all(zero), heap alloc:off, heap free:off
-SLUB: HWalign=32, Order=0-1, MinObjects=0, CPUs=1, Nodes=1
-NR_IRQS: 64
-clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns
-clocksource: pharo: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
-pid_max: default: 32768 minimum: 301
-Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
-Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
-VFS: Finished mounting rootfs on nullfs
-Memory: 59896K/61440K available (0K kernel code, 447K rwdata, 72K rodata, 12K init, 159K bss, 1332K reserved, 0K cma-reserved)
-clocksource: Switched to clocksource pharo
-workingset: timestamp_bits=30 (anon: 25) max_order=14 bucket_order=0 (anon: 0)
-Unpacking initramfs...
-Freeing initrd memory: 48K
-Freeing unused kernel image (initmem) memory: 12K
-This architecture does not have kernel memory protection.
+Linux version 7.4.0+ (linux@pharo) (Debian clang version 21.1.8 (...), Debian LLD 21.1.8) #1 Thu Dec 31 18:31:30 UTC 2026
+...
 Run /init as init process
 init: hello from user space
 init: argument /init
@@ -153,43 +129,77 @@ init: environment HOME=/
 init: environment TERM=linux
 init: lines printed 3
 hello from /hello: printf works, 0 arguments, 40 + 2 = 42
+tests: /hello exited with 0
+...
+spawn: process 18 made 19, which exited with 3 and left 2 in memory
+spawn: process 20 was started by vfork and execve
+spawn: 20 exited with 5
+spawn: process 21 was started by posix_spawn
+spawn: 21 exited with 6
+tests: /spawn exited with 0
+alarm: looping without a system call
+alarm: signal 14 ended the loop after some rounds
+tests: /alarm exited with 0
+echo: type a line
+echo: read "a line for the echo", 19 characters
+tests: /echo exited with 0
+shell: hello from a script that /bin/sh runs
+1             4             cpuinfo       kmsg          sys
+10            5             devices       loadavg       thread-self
+11            6             driver        maps          timer_list
+12            7             execdomains   meminfo       tty
+13            8             filesystems   misc          uptime
+14            9             fs            mounts        version
+2             buddyinfo     interrupts    pagetypeinfo  vmstat
+24            bus           iomem         self          zoneinfo
+26            cmdline       ioports       softirqs
+3             consoles      irq           stat
+shell: a pipe found meminfo 1 time
+shell: this is Linux 7.4.0+ on pharo
+shell: done
+tests: /shell exited with 0
+
+
+BusyBox v1.38.0 (...) hush - the humble shell
+
+/ # typed at the prompt
+/ # Linux pharo
+/ # 1             4             cpuinfo       kmsg          sys
+...
+/ # tests: /bin/sh exited with 0
+tests: 8 programs, 0 failed
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 [pharo] stopped: LPMachineError: task 1: LPKernelPanic: Attempted to kill init! exitcode=0x00000000
 [pharo]   in pharo_host_panic
-[pharo]   in pharo_panic
-[pharo]   in atomic_notifier_call_chain
-[pharo]   in vpanic
-[pharo]   in panic
-[pharo]   in do_exit
-[pharo]   in do_group_exit
-[pharo]   in __pharo_sys_exit_group
-[pharo]   in pharo_syscall
-[pharo]   in pharo_host_enter_user
+...
 
 found:   Linux version
-found:   Kernel command line:
-found:   VFS: Finished mounting rootfs
-found:   clocksource: Switched to clocksource pharo
-found:   Unpacking initramfs
-found:   Run /init as init process
-found:   init: hello from user space
-found:   init: lines printed 3
-found:   hello from /hello: printf works, 0 arguments, 40 + 2 = 42
+...
+found:   tests: 8 programs, 0 failed
 ```
 
 The lines that start with `init:` are printed by a program: the small
 [`/init`](tools/user/init.c) that `build.sh` compiles and packs into the
-initramfs. When it is done it becomes [`/hello`](tools/user/hello.c) with
-`execve`, a program that calls `printf` from the C library
-([musl-pharo](https://github.com/linux-pharo/musl-pharo)). That one exits,
-and a kernel whose init exits panics; the panic is
+initramfs. When it is done it becomes [`/tests`](tools/user/tests.c) with
+`execve`, which starts the other programs of [tools/user](tools/user) one
+after the other as child processes: programs that use the C library
+([musl-pharo](https://github.com/linux-pharo/musl-pharo)) for `printf`,
+signal handlers, `setjmp`, `vfork` and a line read from the console, then
+[a script](tools/user/shell.sh) that the shell of
+[busybox](https://busybox.net/) runs, and that shell at its prompt, where
+the lines of [`typed.txt`](tools/user/typed.txt) were typed ahead. `ls
+/proc` is the list of the kernel's own files. When the last one has
+ended, `/tests` exits, and a kernel whose init exits panics; the panic is
 handed to the image, which ends the run. The script ends with success when
 the log contains the lines of
 [`tools/boot/expected-lines.txt`](tools/boot/expected-lines.txt), and the
 [boot workflow](.github/workflows/boot.yml) runs the same on x86_64 and
 arm64 for every change, so a change that stops the kernel earlier is
 noticed.
+
+To type into the shell yourself, start the kernel from a terminal with
+`rdinit=/bin/sh` ([tools/user](tools/user/README.md#under-the-kernel)).
 
 ## Repositories
 

@@ -369,16 +369,22 @@ LPMachine >> interruptedUserCode: aProgram in: aTask [
 	"The call that interruptUserCode puts on top of a task's process. The context below
 	was preempted and expects no value, so this one must not return to it: a helper puts
 	the context below back as the one the process goes on with, the way
-	Process>>signalException: ends. The task runs user code again from that moment."
+	Process>>signalException: ends. The task runs user code again from that moment.
 
-	| interrupted process |
-	interrupted := thisContext sender.
+	Which context is below is asked after the program's method has returned, not before:
+	a signal handler that ran in there may have called vfork, and the child continues in
+	a copy of these calls, in another process. It has to go on in its own copy of the
+	context below, and in its own task."
+
+	| interrupted process task |
 	aProgram interruptedInUserCode.
+	interrupted := thisContext sender.
+	task := current.
 	process := Processor activeProcess.
 	[
 	process suspend.
 	process suspendedContext: interrupted.
-	aTask userCode: aProgram.
+	task userCode: aProgram.
 	process resume ] forkAt: clockPriority.
 	Semaphore new wait
 ]

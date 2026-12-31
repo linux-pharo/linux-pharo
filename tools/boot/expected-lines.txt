@@ -11,3 +11,18 @@ Run /init as init process
 init: hello from user space
 init: lines printed 3
 hello from /hello: printf works, 0 arguments, 40 + 2 = 42
+signals: read went on after the handler and got 1 byte, 'x'
+signals: done
+jump: out of the handler of signal 10, which is not blocked any more
+was started by vfork and execve
+was started by posix_spawn
+alarm: signal 14 ended the loop after some rounds
+echo: read "a line for the echo", 19 characters
+shell: hello from a script that /bin/sh runs
+shell: a pipe found meminfo 1 time
+shell: this is Linux
+shell: done
+/ # typed at the prompt
+/ # Linux pharo
+tests: /bin/sh exited with 0
+tests: 8 programs, 0 failed

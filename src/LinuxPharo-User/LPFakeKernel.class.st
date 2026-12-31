@@ -211,6 +211,14 @@ LPFakeKernel >> trace: aBoolean [
 ]
 
 { #category : 'system calls' }
+LPFakeKernel >> userCode: aProgramOrNil [
+	"The program says whether its own code runs or the kernel's (LPMachine>>userCode:).
+	Nothing here interrupts a program, so there is nothing to remember."
+
+	
+]
+
+{ #category : 'system calls' }
 LPFakeKernel >> write: aDescriptor from: anAddress size: aSize [
 
 	(aDescriptor = 1 or: [ aDescriptor = 2 ]) ifFalse: [ "EBADF" ^ self error: 9 ].
