@@ -31,13 +31,14 @@ README about how to use them and what works there.
 
 ## Status
 
-**The kernel starts and does not finish booting yet.** `arch/pharo` exists
-on mainline v7.4, the whole kernel (6,242 functions) is translated, and
-`start_kernel` prints the kernel's banner and its boot messages on Pharo's
-standard output, runs the initcalls with kernel threads, interrupts and a
-timer provided by the image, and ends where a kernel without a root file
-system ends: "No working init found" ([log](docs/log.md#linux)). User
-space is not connected yet. The project started on 2026-12-31.
+**The kernel boots to its init, and there is no shell yet.** `arch/pharo`
+exists on mainline v7.4, the whole kernel (6,878 functions) is translated,
+and `start_kernel` prints the kernel's banner and its boot messages on
+Pharo's standard output, runs the initcalls with kernel threads, interrupts
+and a timer provided by the image, unpacks an initramfs and runs its
+`/init`: a small program that prints a few lines and then becomes a second
+one, which prints through a C library ([log](docs/log.md#linux)). The run
+ends when that program exits. The project started on 2026-12-31.
 
 Works today:
 
