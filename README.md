@@ -75,7 +75,7 @@ The order of the work and the check that ends each stage are in
 
 | Repository | What it holds | State |
 |---|---|---|
-| [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates its test functions and the first code from the kernel's `lib/` |
+| [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates its small test functions; implements what the first files of the kernel's `lib/` need |
 | [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Public. One change so far: the JIT's literal limit, 60 to 255 |
 | linux-pharo/linux-pharo (this one) | What spans the repositories: the documentation (`docs/`) and the site built from it (`site/`) now; later scripts for jobs across repositories (`tools/`), checks against kernel sources (`checks/`), patches for other projects (`patches/`), the script that fetches and builds everything and the record of version combinations that worked. Also the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. Documentation and its site only |
 | `linux-pharo/linux` | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Planned. Created when work on the first `printk` starts |
