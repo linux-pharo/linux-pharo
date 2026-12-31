@@ -14,8 +14,8 @@ or point to [measurements](../measurements.md).
 | Route | Standing | In its favour | First running function | Largest risk |
 |---|---|---|---|---|
 | Read LLVM IR in Pharo and translate it | **Main line** | Nothing but the program sits between C and Pharo. Types and debug information survive, which leaves a path to stepping through C lines in the Pharo debugger. The tool works for any input that stays inside the kernel's subset of IR | Days (done); weeks for the kernel | The translator must also do a linker's work |
-| Add a Pharo target to LLVM and clang | Decide after the kernel runs | Pharo becomes a real compilation target (`--target=pharo`) | Weeks | Time runs out inside LLVM's plumbing; a fork of LLVM to carry; the result is close to a copy of the WebAssembly backend |
-| Compile to WebAssembly, translate wasm | Reference and fallback only | The kernel-to-wasm half exists (Linux/Wasm) | Two or three days | Depends on a patched wasm-ld; translates another machine's code; types and ranges are gone, and control flow that clang nested for wasm has to be un-nested again |
+| [Add a Pharo target to LLVM and clang](llvm-backend-route.md) | Decide after the kernel runs | Pharo becomes a real compilation target (`--target=pharo`) | Weeks | Time runs out inside LLVM's plumbing; a fork of LLVM to carry; the result is close to a copy of the WebAssembly backend |
+| [Compile to WebAssembly, translate wasm](wasm-route.md) | Reference and fallback only | The kernel-to-wasm half exists (Linux/Wasm) | Two or three days | Depends on a patched wasm-ld; translates another machine's code; types and ranges are gone, and control flow that clang nested for wasm has to be un-nested again |
 
 Not taken at all: translating RISC-V machine code (that is emulation:
 privilege state and indirect jumps must be imitated), and translating C
@@ -135,7 +135,7 @@ stack in instance variables, which are pushed with one-byte instructions.
 | LLVM IR | Encoding |
 |---|---|
 | Blocks and `br` | Labels and jumps, in the order of the control-flow graph. No restructuring |
-| `phi` | Copy the value on each incoming edge before the jump. To begin with, `reg2mem` can remove phi nodes before reading, for correctness first |
+| `phi` | Copy the value on each incoming edge before the jump: push all incoming values, then store them in reverse order, so that a phi that reads another phi still sees the value from before the jump. This works in the current tool; removing phi nodes with `reg2mem` first turned out to be unnecessary |
 | SSA values | Temporaries, shared by graph colouring of live ranges |
 | `add`, `sub`, `mul` | Wrap at the type's width. Operations flagged `nsw` or `nuw` can skip the wrap |
 | `icmp`, signed divide and shift | Signed forms convert the upper half of the range to negative first |
@@ -208,6 +208,10 @@ Not verified, and relevant to way out 1: whether wasm-ld's `--save-temps`
 writes out the merged bitcode, which would give layout and code from one
 link; and whether an unmodified wasm-ld can link the kernel at all.
 Linux/Wasm uses a wasm-ld patched to read linker scripts.
+
+A new LLVM release can add instructions to the IR. Because libLLVM does the
+reading, what the tool has to follow is only the encoding of new
+instructions, and the reader must be at least as new as the compiler.
 
 Other known work, each item small, the list long: more intrinsics, structs
 passed by value, 128-bit integers, vector types (not supported; the tool

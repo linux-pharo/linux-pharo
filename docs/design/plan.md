@@ -32,7 +32,9 @@ Which kernel stage is the project's first goal has not been decided; the
 recommendation is the shell
 ([open questions](../decisions/README.md#not-decided-yet)).
 
-No kernel-side code is written during the first weeks. If `arch/pharo` were
+The first week was planned as: the two VM stages, the first two translator
+stages, and the first five measurements below. No kernel-side code is
+written during the first weeks. If `arch/pharo` were
 written before the translator and the representation of memory have settled,
 the shape of the services it asks of Pharo would have to change afterwards.
 

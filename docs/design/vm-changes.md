@@ -222,6 +222,8 @@ an [open question](../decisions/0007-pharo-vm-fork-rebased-branch.md#open)):
   [issue 1094](https://github.com/pharo-project/pharo-vm/issues/1094), which
   is open; what can be added is that the generator image is now Pharo 14 and
   needs a newer VM than the one the issue names.
+- The build stops at a confirmation prompt when generated C from an earlier
+  run is still there (`VMMaker>>needsToRegenerateInterpreterFile`).
 - The JIT's literal limit can only be set when the VM is built. The VM has a
   variable for it (`maxLiteralCountForCompile` in `CoInterpreter`), but
   nothing outside the simulator sets it; a VM parameter would make it
@@ -254,11 +256,21 @@ cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release \
 make -C "$BUILD" -j1
 ```
 
-Notes: no root access or extra packages were needed beyond cmake, gcc and
-libffi. With `-DBUILD_BUNDLE=OFF` the built VM finds its plugins only when
-its build directory is on `LD_LIBRARY_PATH`. Every `make` regenerates the C.
-The replaced UUID method lives only in the generator image and is not part
-of the VM that is built.
+Notes:
+
+- No root access or extra packages were needed beyond cmake, gcc and libffi.
+- With `-DBUILD_BUNDLE=OFF` the built VM finds its plugins only when the
+  `vm` directory of the build is on `LD_LIBRARY_PATH`.
+- Every `make` tries to regenerate the C. If generated C from an earlier run
+  is still there, it waits at a confirmation prompt; remove the `generated`
+  directory of the build first.
+- A change to the VM lives on the Smalltalk side, in the generator image.
+  Either load the sources into the image again or compile only the changed
+  methods into it, then generate.
+- On an idle machine, loading the sources takes about four minutes,
+  generating the C five, compiling two.
+- The replaced UUID method lives only in the generator image and is not part
+  of the VM that is built.
 
 ## Not verified
 
