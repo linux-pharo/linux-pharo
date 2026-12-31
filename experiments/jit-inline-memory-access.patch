@@ -1,0 +1,247 @@
+diff --git a/smalltalksrc/BaselineOfVMMaker/BaselineOfVMMaker.class.st b/smalltalksrc/BaselineOfVMMaker/BaselineOfVMMaker.class.st
+index 6b3d649fb..3677592b9 100644
+--- a/smalltalksrc/BaselineOfVMMaker/BaselineOfVMMaker.class.st
++++ b/smalltalksrc/BaselineOfVMMaker/BaselineOfVMMaker.class.st
+@@ -60,9 +60,10 @@ BaselineOfVMMaker >> baseline: spec [
+ 								
+ 			"VM plugins"
+ 			spec package: 'FileAttributesPlugin' with: [ spec requires: #( 'VMMaker' ) ].
++			spec package: 'VMMaker-LinuxPharo' with: [ spec requires: #( 'VMMaker' ) ].
+ 			
+ 			spec group: 'plugins' with: #('FileAttributesPlugin').
+-			spec group: 'core' with: #('VMMaker').
++			spec group: 'core' with: #('VMMaker' 'VMMaker-LinuxPharo').
+ 			spec group: 'tools' with: #('VMMaker-Tools').			
+ 			spec group: 'tests' with: #('VMMakerTests' 'CAST-Tests').
+ 			spec group: 'default' with: #( 'core' 'plugins' 'tools' 'tests') ]
+diff --git a/smalltalksrc/VMMaker-LinuxPharo/StackToRegisterMappingCogit.extension.st b/smalltalksrc/VMMaker-LinuxPharo/StackToRegisterMappingCogit.extension.st
+new file mode 100644
+index 000000000..3a027412e
+--- /dev/null
++++ b/smalltalksrc/VMMaker-LinuxPharo/StackToRegisterMappingCogit.extension.st
+@@ -0,0 +1,206 @@
++Extension { #name : 'StackToRegisterMappingCogit' }
++
++{ #category : '*VMMaker-LinuxPharo' }
++StackToRegisterMappingCogit >> byteArrayPrimitiveForSend: selectorIndex numArgs: numArgs [
++	"Answer the index of the primitive of ByteArray's method for the selector of
++	 this send, when it is one that reads (601 to 608, one argument) or writes
++	 (616 to 623, two arguments) an integer of 8 to 64 bits at a byte offset;
++	 otherwise answer 0. Asked while compiling a send, so that the send can be
++	 compiled as the access itself. The lookup has no side effects on the
++	 interpreter."
++
++	| byteArrayClass method primitive |
++	(numArgs between: 1 and: 2) ifFalse: [ ^ 0 ].
++	"A special selector send passes a negative index, which names no literal."
++	selectorIndex < 0 ifTrue: [ ^ 0 ].
++	numArgs > self numRegArgs ifTrue: [ ^ 0 ].
++	byteArrayClass := objectMemory classAtIndex: ClassByteArrayCompactIndex.
++	byteArrayClass ifNil: [ ^ 0 ].
++	byteArrayClass = objectMemory nilObject ifTrue: [ ^ 0 ].
++	method := coInterpreter
++		          lookupSelector: (self getLiteral: selectorIndex)
++		          inClass: byteArrayClass.
++	method ifNil: [ ^ 0 ].
++	(objectMemory isOopCompiledMethod: method) ifFalse: [ ^ 0 ].
++	primitive := coInterpreter primitiveIndexOf: method.
++	numArgs = 1 ifTrue: [
++		^ (primitive between: 601 and: 608)
++			  ifTrue: [ primitive ]
++			  ifFalse: [ 0 ] ].
++	^ (primitive between: 616 and: 623)
++		  ifTrue: [ primitive ]
++		  ifFalse: [ 0 ]
++]
++
++{ #category : '*VMMaker-LinuxPharo' }
++StackToRegisterMappingCogit >> canCompileByteArrayAccessInPlace [
++	"An access compiled in place is at most 64 abstract instructions where the send
++	 is a handful, and the abstract instructions of a method are allotted from the
++	 number of its bytecodes before it is compiled. Answer whether there is room for
++	 one more access with every bytecode that follows keeping its full allotment,
++	 and whether the method is still small enough for its machine code to stay
++	 under the largest size a method can have (taking five abstract instructions
++	 for each bytecode that follows and under five bytes for each instruction).
++	 When the answer is false the send is compiled as a send, which is always
++	 right, so a method never fails to compile because of these accesses."
++
++	| bytecodesAfter |
++	bytecodesAfter := endPC - bytecodePC.
++	opcodeIndex + 64 + (bytecodesAfter * self estimateOfAbstractOpcodesPerBytecodes) > numAbstractOpcodes
++		ifTrue: [ ^ false ].
++	^ opcodeIndex + 64 + (bytecodesAfter * 5) < 12000
++]
++
++{ #category : '*VMMaker-LinuxPharo' }
++StackToRegisterMappingCogit >> genByteArrayAccessOrSend: selectorIndex numArgs: numArgs [
++	"If ByteArray answers this send with a primitive that reads or writes an
++	 integer at a byte offset, compile the send as: when the receiver is a
++	 ByteArray, the offset a SmallInteger inside it and, for a write, the value a
++	 SmallInteger that fits and the receiver writable, do the access in place;
++	 otherwise do the send as usual. The send runs in every case in which the
++	 primitive could fail, so the answers are those of the send. Answer whether
++	 the send was compiled here.
++
++	 This relies on ByteArray's method keeping its primitive after the send is
++	 compiled, in the way the arithmetic special selectors rely on SmallInteger's."
++
++	| primitive kind byteSize signed isStore jumpImmediate jumpBadIndex jumpBadValue jumpNotByteArray jumpImmutable jumpSmaller jumpOutOfBounds jumpNotSmallValue jumpNegative jumpContinue slow |
++	<var: #jumpImmediate type: #'AbstractInstruction *'>
++	<var: #jumpBadIndex type: #'AbstractInstruction *'>
++	<var: #jumpBadValue type: #'AbstractInstruction *'>
++	<var: #jumpNotByteArray type: #'AbstractInstruction *'>
++	<var: #jumpImmutable type: #'AbstractInstruction *'>
++	<var: #jumpSmaller type: #'AbstractInstruction *'>
++	<var: #jumpOutOfBounds type: #'AbstractInstruction *'>
++	<var: #jumpNotSmallValue type: #'AbstractInstruction *'>
++	<var: #jumpNegative type: #'AbstractInstruction *'>
++	<var: #jumpContinue type: #'AbstractInstruction *'>
++	<var: #slow type: #'AbstractInstruction *'>
++	primitive := self byteArrayPrimitiveForSend: selectorIndex numArgs: numArgs.
++	primitive = 0 ifTrue: [ ^ false ].
++	self canCompileByteArrayAccessInPlace ifFalse: [ ^ false ].
++	isStore := numArgs = 2.
++	kind := isStore
++		        ifTrue: [ primitive - 616 ]
++		        ifFalse: [ primitive - 601 ].
++	byteSize := 1 << (kind >> 1).
++	signed := (kind bitAnd: 1) = 1.
++	jumpBadValue := jumpImmutable := jumpSmaller := jumpNotSmallValue := jumpNegative := nil.
++
++	self marshallSendArguments: numArgs.
++	jumpImmediate := objectRepresentation genJumpImmediate: ReceiverResultReg.
++	jumpBadIndex := objectRepresentation genJumpNotSmallInteger: Arg0Reg scratchReg: TempReg.
++	isStore ifTrue: [
++		jumpBadValue := objectRepresentation genJumpNotSmallInteger: Arg1Reg scratchReg: TempReg ].
++
++	"SendNumArgsReg := format, TempReg := header; the class index is in the header's low bits."
++	objectRepresentation
++		genGetFormatOf: ReceiverResultReg
++		into: SendNumArgsReg
++		leastSignificantHalfOfBaseHeaderIntoScratch: TempReg.
++	isStore ifTrue: [
++		self
++			cppIf: IMMUTABILITY
++			ifTrue: [ jumpImmutable := objectRepresentation genJumpBaseHeaderImmutable: TempReg ] ].
++	self AndCq: objectMemory classIndexMask R: TempReg.
++	self CmpCq: ClassByteArrayCompactIndex R: TempReg.
++	jumpNotByteArray := self JumpNonZero: 0.
++
++	"ClassReg := size in bytes: the slots, less the unused bytes of the last one, which
++	 a byte format keeps in its low bits."
++	objectRepresentation genGetNumSlotsOf: ReceiverResultReg into: ClassReg.
++	self LogicalShiftLeftCq: objectMemory shiftForWord R: ClassReg.
++	self AndCq: objectMemory wordSize - 1 R: SendNumArgsReg.
++	self SubR: SendNumArgsReg R: ClassReg.
++
++	"The offset must be below size - (byteSize - 1). Unsigned, so a negative offset is
++	 out of bounds too."
++	byteSize > 1 ifTrue: [
++		self CmpCq: byteSize R: ClassReg.
++		jumpSmaller := self JumpBelow: 0.
++		self SubCq: byteSize - 1 R: ClassReg ].
++	self MoveR: Arg0Reg R: TempReg.
++	objectRepresentation genConvertSmallIntegerToIntegerInReg: TempReg.
++	self CmpR: ClassReg R: TempReg.
++	jumpOutOfBounds := self JumpAboveOrEqual: 0.
++	self AddR: ReceiverResultReg R: TempReg.
++
++	isStore
++		ifTrue: [
++			"SendNumArgsReg := the value. It fits when extending it from the field's width
++			 gives it back; a 64-bit field takes every SmallInteger, unsigned every one
++			 that is not negative."
++			self MoveR: Arg1Reg R: SendNumArgsReg.
++			objectRepresentation genConvertSmallIntegerToIntegerInReg: SendNumArgsReg.
++			byteSize = 8
++				ifTrue: [
++					signed ifFalse: [
++						self CmpCq: 0 R: SendNumArgsReg.
++						jumpNegative := self JumpLess: 0 ] ]
++				ifFalse: [
++					self MoveR: SendNumArgsReg R: ClassReg.
++					byteSize = 1 ifTrue: [
++						signed
++							ifTrue: [ self SignExtend8R: ClassReg R: ClassReg ]
++							ifFalse: [ self ZeroExtend8R: ClassReg R: ClassReg ] ].
++					byteSize = 2 ifTrue: [
++						signed
++							ifTrue: [ self SignExtend16R: ClassReg R: ClassReg ]
++							ifFalse: [ self ZeroExtend16R: ClassReg R: ClassReg ] ].
++					byteSize = 4 ifTrue: [
++						signed
++							ifTrue: [ self SignExtend32R: ClassReg R: ClassReg ]
++							ifFalse: [ self ZeroExtend32R: ClassReg R: ClassReg ] ].
++					self CmpR: ClassReg R: SendNumArgsReg.
++					jumpNotSmallValue := self JumpNonZero: 0 ].
++			byteSize = 1 ifTrue: [ self MoveR: SendNumArgsReg M8: objectMemory baseHeaderSize r: TempReg ].
++			byteSize = 2 ifTrue: [ self MoveR: SendNumArgsReg M16: objectMemory baseHeaderSize r: TempReg ].
++			byteSize = 4 ifTrue: [ self MoveR: SendNumArgsReg M32: objectMemory baseHeaderSize r: TempReg ].
++			byteSize = 8 ifTrue: [ self MoveR: SendNumArgsReg M64: objectMemory baseHeaderSize r: TempReg ].
++			self MoveR: Arg1Reg R: ReceiverResultReg ]
++		ifFalse: [
++			byteSize = 8
++				ifTrue: [
++					"A value that is not a SmallInteger is left to the send, which makes the large integer."
++					self MoveM64: objectMemory baseHeaderSize r: TempReg R: ClassReg.
++					jumpNotSmallValue := objectRepresentation genJumpNotSmallIntegerValue: ClassReg scratch: TempReg.
++					signed ifFalse: [
++						self CmpCq: 0 R: ClassReg.
++						jumpNegative := self JumpLess: 0 ].
++					self MoveR: ClassReg R: ReceiverResultReg ]
++				ifFalse: [
++					byteSize = 1 ifTrue: [
++						self MoveMb: objectMemory baseHeaderSize r: TempReg R: ReceiverResultReg.
++						signed
++							ifTrue: [ self SignExtend8R: ReceiverResultReg R: ReceiverResultReg ]
++							ifFalse: [ self ZeroExtend8R: ReceiverResultReg R: ReceiverResultReg ] ].
++					byteSize = 2 ifTrue: [
++						self MoveM16: objectMemory baseHeaderSize r: TempReg R: ReceiverResultReg.
++						signed
++							ifTrue: [ self SignExtend16R: ReceiverResultReg R: ReceiverResultReg ]
++							ifFalse: [ self ZeroExtend16R: ReceiverResultReg R: ReceiverResultReg ] ].
++					byteSize = 4 ifTrue: [
++						self MoveM32: objectMemory baseHeaderSize r: TempReg R: ReceiverResultReg.
++						signed
++							ifTrue: [ self SignExtend32R: ReceiverResultReg R: ReceiverResultReg ]
++							ifFalse: [ self ZeroExtend32R: ReceiverResultReg R: ReceiverResultReg ] ] ].
++			objectRepresentation genConvertIntegerToSmallIntegerInReg: ReceiverResultReg ].
++	jumpContinue := self Jump: 0.
++
++	slow := self Label.
++	jumpImmediate jmpTarget: slow.
++	jumpBadIndex jmpTarget: slow.
++	jumpNotByteArray jmpTarget: slow.
++	jumpOutOfBounds jmpTarget: slow.
++	jumpBadValue ifNotNil: [ jumpBadValue jmpTarget: slow ].
++	jumpImmutable ifNotNil: [ jumpImmutable jmpTarget: slow ].
++	jumpSmaller ifNotNil: [ jumpSmaller jmpTarget: slow ].
++	jumpNotSmallValue ifNotNil: [ jumpNotSmallValue jmpTarget: slow ].
++	jumpNegative ifNotNil: [ jumpNegative jmpTarget: slow ].
++	self
++		genMarshalledSend: selectorIndex
++		numArgs: numArgs
++		sendTable: ordinarySendTrampolines.
++	jumpContinue jmpTarget: self Label.
++	^ true
++]
+diff --git a/smalltalksrc/VMMaker-LinuxPharo/package.st b/smalltalksrc/VMMaker-LinuxPharo/package.st
+new file mode 100644
+index 000000000..116d7f1c8
+--- /dev/null
++++ b/smalltalksrc/VMMaker-LinuxPharo/package.st
+@@ -0,0 +1 @@
++Package { #name : 'VMMaker-LinuxPharo' }
+diff --git a/smalltalksrc/VMMaker/StackToRegisterMappingCogit.class.st b/smalltalksrc/VMMaker/StackToRegisterMappingCogit.class.st
+index ae4fe51de..f97c3d461 100644
+--- a/smalltalksrc/VMMaker/StackToRegisterMappingCogit.class.st
++++ b/smalltalksrc/VMMaker/StackToRegisterMappingCogit.class.st
+@@ -2432,6 +2432,7 @@ StackToRegisterMappingCogit >> genReturnTopFromMethod [
+ 
+ { #category : 'bytecode generator support' }
+ StackToRegisterMappingCogit >> genSend: selectorIndex numArgs: numArgs [
++	(self genByteArrayAccessOrSend: selectorIndex numArgs: numArgs) ifTrue: [^0].
+ 	self marshallSendArguments: numArgs.
+ 	^self genMarshalledSend: selectorIndex numArgs: numArgs sendTable: ordinarySendTrampolines
+ ]

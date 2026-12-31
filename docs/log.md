@@ -559,6 +559,26 @@ changes are on its branch `linux-pharo`.
   in [experiments/jit-inline-add.md](../experiments/jit-inline-add.md). It
   is neither on the branch nor proposed upstream; the next step is the VM's
   own instructions for memory access and arithmetic.
+- **Tried compiling memory access in place in the JIT; not adopted as it
+  is.** The JIT can compile the send of a `ByteArray` accessor as the
+  access itself, with the send as the path for everything else: no new
+  bytecode, nothing in the translator. Built for all sixteen accessors and
+  measured on idle arm64 and x86_64 machines, the two VMs in turn. Answers
+  are the same (5,075 cases, the 17,000 calls of `checks/kernel-lib`, the
+  kernel's console). A load goes from 3.8 to 3.0 ns on a Neoverse-V1, a
+  test function of twenty accesses gains 7 to 9%, and the kernel's part of
+  the boot gets slower, because an access is 34 machine instructions where
+  it was 2 and the code zone fills. The checks are the cost, not the send:
+  a load was 42 instructions with the callee. The patch, the programs and
+  the numbers are in
+  [experiments/jit-inline-memory-access.md](../experiments/jit-inline-memory-access.md).
+  What to build next is proposed in
+  [decision 0019](decisions/0019-the-vm-knows-the-linear-memory.md): tell
+  the VM which object the memory is.
+- **The default code zone is small for the kernel.** Found on the way: with
+  16 MB of machine code (`--codeSize=16m`) in place of the default 1 MB,
+  the kernel's part of the boot takes 50 ms in place of 90 on arm64, and
+  the translation before it one to two seconds longer. Not acted on.
 - **The self-built VM starts the Pharo 15 images.** The VM built from the
   `linux-pharo` branch started both the full Pharo 15 image (build 394) and
   the minimal one, and evaluated expressions in each.

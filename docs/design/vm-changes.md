@@ -7,7 +7,12 @@ VM that lacks them, and how the fork stays close to upstream.
 State: one change is published on the
 [`linux-pharo` branch](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo)
 of the fork: a higher JIT literal limit, with its effect measured. No
-instruction has been added. What each change is expected to buy, and the
+instruction has been added. Two changes to the JIT were built, measured and
+not adopted: inline `+` between two variables
+([experiment](../../experiments/jit-inline-add.md)) and memory access
+compiled in place of the accessor sends
+([experiment](../../experiments/jit-inline-memory-access.md)); what follows
+from the second is [decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md). What each change is expected to buy, and the
 order of the work across the translator and the VM, is in
 [performance.md](performance.md). Everything under "Proposed" is **not verified**. Statements
 under "Verified" were read in the sources of
@@ -55,13 +60,20 @@ Verified:
   translated method shows the same
   ([measurements](../measurements.md#the-jits-machine-code)).
 
-Proposed: two layers carry the work.
+Proposed: the inlined-primitive layer carries the work.
 
-- Arithmetic goes into the JIT's code for existing bytecodes. Sends are 60%
-  of the time of a 32-bit loop, and in a model, inline arithmetic that keeps
-  its checks is as fast as new instructions without checks
-  ([performance.md](performance.md#steps)). Nothing new has to be encoded,
-  every Pharo program gains, and the change can be offered upstream.
+- Arithmetic in the JIT's code for existing bytecodes was the first idea:
+  sends are 60% of the time of a 32-bit loop, and in a model, inline
+  arithmetic that keeps its checks is as fast as new instructions without
+  checks ([performance.md](performance.md#steps)). A VM changed for `+`
+  was then measured and gained nothing on the translated loop, so this is
+  not taken ([experiment](../../experiments/jit-inline-add.md)).
+- Memory access was tried in the same layer, as the accessor sends
+  compiled in place, and gains a fifth
+  ([experiment](../../experiments/jit-inline-memory-access.md)). What it
+  needs to gain more is the registered memory described below, with or
+  without new instructions
+  ([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)).
 - What has a new meaning goes into the inlined-primitive layer: memory
   access without a send, a multiplication that never produces a large
   integer, 64-bit values as two halves. Take the unused set 2 as the
@@ -79,8 +91,8 @@ written in C and timed, which is not a changed VM
 
 | Candidate | Today | Layer | On a VM without it | Expected effect |
 |---|---|---|---|---|
-| Arithmetic between two variables | `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:`, are sends: 1.7 to 2.7 ns each, against 0.7 ns for an inlined operation. They are 60% of the time of a 32-bit loop | The JIT's code for existing bytecodes | The same bytecode, compiled to sends | Model: the loop goes from 18 times the WebAssembly reference to 6 or 7 times, once the translator keeps values on the expression stack |
-| Linear memory access | A send and five checks (receiver immediate? index a SmallInteger? byte object? size, bounds): 4.4 ns for a load, 5.1 ns for a store | Inlined primitives | The `uint32AtOffset:` family of primitives | Model: a load under 1 ns. Kernel code is dense with loads and stores |
+| Arithmetic between two variables | `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:`, are sends: 1.7 to 2.7 ns each, against 0.7 ns for an inlined operation. They are 60% of the time of a 32-bit loop | The JIT's code for existing bytecodes | The same bytecode, compiled to sends | Model: the loop goes from 18 times the WebAssembly reference to 6 or 7 times, once the translator keeps values on the expression stack. Measured for `+` alone on a changed VM: nothing on the translated loop; not taken ([experiment](../../experiments/jit-inline-add.md)) |
+| Linear memory access | A send and five checks (receiver immediate? index a SmallInteger? byte object? size, bounds): 4.4 ns for a load, 5.1 ns for a store | Inlined primitives | The `uint32AtOffset:` family of primitives | Model: a load under 1 ns. Kernel code is dense with loads and stores. Measured for a first form that adds no instruction and keeps every check: the accessor sends compiled in place take a load from 3.8 to 3.0 ns on a Neoverse-V1 ([experiment](../../experiments/jit-inline-memory-access.md)); the rest needs the VM to know the memory ([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)) |
 | 32-bit multiplication whose product needs more than 60 bits | The product becomes a large integer, 500 to 640 ns. Splitting into 16-bit halves in the translator costs about 14 ns | Inlined primitives | The split multiplication | From 14 ns to the cost of one inline operation. Small, once the translator splits |
 | 64-bit arithmetic | Large integers beyond 2^60: 120 to 700 ns per operation, 2,365 ns for the test function `mul64` | Inlined primitives: pairs of 32-bit halves plus a multiply-high | Large integers | Model: `mul64` at about 26 ns. How often kernel values exceed 2^60 is not known |
 | The JIT's literal limit | 60; a method beyond it is interpreted, [measured](../measurements.md#the-jit-literal-limit) at about five times slower on a simple loop | A limit constant | The interpreter | Measured for the loop: raising the limit to 255 removes the slowdown up to 255 literals. For the kernel it depends on how many functions exceed 60 |
@@ -91,8 +103,10 @@ written in C and timed, which is not a changed VM
 
 Proposed order: a limit constant first (the smallest change, to settle how a
 change is built, tested and measured; this is the change that exists), then
-arithmetic between two variables in the JIT, then memory access, then the
-64-bit instructions and the multiplication. Two changes to the translator
+memory access, then the 64-bit instructions and the multiplication.
+Arithmetic between two variables in the JIT stood second and was measured
+and not taken ([experiment](../../experiments/jit-inline-add.md)). Two
+changes to the translator
 come before any of the arithmetic work, because they need no VM: keeping
 64-bit values signed, which removes the worst slowness on a released VM, and
 keeping values on the expression stack, without which inline arithmetic
@@ -175,7 +189,12 @@ Proposed:
   does the operation with its overflow check, and falls back to the send it
   emits today when a test fails. `*` and `bitShift:` get the same treatment.
   The meaning of the bytecodes does not change, which is what makes the
-  change usable upstream.
+  change usable upstream. Built for `+` and measured: not taken
+  ([experiment](../../experiments/jit-inline-add.md)).
+- Memory access without new instructions: `genSend:numArgs:` can compile
+  the send of a `ByteArray` accessor as the access itself, with the send as
+  the path for every other case. Built and measured
+  ([experiment](../../experiments/jit-inline-memory-access.md)).
 
 ## Choosing the encoding
 
@@ -269,8 +288,13 @@ Found so far; what was sent is in the [log](../log.md#pharo-vm):
   needs a newer VM than the one the issue names.
 - The build stops at a confirmation prompt when generated C from an earlier
   run is still there (`VMMaker>>needsToRegenerateInterpreterFile`).
-- Inline arithmetic between two variables (above), once it exists and is
-  measured on ordinary Pharo code as well.
+- Inline arithmetic between two variables (above) was built for `+` and
+  measured on ordinary Pharo code as well; it gains too little to propose
+  ([experiment](../../experiments/jit-inline-add.md)).
+- The JIT's primitive for `uint16AtOffset:put:` (618) answers the receiver
+  where the interpreter and the other accessors answer the value
+  ([experiment](../../experiments/jit-inline-memory-access.md#answers)).
+  Not sent yet.
 - The JIT's literal limit can only be set when the VM is built. The VM has a
   variable for it (`maxLiteralCountForCompile` in `CoInterpreter`), but
   nothing outside the simulator sets it; a VM parameter would make it
