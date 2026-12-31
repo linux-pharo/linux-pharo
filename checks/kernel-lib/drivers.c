@@ -426,7 +426,7 @@ u32 check_crc(u32 seed, u32 length)
 
 u64 check_division(u64 a, u64 b)
 {
-	u64 remainder = 0, copy = a, small = a >> 20;
+	u64 remainder = 0, copy = a;
 	s32 signed_remainder = 0;
 	u64 result;
 
@@ -437,7 +437,8 @@ u64 check_division(u64 a, u64 b)
 	result ^= (u32)signed_remainder;
 	result += __div64_32(&copy, (u32)b | 1);
 	result ^= copy;
-	result += iter_div_u64_rem(small, ((u32)(small >> 4)) | 0x10000u, &remainder);
+	/* this one divides by subtracting in a loop: keep the quotient below 4096 */
+	result += iter_div_u64_rem(a & 0xffffffu, ((u32)b & 0xffffu) | 0x1000u, &remainder);
 	return result ^ remainder;
 }
 
