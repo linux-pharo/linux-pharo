@@ -579,11 +579,37 @@ the tag `v7.4`.
   | `setup_arch` > `memblock_add` | The translator had no `llvm.returnaddress` (34 functions use it, for `_RET_IP_`) | llvm2pharo answers 0 for return addresses and label addresses |
   | `start_kernel` > `parse_args` > `parameq` | A read far outside memory. `__start___param` had the address where the variables before it ended; the first entry, aligned, lay above it, so the kernel walked the table out of step | The table of sections aligns before every table that is walked as an array, as a linker aligns an output section |
   | `rest_init` > `set_cpus_allowed_ptr` | A call through a null function pointer: `copy_thread` was a stub that refused, and `rest_init` does not check | `copy_thread` and `__switch_to` written; they ask the host for a task |
-  | `rest_init` > `kernel_clone` > `copy_thread` | `pharo_host_task_create` is not defined: the Pharo side of tasks is not connected yet | (next) |
+  | `rest_init` > `kernel_clone` > `copy_thread` | `pharo_host_task_create` is not defined: the Pharo side of tasks was not connected yet | `LPKernelMachine` became a subclass of `LPMachine` (tasks, interrupts, clock, timer, idle); on the C side the interrupt flag moved into the image, and a clocksource, a one-shot clock event, `pharo_do_irq` and an idle that waits in the host were written |
 
   Everything between the banner and `rest_init` ran the first time it was
   reached: memblock, the page and slab allocators, the scheduler's
   initialization, timekeeping on jiffies, the VFS caches, mounting the
   root.
+- **To the end of the initcalls: reached**, on the first run with tasks,
+  interrupts and the timer connected. After the lines above:
+
+  ```
+  clocksource: pharo: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
+  ...
+  Memory: 59920K/61440K available (0K kernel code, 443K rwdata, 64K rodata, 12K init, 154K bss, 1308K reserved, 0K cma-reserved)
+  clocksource: Switched to clocksource pharo
+  workingset: timestamp_bits=30 (anon: 25) max_order=14 bucket_order=0 (anon: 0)
+  Warning: unable to open an initial console.
+  VFS: Failed to pivot into new rootfs
+  Freeing unused kernel image (initmem) memory: 12K
+  This architecture does not have kernel memory protection.
+  Run /sbin/init as init process
+  Run /etc/init as init process
+  Run /bin/init as init process
+  Run /bin/sh as init process
+  Kernel panic - not syncing: No working init found.  Try passing init= option to kernel. See Linux Documentation/admin-guide/init.rst for guidance.
+  ```
+
+  The panic is the end this stage was planned to have: there is no root
+  file system and no init yet. A panic notifier hands the message to the
+  image, so the run ends there instead of in the kernel's endless loop.
+  Kernel threads (`kernel_init`, `kthreadd`) are Pharo processes; the
+  switch between them, the timer interrupt and idling all went through
+  `LPMachine`. "0K kernel code" is right: code is not in memory.
 - [tools/boot](../tools/boot) holds the scripts: build a kernel, boot a
   built one, and do both on a machine that has nothing yet.

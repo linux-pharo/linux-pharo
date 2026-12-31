@@ -1,6 +1,8 @@
 "
 I am the machine a translated Linux kernel runs on: the host of arch/pharo.
 
+Tasks, interrupts, the clock, the timer, idling and stopping come from my superclass, LPMachine. I add what only this kernel asks for: its console, its command line, the size of its memory.
+
 The kernel's functions are methods of a subclass of mine that llvm2pharo creates (L2PModuleCompiler>>machineSuperclass:). What arch/pharo asks of its host it declares as C functions without a body, in arch/pharo/include/asm/host.h; a call of one arrives here as a message, fn_<name> with one keyword part per argument. Addresses are offsets into the linear memory.
 
 - commandLine: the kernel command line, a String.
@@ -14,7 +16,7 @@ A call of a C function that nothing defines and I do not answer stops with the f
 "
 Class {
 	#name : 'LPKernelMachine',
-	#superclass : 'L2PMachine',
+	#superclass : 'LPMachine',
 	#instVars : [
 		'commandLine',
 		'output'
@@ -25,13 +27,9 @@ Class {
 
 { #category : 'running' }
 LPKernelMachine >> boot [
-	"Call start_kernel. Answer the code the kernel halted with, or nil when start_kernel returned."
+	"Call start_kernel in the first task and wait until the machine stops. Answer the code the kernel halted with."
 
-	^ [
-	  self call: 'start_kernel'.
-	  nil ]
-		  on: LPKernelHalted
-		  do: [ :halted | halted return: halted code ]
+	^ self run: 'start_kernel'
 ]
 
 { #category : 'inspecting' }
@@ -70,13 +68,6 @@ LPKernelMachine >> doesNotUnderstand: aMessage [
 ]
 
 { #category : 'host' }
-LPKernelMachine >> fn_pharo_host_clock_ns [
-	"unsigned long long pharo_host_clock_ns(void)"
-
-	^ Time primUTCMicrosecondsClock * 1000
-]
-
-{ #category : 'host' }
 LPKernelMachine >> fn_pharo_host_command_line: anAddress _: aSize [
 	"void pharo_host_command_line(char *buf, unsigned int size)"
 
@@ -96,15 +87,6 @@ LPKernelMachine >> fn_pharo_host_console_write: anAddress _: aLength [
 		nextPutAll: (memory copyFrom: anAddress + 1 to: anAddress + aLength) asString;
 		flush.
 	^ 0
-]
-
-{ #category : 'host' }
-LPKernelMachine >> fn_pharo_host_halt: aCode [
-	"void pharo_host_halt(int code)"
-
-	^ LPKernelHalted new
-		  code: aCode;
-		  signal
 ]
 
 { #category : 'host' }

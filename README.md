@@ -32,10 +32,11 @@ works there.
 
 **The kernel starts and does not finish booting yet.** `arch/pharo` exists
 on mainline v7.4, the whole kernel (6,193 functions) is translated, and
-`start_kernel` prints the kernel's banner and the boot messages that follow
-on Pharo's standard output, as far as `rest_init`, where the first kernel
-thread is created ([log](docs/log.md#linux)). Tasks, interrupts and the
-clock are not connected yet. The project started on 2026-12-31.
+`start_kernel` prints the kernel's banner and its boot messages on Pharo's
+standard output, runs the initcalls with kernel threads, interrupts and a
+timer provided by the image, and ends where a kernel without a root file
+system ends: "No working init found" ([log](docs/log.md#linux)). User
+space is not connected yet. The project started on 2026-12-31.
 
 Works today:
 

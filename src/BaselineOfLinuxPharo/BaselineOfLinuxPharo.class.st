@@ -15,6 +15,8 @@ BaselineOfLinuxPharo >> baseline: spec [
 
 	<baseline>
 	spec for: #common do: [
-		spec package: 'LinuxPharo-Kernel'.
+		spec
+			package: 'LinuxPharo-Machine';
+			package: 'LinuxPharo-Kernel' with: [ spec requires: #( 'LinuxPharo-Machine' ) ].
 		spec group: 'default' with: #( 'LinuxPharo-Kernel' ) ]
 ]
