@@ -71,7 +71,8 @@ with the project's instructions or for a released VM
 made when a method is created. A method file therefore either carries both
 encodings, or carries something slightly more abstract than final bytecode
 that the loader finishes for the VM it finds itself on. This has not been
-decided.
+decided; the options are listed with the other
+[open questions](../decisions/README.md#not-decided-yet).
 
 ## Options that were considered
 
