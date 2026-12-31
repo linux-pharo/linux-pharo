@@ -219,9 +219,14 @@ work so far is local.
   limit a method is interpreted and runs five to ten times slower
   ([measurements](measurements.md#the-jit-literal-limit)).
 - First change on the local `linux-pharo` branch: raise the JIT literal
-  limit from 60 to 255 through the build options. It is one line. The
-  patched VM was still building when this entry was written, so there is no
-  "after" number yet. Nothing has been pushed.
+  limit from 60 to 255 through the build options. It is one line, and the
+  generated C differs in two constants.
+- **Measured the change:** on the rebuilt VM, methods with 61, 103 and 253
+  literals run the test loop in 48 ms instead of about 220 ms, the same as
+  methods under the old limit. A method with 303 literals is still
+  interpreted. The image starts and evaluates expressions as before
+  ([measurements](measurements.md#the-jit-literal-limit)). Upstream's tests
+  have not been run against it yet. Nothing has been pushed.
 
 ## linux-pharo
 

@@ -55,8 +55,9 @@ Does not work yet:
 - Anything kernel-sized. The translated test functions run 10 to 100 times
   slower than the WebAssembly reference, most of the LLVM instruction set is
   not covered, and nobody has tried to compile the kernel to bitcode.
-- Any VM instruction for the kernel. One change exists locally (a higher JIT
-  literal limit); it has not been measured and is not published.
+- Any VM instruction for the kernel. One change exists locally: a higher
+  JIT literal limit, measured to keep methods with up to 255 literals out of
+  the interpreter. It is not published.
 - Laying out kernel globals in linear memory, the file format for translated
   methods, the image that runs the kernel, `arch/pharo`, user space.
 

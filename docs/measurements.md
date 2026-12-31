@@ -128,8 +128,24 @@ The step is between 60 and 61: beyond the limit the method is not compiled
 by the JIT and runs five to ten times slower. The 13-literal figure being
 slower than the 60-literal one is noise from the shared machine.
 
-There is no "after" figure yet. The VM with the limit raised to 255 had not
-finished building when this was written.
+The same methods were then timed on the upstream VM and on a VM rebuilt from
+C with the limit raised to 255 (the first commit of the local `linux-pharo`
+branch), alternating between the two, twice. Same loop, 10,000,000
+iterations, the minimum of five runs:
+
+| Literals in the method | Limit 60 (upstream) | Limit 255 |
+|---|---|---|
+| 60 or fewer | 48 ms | 48 ms |
+| 61 | 223 ms | 48 ms |
+| 103 | 227 ms | 48 ms |
+| 253 | 220 ms | 47 ms |
+| 303 | 225 ms | 225 ms |
+
+Methods between the old and the new limit run as fast as methods below the
+old one; a method above the new limit is unchanged. The generated C of the
+two VMs differs in two lines, both constants. The interpreted figures are
+lower here than in the first table (about 220 ms against 250 to 465 ms);
+that difference is the load on the machine at the time, not the VM.
 
 ## Image weight
 
