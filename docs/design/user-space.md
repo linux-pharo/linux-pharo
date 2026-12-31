@@ -1,0 +1,259 @@
+# User space: what a program and the kernel agree on
+
+The contract between a user program and the kernel on this machine: how a
+system call is made, where a program's memory is, how a program starts and
+ends, and how `vfork`, `execve` and signals are meant to work.
+
+**What has run** (2027-01-01): a small `/init` without a C library,
+translated and started against a stand-in for the kernel that answers
+`write` and `exit` ([tools/user](../../tools/user)). **Nothing on this page
+has run under the real kernel**, which does not yet reach its first user
+program; the kernel side described here is being written. Where a section
+is design only, it says so. The choice of executable format and its reasons
+are in [decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md).
+
+## The picture
+
+| Linux | In the image |
+|---|---|
+| A program (its text) | A class; the program's C functions are its methods. A subclass of `LPUserProgram` |
+| A thread of a process | An instance of that class. It holds its own stack pointer |
+| The kernel | One object, the kernel machine. Its methods are the kernel's C functions |
+| A system call | A message from the instance to the kernel object |
+| Memory of all processes and of the kernel | One `ByteArray`, shared |
+
+Code is not in memory, so a program's "text segment" has no address. What
+the kernel allocates for a process is its variables and its stack.
+
+## Compiling a program
+
+A program is compiled like the kernel: clang, for the borrowed triple
+([0005](../decisions/0005-borrow-the-wasm32-triple.md)), to bitcode.
+
+```sh
+clang --target=wasm32-unknown-unknown -O2 -ffreestanding -nostdlib \
+	-fno-strict-overflow -fno-strict-aliasing -fno-delete-null-pointer-checks \
+	-c -emit-llvm init.c -o init
+```
+
+Several files are joined with `llvm-link`. There is no linker: a function
+the program declares and nothing defines is not an error of the build. It
+becomes a message to the program's own instance, and the three functions
+below are answered there.
+
+## System calls
+
+**Numbers.** The kernel's generic table (`scripts/syscall.tbl`), in the form
+every new 32-bit architecture gets: 64-bit `time_t` only, `statx` and no
+`stat`, `clone` and no `fork` or `vfork`, `mmap2`, `llseek`, `fcntl64`. The
+same numbers as 32-bit RISC-V.
+
+**The call.** User code calls one function, which it declares and does not
+define:
+
+```c
+long __pharo_syscall(long nr, long a0, long a1, long a2, long a3, long a4,
+		     long a5);
+```
+
+Arguments that a system call does not take are passed as 0. There is no
+trap instruction and none is imitated.
+
+**The path.**
+
+1. The translated call sends `fn___pharo_syscall:_:_:_:_:_:_:` to the
+   program's instance (`LPUserProgram`).
+2. That method sends `fn_pharo_syscall:_:_:_:_:_:_:_:` to the kernel, with
+   the instance's stack pointer in front. In the kernel this is the C
+   function `pharo_syscall()` in `arch/pharo/kernel/syscall.c`.
+3. `pharo_syscall()` stores the arguments in the task's `pt_regs`, runs the
+   kernel's generic entry work, and calls the handler through the table.
+   Every handler has the same type, `long (*)(const struct pt_regs *)`
+   (`CONFIG_ARCH_HAS_SYSCALL_WRAPPER`), because a function pointer here can
+   only be called with the number of arguments its method has.
+4. It runs the generic exit work (signals, rescheduling) and returns the
+   result, which is what user code gets.
+
+The user's stack pointer lives in the instance, the kernel's in the kernel
+object, so "switch to the kernel stack" is the change of receiver and costs
+nothing.
+
+**Values.** Arguments and results are 32 bits. A result from -4095 to -1 is
+an error number, as on every Linux. A 64-bit argument is passed as two, the
+low half first, without padding; eight system calls are replaced for that
+(`truncate64`, `ftruncate64`, `pread64`, `pwrite64`, `readahead`,
+`fadvise64_64`, `fallocate`, `sync_file_range`), following Linux/Wasm's
+[`sys_wasm32.c`](https://github.com/joelseverin/linux/blob/wasm-7.0/arch/wasm/kernel/sys_wasm32.c).
+`fanotify_mark` also takes a 64-bit argument and is not replaced yet.
+
+**Restarting.** A system call that a signal interrupted cannot be restarted
+by rewinding an instruction pointer. `pharo_syscall()` calls it again itself
+when no handler runs. When a handler has to run first, the restart code is
+returned to the `LPUserProgram` method, which runs the handlers and then
+sends the same call again. User code never sees a restart code.
+
+## Memory
+
+- User memory is part of the kernel's linear memory. The kernel reads and
+  writes it with plain copies (`UACCESS_MEMCPY`), and nothing protects one
+  process from another or the kernel from any of them. This is Linux
+  without an MMU.
+- A program's variables, initialized or not, are one range that the kernel
+  allocates when the program starts. Its stack is another. Both are freed
+  with the process.
+- The stack holds only objects whose address is taken; everything else is
+  in method temporaries, and call frames are contexts. 64 KiB plus the
+  size of the arguments is allocated. It does not grow.
+- The break never moves (`brk` answers the same address), so a C library
+  allocates with `mmap`, which follows the
+  [rules without an MMU](https://github.com/torvalds/linux/blob/master/Documentation/admin-guide/mm/nommu-mmap.rst).
+- A pointer to a function is a number in the table of the program that
+  defined it. The kernel stores such a number (a signal handler) and hands
+  it back, and never calls it. Numbers start at 2 in a user program: 0 and
+  1 are `SIG_DFL` and `SIG_IGN`.
+
+## Starting a program
+
+What `execve` does, in `arch/pharo/kernel/binfmt.c` and the image:
+
+1. The loader shows the first 256 bytes of the file to the image
+   (`pharo_host_exec_probe`). The image answers whether it can load a file
+   that starts like this. If not, `execve` goes on to the next format.
+2. The loader reads the whole file and hands it over
+   (`pharo_host_exec_load`). The image finds or makes the class and answers
+   a handle, and the size and alignment of the program's variables.
+3. The old program is given up (`begin_new_exec`). From here on a failure
+   kills the process.
+4. The loader allocates the variables and the stack, and tells the image
+   where the variables are (`pharo_host_exec_place`). The image writes
+   their initial contents there.
+5. The loader writes the arguments to the top of the stack and records the
+   handle and the stack pointer (`start_thread`).
+6. On the way out of the system call, the kernel asks the image to enter
+   the program (`pharo_host_enter_user`). The image drops everything the
+   task was running, makes an instance of the class with that stack
+   pointer, and calls `_start`.
+
+The first program, `/init`, is started by a kernel thread, not by a system
+call; the thread's function returns and the same step 6 follows.
+
+**The stack at `_start`**, from the stack pointer upwards, in 32-bit words:
+
+```
+argc
+argv[0] ... argv[argc - 1]
+0
+envp[0] ...
+0
+auxiliary vector: pairs of (type, value), ending with (AT_NULL, 0)
+...
+16 random bytes
+the strings
+```
+
+The stack pointer is a multiple of 16. The auxiliary vector holds
+`AT_PAGESZ`, `AT_CLKTCK`, `AT_UID`, `AT_EUID`, `AT_GID`, `AT_EGID`,
+`AT_SECURE`, `AT_RANDOM` and `AT_EXECFN`. This is the layout of every
+Linux, so that a C library's startup code needs nothing special.
+
+**The entry point** is the C function
+
+```c
+void _start(long *sp);
+```
+
+called with the address of `argc`. On other machines `_start` finds that
+address in the stack pointer register and has to be written in assembly;
+here it is an argument. `_start` must not return.
+
+## Ending a program
+
+`exit` and `exit_group` end in the kernel's `do_exit`, which does not
+return; the task's process in the image is ended with the task. A `_start`
+that returns is an error of the program and the task is killed.
+
+## The thread pointer
+
+A C library keeps one pointer per thread. Two more functions that a program
+declares and does not define read and write it; it is a variable of the
+instance:
+
+```c
+unsigned long __pharo_get_tp(void);
+void __pharo_set_tp(unsigned long tp);
+```
+
+## Signals
+
+Written, not run.
+
+- The kernel cannot make user code continue somewhere else. When a handler
+  has to run, the kernel writes a frame to the user stack (the handler's
+  number, the signal number, `siginfo`, `ucontext`) and remembers its
+  address in `pt_regs`.
+- After every system call, the `LPUserProgram` method asks the kernel for
+  such a frame (`pharo_signal_frame`). If there is one, it calls the handler
+  as an ordinary function on top of what was running, with as many of
+  (signal, info, context) as the function takes, and then makes the
+  `rt_sigreturn` system call with the stack pointer at the frame. It asks
+  again until there is none.
+- No restorer and no trampoline in the C library are involved.
+- Linux/Wasm delivers signals the same way, from its host
+  ([`signal.c`](https://github.com/joelseverin/linux/blob/wasm-7.0/arch/wasm/kernel/signal.c)).
+
+**Not designed in detail:** a signal for a program that loops without making
+a system call. The plan is the one for interrupts
+([kernel-port.md](kernel-port.md#delivering-interrupts)): the translator
+puts a test of a flag at the backward jumps of user code, and the test leads
+into the same path as the return from a system call.
+
+## vfork, clone and execve
+
+Design only.
+
+- There is no `fork`: without an MMU a process cannot be copied.
+- **`vfork`** (`clone` with `CLONE_VM | CLONE_VFORK`). The child shares the
+  parent's memory, stack and instance, and the parent waits until the child
+  calls `execve` or exits; the kernel does the waiting. What the child
+  needs of its own is the chain of calls it is in. On this machine that is
+  a chain of contexts, and it can be copied: the child's process starts
+  with a copy of the parent's chain from the `fn___pharo_syscall` method
+  downwards, in which the system call returns 0. The child may return from
+  the function that called `vfork`, which no other Linux allows, because
+  return addresses are not in the shared memory. The parent's stack pointer
+  is put back when its system call returns.
+- **A new thread** (`clone` with `CLONE_VM` and a new stack) does not copy
+  the chain. It is a new instance of the same class with the new stack
+  pointer, and it starts in a function of the C library, as Linux/Wasm does.
+- **`execve`** in a child or anywhere else: step 6 above drops the chain.
+- Whether a copied chain runs correctly when its frames were compiled by
+  the JIT is not known; it is the measurement "Copying a context chain" in
+  [plan.md](plan.md#what-to-measure).
+
+## What the kernel asks of the image for this
+
+Added to the services in
+[kernel-port.md](kernel-port.md#what-the-kernel-asks-of-pharo).
+
+| Service | In the image |
+|---|---|
+| `pharo_host_exec_probe(head, len)` | Can a file that starts like this be loaded? Looks at the first four bytes |
+| `pharo_host_exec_load(file, size, info)` | Find or make the program's class; answer a handle, and the size and alignment of its variables |
+| `pharo_host_exec_place(handle, address)` | Write the variables' initial contents at the address the kernel allocated |
+| `pharo_host_enter_user(handle, sp)` | Drop what the task was running, make an instance, call `_start`. Does not return |
+
+And three C functions of the kernel that the image calls: `pharo_syscall`,
+`pharo_signal_frame`, and `pharo_ret_to_user` (the way to user code for a
+task that did not come through a system call).
+
+## Open
+
+- The executable kind of the method file, and code that does not depend on
+  where the variables are
+  ([0017](../decisions/0017-executables-are-loaded-by-the-image.md)).
+- `setjmp` and `longjmp` for user programs (a shell needs them): return to a
+  remembered context ([translation.md](translation.md#the-hard-parts-of-c)).
+- How much stack a program gets, and whether the limit follows
+  `RLIMIT_STACK`.
+- A console that user programs can open (`/dev/console` needs a terminal
+  driver, not only the kernel's console).
