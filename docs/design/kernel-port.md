@@ -4,9 +4,13 @@ What the port inside the kernel tree consists of: its configuration, its
 files, the services it asks of Pharo, and how interrupts, tasks, memory, time
 and user space are meant to work.
 
-**Nothing on this page has been built.** No file of `arch/pharo` exists. The
-whole page is a design and is not verified, except where a statement names
-the existing port it was read from. Those ports are LKL
+**The first part has been built** (2027-01-01): the configuration, the
+build to bitcode, `setup_arch`, the console and the table of sections exist
+on the branch `pharo-7.4` of the kernel fork, and `start_kernel` prints the
+kernel's banner on Pharo's standard output. What exists, and where it
+differs from the design below, is in [As built](#as-built). Everything else
+on this page is still a design and is not verified, except where a statement
+names the existing port it was read from. Those ports are LKL
 ([arch/lkl](https://github.com/lkl/linux/tree/master/arch/lkl)) and
 Linux/Wasm
 ([arch/wasm](https://github.com/joelseverin/linux/tree/wasm-7.0/arch/wasm));
@@ -223,3 +227,89 @@ The kernel's linker script orders sections and defines their boundary
 symbols. Here the translator does that from the section order table above
 ([translation.md](translation.md#layout-the-translator-as-linker)), with
 wasm-ld as the fallback for layout.
+
+## As built
+
+The state of `arch/pharo` on the branch `pharo-7.4` (mainline `v7.4`,
+[decision 0015](../decisions/0015-arch-pharo-starts-from-mainline.md)), and
+where it differs from the design above.
+
+### Building
+
+```sh
+make ARCH=pharo LLVM=1 O=BUILD tinyconfig
+make ARCH=pharo LLVM=1 O=BUILD vmlinux.bc
+```
+
+- The compiler is an unpatched clang 21 for the triple
+  `wasm32-unknown-unknown` (one line in `scripts/Makefile.clang`).
+- Every object is bitcode: `arch/pharo/Makefile` adds `-emit-llvm` through
+  `CC_FLAGS_LTO`, the variable Kbuild already filters out where it needs
+  real assembler text (`bounds.s`, `asm-offsets.s`) or a real object
+  (`scripts/mod/empty.o`). No wrapper around clang is needed, unlike the
+  recipe of [tools/kernel-bitcode](../../tools/kernel-bitcode).
+- `EXPORT_SYMBOL` is switched off (`-D__DISABLE_EXPORTS`), because it writes
+  ELF assembler directives, and `-ffreestanding` keeps clang from inventing
+  calls to a C library.
+- The target `vmlinux.bc` replaces linking: `llvm-link` joins the objects
+  listed in `vmlinux.a`, those of `lib/lib.a`, and
+  `init/version-timestamp.o` into one module. The target `vmlinux` does not
+  work and is not meant to.
+- `arch/pharo/kernel/vmlinux.sections` is made next to it from
+  `vmlinux.sections.S`, through the C preprocessor like a linker script.
+- Two generic files are touched: `scripts/Makefile.clang` (the triple) and
+  `scripts/mod/mk_elfconfig.c` (the host tool that reads `empty.o` accepts a
+  WebAssembly object and reports 32 bits).
+- The configuration is `tinyconfig` plus `CONFIG_PRINTK`
+  (`arch/pharo/configs/tiny.config`). It compiles without a warning; 285
+  objects go into `vmlinux.a`, in 32 seconds on 16 rented cores.
+
+### The table of sections
+
+One rule per line, in the order of memory: `sec <pattern>` places the
+variables of matching sections, `sym <name>` gives the address reached to a
+symbol the kernel only declares (`__initcall_start`, `__setup_start`,
+`__start___param`, `_end`, ...), `align <n>` rounds up, `alias <a> <b>`
+gives a declared variable the address of another (`jiffies` is
+`jiffies_64`). The translator reads it
+([translation.md](translation.md#layout-the-translator-as-linker)). The
+order and the names follow `include/asm-generic/vmlinux.lds.h`.
+
+Different from a linker script:
+
+- Functions are not in memory, so the symbols that bound code (`_stext`,
+  `_etext`, `_sinittext`, `__sched_text_start`, ...) all get one address
+  below the data: every range of code is empty. Code that asks "is this
+  address kernel text" always hears no.
+- The stack of the first task (`init_stack`) is an ordinary variable in
+  `kernel/setup.c`, not room made by the table.
+- A last rule `sec *` catches whatever no rule placed, so that nothing lies
+  above `_end`.
+
+### What differs from the design
+
+| Design | As built | Why |
+|---|---|---|
+| A boot method hands the command line to an entry function of `arch/pharo`, which calls `start_kernel` | The image calls `start_kernel` itself. `setup_arch` asks the host for the command line (`pharo_host_command_line`) | Nothing has to happen before `start_kernel`: the running task and the interrupt flag are variables with initial values. A host call keeps the command line out of the layout |
+| `GENERIC_ENTRY`, `NO_HZ_IDLE`, `UACCESS_MEMCPY`, generic string-from-user helpers | `UACCESS_MEMCPY`, `GENERIC_STRNCPY_FROM_USER`, `GENERIC_STRNLEN_USER`, `GENERIC_ATOMIC64`, `ARCH_NO_PREEMPT`, `THREAD_INFO_IN_TASK` are selected. `GENERIC_ENTRY` and the tick options wait for system calls and the clock | Only what the first `printk` needs was written |
+| `mm/init.c` hands memory to memblock | `setup_arch` does (`memblock_add`, `memblock_reserve` up to `_end`); `mm/init.c` holds `arch_zone_limits_init` | In v7.4 generic code initializes zones and the memory map itself and asks the architecture only for the zone limits |
+| The lowest 64 KiB unused; the rest given to memblock | Also the top 4 MiB (`CONFIG_PHARO_STACK_RESERVE_MB`) are kept back | The translator's stack for objects whose address is taken grows down from the top of memory, and the first task runs on it |
+| The console registers as an early console and a console | One console, registered at the start of `setup_arch` with `CON_PRINTBUFFER` | It replays everything printed since the first `printk`, and no second console is needed |
+| `kernel/asm-offsets.c` hands structure offsets to assembler | It is empty | There is no assembler source |
+| `size_t` as asm-generic defines it for 32 bits | `uapi/asm/posix_types.h` makes it `unsigned long` | That is clang's `size_t` for the borrowed triple |
+
+### Files
+
+| File | Holds |
+|---|---|
+| `Kconfig`, `Kconfig.debug`, `Makefile`, `Kbuild`, `configs/tiny.config` | The configuration and the bitcode build |
+| `include/asm/host.h` | The five host functions: console write, command line, memory size, clock, halt |
+| `include/asm/current.h`, `irqflags.h` | The running task and the interrupt flag, one variable each |
+| `include/asm/page.h`, `pgtable.h`, `processor.h`, `ptrace.h`, `thread_info.h`, `elf.h`, `mmu_context.h`, `setup.h`, `unistd.h`, `vmalloc.h` | What asm-generic does not provide; eight more headers are `generic-y` |
+| `include/uapi/asm/` | `byteorder.h`, `posix_types.h`, `ptrace.h`, `sigcontext.h`, `unistd.h` (the generic system call table) |
+| `kernel/setup.c`, `console.c` | `setup_arch`, memory, the console |
+| `kernel/process.c`, `irq.c`, `time.c`, `reboot.c`, `mm/init.c`, `lib/delay.c` | Small or empty functions that `start_kernel` will call next |
+| `kernel/vmlinux.sections.S` | The table of sections |
+
+The Pharo side is `LPKernelMachine` in [`src/`](../../src), and
+[tools/boot](../../tools/boot) starts a kernel.
