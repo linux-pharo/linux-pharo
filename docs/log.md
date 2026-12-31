@@ -552,6 +552,26 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
   - Saving the image while the kernel runs, closing it and opening it
     again works: the kernel goes on, and its clock leaves out the time the
     image was closed.
+- **`build.sh` boots with the small init.** Its boot step compiles
+  [tools/user/init.c](../tools/user/init.c), packs it with `/dev/console`
+  into an initramfs and hands that to the kernel; the expected lines now
+  end with what the init prints. GitHub's runners, which start with
+  nothing, pass on x86_64 and arm64 in about two minutes each (6,878
+  functions, none stubbed; the kernel's build takes 66 to 69 seconds
+  there).
+- **A test that failed one run in four measured the wrong thing.** "An
+  idle machine uses no CPU" read the CPU time of the whole VM from
+  `/proc/self/stat` and now and then found 340 to 540 ms in two seconds
+  instead of 50 to 180, on rented machines with 2, 4 and 16 cores, with and
+  without the changes of the day. The time belonged to the VM's second
+  thread, the heartbeat, which wakes every 2 ms whatever the image does.
+  The rented machines run a sandbox (gVisor), and an image that only waits
+  is charged 0 to 200 ms for that thread there in two seconds; on a Linux
+  kernel the same thread takes 2 ms (from `schedstat`). The test now reads
+  `/proc/thread-self/stat`, the thread that runs the image: 0 to 70 ms,
+  once 130, in 44 runs. The CPU figures in
+  [measurements](measurements.md#the-machine-under-the-small-kernel) are of
+  the whole VM in that sandbox and include the heartbeat.
 
 ## linux
 
@@ -657,6 +677,21 @@ the tag `v7.4`.
   `LPMachine`. "0K kernel code" is right: code is not in memory.
 - [tools/boot](../tools/boot) holds the scripts: build a kernel, boot a
   built one, and do both on a machine that has nothing yet.
+- **An initramfs and a terminal.** Three commits: the tick (`HZ_100`,
+  `NO_HZ_IDLE`), an initrd that the image hands over, and a tty driver
+  behind the console. Each was built and booted on its own (6,309, 6,343
+  and 6,612 functions, none stubbed, no warning). With an archive that
+  holds `/dev/console` and a file called `/init`, "Warning: unable to open
+  an initial console." is gone and the kernel reaches "Run /init as init
+  process". What was built is in
+  [kernel-port.md](design/kernel-port.md#as-built). Found on the way:
+  - The kernel's built-in initramfs is an assembler file that includes
+    the archive. With the borrowed triple the assembler does not accept
+    its section directive, and an object has to be bitcode anyway, so
+    `usr/Makefile` leaves it out: the third generic file touched.
+  - `/dev/console` is not the console that `printk` writes to. It opens
+    the terminal that the registered console names, so a console without
+    a tty driver gives init no standard output.
 - **A small init runs: reached**, on the first boot that had both halves.
   Four commits on the kernel side: room for a user program's `pt_regs` in
   every task, the system call entry (`pharo_syscall()`, the generic table

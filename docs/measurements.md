@@ -513,7 +513,13 @@ kernel reads the clock directly; a tick only arrives late. This is why
 `arch/pharo` is to run with `HZ=100` and without a periodic tick while
 idle.
 
-CPU time of the VM process, from `/proc/self/stat`:
+CPU time of the VM process, all its threads, from `/proc/self/stat`. The
+rented machine runs a sandbox (gVisor), which charges the VM's heartbeat
+thread, awake every 2 ms, anything from 0 to 200 ms in two seconds for an
+image that only waits; on a Linux kernel that thread takes 2 ms in two
+seconds, and the whole of an idle image about 10 ms. So the first row is
+mostly the sandbox's account of the heartbeat, and the rows have not been
+measured on a Linux kernel:
 
 | | CPU used | In |
 |---|---|---|

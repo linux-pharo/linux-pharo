@@ -4,13 +4,16 @@ What the port inside the kernel tree consists of: its configuration, its
 files, the services it asks of Pharo, and how interrupts, tasks, memory, time
 and user space are meant to work.
 
-**The first part has been built** (2027-01-01): the configuration, the
-build to bitcode, `setup_arch`, the console and the table of sections exist
-on the branch `pharo-7.4` of the kernel fork, and `start_kernel` prints the
-kernel's banner on Pharo's standard output. What exists, and where it
-differs from the design below, is in [As built](#as-built). Everything else
-on this page is still a design and is not verified, except where a statement
-names the existing port it was read from. Those ports are LKL
+**Built** (2027-01-01), on the branch `pharo-7.4` of the kernel fork: the
+configuration, the build to bitcode, `setup_arch`, the table of sections,
+tasks, interrupts, the clock and the timer, stopping, the initramfs and the
+console as a terminal. The kernel runs through its initcalls, unpacks the
+initramfs that the image hands over, opens `/dev/console` and starts
+`/init`. What exists, and where it differs from the design, is in
+[As built](#as-built); the system call entry, signals and the loader of
+executables are in [user-space.md](user-space.md). The sections before As
+built are the design. They are not verified, except where a statement names
+the existing port it was read from. Those ports are LKL
 ([arch/lkl](https://github.com/lkl/linux/tree/master/arch/lkl)) and
 Linux/Wasm
 ([arch/wasm](https://github.com/joelseverin/linux/tree/wasm-7.0/arch/wasm));
@@ -257,12 +260,15 @@ make ARCH=pharo LLVM=1 O=BUILD vmlinux.bc
   work and is not meant to.
 - `arch/pharo/kernel/vmlinux.sections` is made next to it from
   `vmlinux.sections.S`, through the C preprocessor like a linker script.
-- Two generic files are touched: `scripts/Makefile.clang` (the triple) and
+- Three generic files are touched: `scripts/Makefile.clang` (the triple),
   `scripts/mod/mk_elfconfig.c` (the host tool that reads `empty.o` accepts a
-  WebAssembly object and reports 32 bits).
-- The configuration is `tinyconfig` plus `CONFIG_PRINTK`
-  (`arch/pharo/configs/tiny.config`). It compiles without a warning; 285
-  objects go into `vmlinux.a`, in 32 seconds on 16 rented cores.
+  WebAssembly object and reports 32 bits) and `usr/Makefile` (the object
+  that holds the kernel's built-in initramfs is left out, see
+  [below](#the-initramfs-and-the-console)).
+- The configuration is `tinyconfig` plus `arch/pharo/configs/tiny.config`:
+  `PRINTK`; `HZ_100` and `NO_HZ_IDLE`; `BLK_DEV_INITRD` without the
+  decompressors; `TTY` without virtual terminals, pseudo terminals and
+  `/dev/mem`; `BINFMT_PHARO`. It compiles without a warning.
 
 ### The table of sections
 
@@ -286,30 +292,167 @@ Different from a linker script:
 - A last rule `sec *` catches whatever no rule placed, so that nothing lies
   above `_end`.
 
+### Tasks
+
+- `copy_thread()` asks the image for a task with
+  `pharo_host_task_create()`: the function the task starts in, its
+  argument, and where its in-memory stack starts. The image answers a
+  handle, kept in `thread.host`; the task that called `start_kernel` has
+  the handle 0. In the image a task is a `Process` and a `Semaphore`, and
+  exactly one task's process runs. Only kernel threads are created this
+  way: `copy_thread()` refuses a `vfork` or `clone` from a program
+  (`-ENOSYS`).
+- `__switch_to()` has LKL's shape. It notes the previous task in a
+  variable, makes the next one `current` (a variable too,
+  `pharo_current_task`) and calls `pharo_host_task_switch(prev, next)`,
+  which signals the next task's semaphore and waits on its own. The call
+  returns when something switches back, and `__switch_to()` answers the
+  task that ran before. No register is saved or restored: a task's C calls
+  are the contexts of its process, and the image keeps each task's
+  in-memory stack pointer.
+- A new task starts in `pharo_task_entry()`, which calls `schedule_tail()`
+  and then the task's function, as LKL's `thread_bootstrap` does.
+- The first task runs with its in-memory stack at the top of the linear
+  memory, in the part kept back from the allocators; every other task runs
+  on its own kernel stack of two pages, below the room at its top for a
+  user program's saved state (`pt_regs`).
+- `arch_release_task_struct()` calls `pharo_host_task_free()`. The image
+  only forgets the task: its process waits on a semaphore that nothing
+  signals any more, and the garbage collector takes both. No process is
+  terminated.
+- One switch between two processes through semaphores takes 123 ns, one
+  switch through the scheduler of a small kernel 520 ns
+  ([measurements](../measurements.md#the-machine-under-the-small-kernel)).
+
+### Interrupts
+
+- The flag that enables interrupts is a variable of the machine object in
+  the image, not a variable in the kernel's memory.
+  `arch_local_irq_save()`, `arch_local_irq_restore()` and
+  `arch_local_save_flags()` are host calls. Saving and restoring costs
+  7.8 ns a pair, the same as with the flag in memory, and how an interrupt
+  is delivered can change without compiling the kernel again.
+- Interrupts are delivered by the second of the three designs
+  ([above](#delivering-interrupts)). A device, which is a process of the
+  image above the tasks' priority, marks an interrupt as pending. When
+  `pharo_host_irq_restore()` enables interrupts and some are pending, the
+  image calls `pharo_do_irq()` for each, the lowest number first, with
+  interrupts disabled, and enables them when the last call has returned.
+  The handler runs in the task's own process, as an ordinary call on top
+  of whatever the kernel was doing, so only one process ever touches the
+  kernel's state.
+- `arch_cpu_idle()` calls `pharo_host_idle()`, which waits on a semaphore
+  until an interrupt is pending, and then enables interrupts once.
+- An interrupt arrives only where the kernel enables interrupts. A loop
+  that never does, in the kernel or in a user program that makes no system
+  call, is not interrupted: the translator inserts no test of the flag at
+  backward jumps.
+- The first design exists in the image as `LPMachine>>preemptive:`: the
+  device's process calls the handler itself, and the task is stopped at a
+  backward jump or a call. Such a handler cannot switch tasks, and the
+  kernel does not run this way. The third design, in the VM, is not built.
+- `pharo_do_irq()` is `irq_enter()`, `generic_handle_irq()`, `irq_exit()`.
+  There are 32 interrupt numbers with `dummy_irq_chip` and
+  `handle_simple_irq`; number 0 is the timer. The `pt_regs` it passes to
+  `set_irq_regs()` is one static structure that says "kernel mode".
+
+### Time
+
+- The clocksource `pharo` reads `pharo_host_clock_ns()`: nanoseconds since
+  the machine started, in steps of a microsecond (the VM's primitive 240).
+  It never goes back, and it does not count the time during which the
+  image was saved and closed.
+- The clock event is a one-shot timer. `set_next_event` calls
+  `pharo_host_timer_arm()` with nanoseconds from now; arming again
+  replaces what was armed. In the image one process sleeps until the
+  deadline and raises interrupt 0.
+- **The timer interrupt arrives up to 2 ms late** (median 1.6 ms for a
+  timer every millisecond): a process that waits for a time wakes only
+  when the VM's heartbeat next looks at the clock
+  ([measurements](../measurements.md#the-machine-under-the-small-kernel)).
+  The kernel therefore ticks 100 times a second (`HZ_100`) and not at all
+  while it idles (`NO_HZ_IDLE`). Time does not drift, because the
+  clocksource reads the clock itself.
+- `__ndelay()` and `__udelay()` wait for the host's clock in a loop;
+  nothing is calibrated.
+- There is no persistent clock (`read_persistent_clock64()` is the
+  kernel's empty default), so the wall clock starts in 1970.
+
+### Stopping
+
+- `machine_halt()` and `machine_power_off()` call `pharo_host_halt(0)`,
+  `machine_restart()` calls `pharo_host_halt(1)`. The image stops the
+  machine's processes and hands the number to whoever started the kernel
+  (`LPKernelMachine>>boot` answers it). The image is neither saved nor
+  quit.
+- `panic()` ends in a loop that waits for someone to look at the machine.
+  A notifier that is called last hands the message to
+  `pharo_host_panic()`; the image raises an `LPKernelPanic` in the task,
+  the machine stops, and whoever started it gets an `LPMachineError` from
+  which the C functions that were running can still be listed
+  ([tools/boot](../../tools/boot) prints them).
+
+### The initramfs and the console
+
+- No initramfs is part of the kernel. Kbuild's `usr/initramfs_data.S` is
+  assembler that includes the archive, and here every object is bitcode,
+  so `usr/Makefile` leaves that object out for this architecture. The two
+  symbols that bound the built-in archive are variables of
+  `kernel/setup.c` that describe an empty one.
+- The image hands over an uncompressed cpio archive as an initrd.
+  `setup_arch()` asks for its size (`pharo_host_initrd_size()`, 0 when
+  there is none), has it copied to the top of the memory the kernel owns,
+  just below the part kept back for the machine's stack
+  (`pharo_host_initrd_read()`), and reserves it with
+  `reserve_initrd_mem()`. Generic code unpacks it into the root file
+  system and frees it.
+- `/dev/console` opens the terminal behind the registered console, so
+  with `CONFIG_TTY` the console has a tty driver (`ttyPharo`, one line)
+  that writes to the image's standard output. Output is not processed
+  (`OPOST` is off). There is no input: a read waits for ever.
+- There is no block device.
+
 ### What differs from the design
 
 | Design | As built | Why |
 |---|---|---|
 | A boot method hands the command line to an entry function of `arch/pharo`, which calls `start_kernel` | The image calls `start_kernel` itself. `setup_arch` asks the host for the command line (`pharo_host_command_line`) | Nothing has to happen before `start_kernel`: the running task and the interrupt flag are variables with initial values. A host call keeps the command line out of the layout |
-| `GENERIC_ENTRY`, `NO_HZ_IDLE`, `UACCESS_MEMCPY`, generic string-from-user helpers | `UACCESS_MEMCPY`, `GENERIC_STRNCPY_FROM_USER`, `GENERIC_STRNLEN_USER`, `GENERIC_ATOMIC64`, `ARCH_NO_PREEMPT`, `THREAD_INFO_IN_TASK` are selected. `GENERIC_ENTRY` and the tick options wait for system calls and the clock | Only what the first `printk` needs was written |
+| `NO_HZ_IDLE` | `NO_HZ_IDLE` and `HZ_100`, both from `configs/tiny.config` | The timer is late by up to one heartbeat of the VM, 2 ms |
 | `mm/init.c` hands memory to memblock | `setup_arch` does (`memblock_add`, `memblock_reserve` up to `_end`); `mm/init.c` holds `arch_zone_limits_init` | In v7.4 generic code initializes zones and the memory map itself and asks the architecture only for the zone limits |
 | The lowest 64 KiB unused; the rest given to memblock | Also the top 4 MiB (`CONFIG_PHARO_STACK_RESERVE_MB`) are kept back | The translator's stack for objects whose address is taken grows down from the top of memory, and the first task runs on it |
 | The console registers as an early console and a console | One console, registered at the start of `setup_arch` with `CON_PRINTBUFFER` | It replays everything printed since the first `printk`, and no second console is needed |
 | `kernel/asm-offsets.c` hands structure offsets to assembler | It is empty | There is no assembler source |
 | `size_t` as asm-generic defines it for 32 bits | `uapi/asm/posix_types.h` makes it `unsigned long` | That is clang's `size_t` for the borrowed triple |
+| The interrupt flag is a variable of the kernel; the kernel reads the pending interrupts and replays them | The flag and the pending interrupts are in the image, which calls `pharo_do_irq()` | It costs the same, and the way of delivering can change without a new kernel |
+| The translator inserts tests of the flag at the backward jumps of user code | It inserts none | Not needed for a program that makes system calls; a loop without one is not interrupted yet |
+| "End a task" terminates the `Process` | The image forgets the task and the garbage collector takes its process | Nothing refers to the process any more, so there is nothing left to do |
+| The clocksource counts microseconds | Nanoseconds, in steps of a microsecond | The kernel's clocksource and the timer use one unit |
+| The clock is primitive 240 | Primitive 240 less the time at the start and the time the image was closed | A saved image must not see time jump |
+| Halt and restart save the image and quit | Both stop the machine and hand a number to whoever started it | The kernel is translated into an image that is not saved ([tools/boot](../../tools/boot)) |
+| A panic raises an exception or quits the image | It raises an `LPKernelPanic` in the task that panicked | The C functions that were running can then be listed |
+| The initramfs is part of the kernel image | The image hands it over as an initrd | The object that would hold it is assembler |
+| Console input from a process that waits on standard input | No input | Not written yet |
 
 ### Files
 
 | File | Holds |
 |---|---|
 | `Kconfig`, `Kconfig.debug`, `Makefile`, `Kbuild`, `configs/tiny.config` | The configuration and the bitcode build |
-| `include/asm/host.h` | The five host functions: console write, command line, memory size, clock, halt |
-| `include/asm/current.h`, `irqflags.h` | The running task and the interrupt flag, one variable each |
-| `include/asm/page.h`, `pgtable.h`, `processor.h`, `ptrace.h`, `thread_info.h`, `elf.h`, `mmu_context.h`, `setup.h`, `unistd.h`, `vmalloc.h` | What asm-generic does not provide; eight more headers are `generic-y` |
+| `include/asm/host.h` | Every function the kernel asks of the image, with what each promises: console, command line, memory size, initrd, tasks, interrupts, clock and timer, idle, loading and entering a program, halt and panic |
+| `include/asm/current.h`, `irqflags.h` | The running task, a variable; the interrupt flag, three host calls |
+| `include/asm/page.h`, `pgtable.h`, `processor.h`, `ptrace.h`, `thread_info.h`, `elf.h`, `mmu_context.h`, `setup.h`, `unistd.h`, `vmalloc.h` | What asm-generic does not provide; the other headers are `generic-y` |
 | `include/uapi/asm/` | `byteorder.h`, `posix_types.h`, `ptrace.h`, `sigcontext.h`, `unistd.h` (the generic system call table) |
-| `kernel/setup.c`, `console.c` | `setup_arch`, memory, the console |
-| `kernel/process.c`, `irq.c`, `time.c`, `reboot.c`, `mm/init.c`, `lib/delay.c` | Small or empty functions that `start_kernel` will call next |
+| `kernel/setup.c` | `setup_arch`, memory, the initrd |
+| `kernel/console.c` | The console and its terminal |
+| `kernel/process.c` | Tasks, idling |
+| `kernel/irq.c`, `time.c`, `lib/delay.c` | Interrupts; the clocksource and the clock event; delays |
+| `kernel/reboot.c` | Halt, restart, the panic notifier |
+| `mm/init.c` | The zone limits |
+| `kernel/syscall.c`, `signal.c`, `ptrace.c`, `binfmt.c`, `include/asm/syscall.h`, `syscall_wrapper.h`, `entry-common.h` | The system call entry, signal frames and the loader of executables ([user-space.md](user-space.md)) |
 | `kernel/vmlinux.sections.S` | The table of sections |
 
-The Pharo side is `LPKernelMachine` in [`src/`](../../src), and
-[tools/boot](../../tools/boot) starts a kernel.
+The Pharo side is `LPMachine` (tasks, interrupts, time, stopping) and its
+subclass `LPKernelMachine` (console, command line, memory size, initrd) in
+[`src/`](../../src); [checks/small-kernel](../../checks/small-kernel)
+checks `LPMachine` with a kernel of a few hundred lines, and
+[tools/boot](../../tools/boot) starts the real one.
