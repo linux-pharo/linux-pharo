@@ -30,8 +30,9 @@ works there.
 
 ## Status
 
-**The kernel does not boot yet.** No kernel code has been translated, and no
-line of `arch/pharo` has been written. The project started on 2026-12-31.
+**The kernel does not boot yet.** Nineteen files of its `lib/` have been
+translated and give the right answers; no line of `arch/pharo` has been
+written. The project started on 2026-12-31.
 
 Works today:
 
@@ -45,6 +46,11 @@ Works today:
   needed, and it can count what a set of bitcode files needs and what of
   that is still missing, which is how the next thing to implement is chosen.
   Its README has the current details.
+- Real kernel code runs as Pharo methods: nineteen files of the kernel's
+  `lib/` (strings, sorting, number parsing, `vsnprintf`, CRCs, 64-bit
+  division, bitmaps; 262 functions), compiled by an unpatched clang without
+  the kernel's build system, give the same answers as the reference for
+  17,000 calls ([checks/kernel-lib](checks/kernel-lib)).
 - The Pharo VM builds from source on Linux aarch64 with a workaround, and
   the result starts a Pharo 14 image ([log](docs/log.md#pharo-vm)).
 - The first VM change is on the `linux-pharo` branch of

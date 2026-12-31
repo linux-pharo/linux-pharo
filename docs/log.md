@@ -209,6 +209,65 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   ([performance](design/performance.md)).
 - The first measurements above were taken with `perform:withArguments:`,
   which costs about 50 ns by itself. `func_ptr` is 109 ns, not 143.
+- Counting decides what to build: `scripts/census.sh` prints how often each
+  instruction and intrinsic occurs in a set of bitcode files, and what of it
+  the translator refuses, with the functions. For that, the reader had to
+  stop stopping: it notes what it cannot represent and goes on.
+- **libLLVM crashed the VM twice** while reading kernel bitcode. Printing an
+  inline assembly value with `LLVMPrintValueToString` is a null dereference
+  when the value has no module; unknown constants are now named by their
+  kind. And LLVM 22 took the case values of a `switch` out of its operands
+  (`LLVMGetSwitchCaseValue` is new); reading them the LLVM 21 way from
+  libLLVM 22 reads past the operands. The C API is stable, except where it
+  is not: the reader asks the library's version.
+- Values now share temporaries. Liveness per block, one interval per value,
+  linear scan. Of 236 kernel functions tried, one (`__sort_r`) has more
+  values alive at once than a frame holds; the surplus goes to a temp
+  vector. The limit that bites first is not 63 temporaries but the frame of
+  56 slots for temporaries and stack together, so 40 are kept direct.
+- Moved to Pharo 15 (build 394), pinned in `scripts/pharo-version`. The 24
+  tests of that day passed unchanged; what the tool relies on (bytecode
+  encoder, `OCIRBuilder`'s jump methods, method limits, the `ByteArray`
+  primitives) is the same in the Pharo 14 and 15 images.
+- Variable arguments: the caller writes them to the C stack and passes their
+  address; `va_start` stores it. That is what the `va_arg` code clang emits
+  for wasm32 reads, with `llvm.ptrmask` to align 64-bit values. Before this,
+  a variadic call pushed five arguments for a three-argument selector, and
+  the bytecode builder said "stack out of sync".
+- **A function ran wrongly depending on the order of its blocks.** clang
+  placed a loop's exit block before the loop; emitted in that order the
+  block was reachable only by a backward jump, and after the first backward
+  jump temporaries held garbage (an address became another value plus 4).
+  The bytecode read correctly by hand. Emitting blocks in reverse postorder,
+  so that a loop is entered by falling into it as in compiler-made methods,
+  made it correct. What goes wrong in the VM is not isolated; the suspicion
+  is the switch from interpreter to machine code at a backward jump.
+- **The kernel's `lib/` compiles to bitcode without the kernel's build
+  system**: unpatched clang 21, the wasm32 triple, nine small `asm/` headers
+  written for a machine with one CPU and no MMU, a hand-written
+  `autoconf.h`, and `asm-generic` for the rest. Three things had to be
+  found: `EXPORT_SYMBOL` must be off (its assembler directives are what the
+  wasm assembler rejects), the kernel needs `-fms-extensions`, and a kernel
+  tree that was built before leaks its `include/generated/` into the build
+  (the first green run used another architecture's `rq-offsets.h` without
+  anyone noticing; it is a placeholder now, and the check also passes from a
+  clean v7.4-rc1).
+- **The "translate part of `lib/`" stage is reached.** Nineteen files
+  (`string`, `string_helpers`, `sort`, `list_sort`, `bsearch`, `kstrtox`,
+  `cmdline`, `hexdump`, `vsprintf`, `uuid`, `bitmap`, `find_bit`, `hweight`,
+  `crc16`, `crc32`, `div64`, `gcd`, `int_sqrt`, `ctype`; 262 functions,
+  16,263 instructions) are translated and compared with the same bitcode as
+  WebAssembly through 17 driver functions, 1,000 inputs each: 17,000 calls,
+  all equal, including `snprintf` and `sscanf`. One function is left out
+  (`mul_u64_add_u64_div_u64`: 128-bit integers and `ctlz`). Reading,
+  translating and running everything takes under a minute on two cores.
+  The check is `checks/kernel-lib` in this repository.
+- `vsnprintf` found the last difference: the reference printed strings and
+  the translation printed "(efault)". The kernel treats an address below the
+  page size as a bad pointer, and the translator had put globals at 1 KiB.
+  They start at 64 KiB now.
+- Workflows for GitHub Actions exist for the tests of llvm2pharo and for
+  `checks/kernel-lib` (x86_64 and arm64). Neither has run yet.
 
 ## pharo-vm
 

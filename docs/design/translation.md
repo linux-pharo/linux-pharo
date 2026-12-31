@@ -178,8 +178,40 @@ The limits are listed in [machine.md](machine.md#method-limits).
 | 60 literals for the JIT | Push constants directly to save literals. A function still over the limit is left to the interpreter (works, slowly), unless the VM's limit is raised ([vm-changes.md](vm-changes.md#candidates)) |
 | Machine-code size for the JIT | Leave the function to the interpreter; if there are many, split functions at block boundaries |
 
-Today every value gets its own temporary, so a function with more than 63
-values cannot be translated yet. The largest test function uses 43.
+Values share temporaries: liveness is computed per block, each value gets one
+interval of positions, and a linear scan hands out slots. The limit that
+bites first is the frame (56 slots for temporaries and expression stack
+together), so 40 slots are method temporaries and the rest, up to 256, live
+in a temp vector. Of the 262 kernel functions translated so far, one needs
+the vector.
+
+## What building it changed
+
+Found while translating the first kernel files; each is in the
+[log](../log.md#llvm2pharo) with what was seen.
+
+- **Block order matters.** Blocks are emitted in reverse postorder, not in
+  the order of the bitcode. A block that could only be reached by a backward
+  jump ran wrongly on the VM; with reverse postorder a loop is entered by
+  falling into it, as in methods the Smalltalk compiler makes.
+- **`OCIRBuilder` labels are single-use.** `jumpAheadTarget:` resolves one
+  pending jump and `jumpBackTo:` consumes one announced target, so a block
+  entered by several branches announces itself once per branch.
+- **Constants are literals for now.** `OCIRBuilder>>pushLiteral:` puts every
+  integer except a few special ones in the literal frame; pushing them with
+  the push-integer bytecode needs the tool's own encoder.
+- **Variable arguments** follow the wasm32 C ABI at the level of the IR: the
+  caller writes the undeclared arguments to the in-memory stack (each at its
+  alignment, in slots of at least 4 bytes), passes their address as one more
+  argument, and `va_start` stores that address.
+- **Globals start at 64 KiB.** Kernel code treats an address below the page
+  size as a pointer that cannot be followed.
+- **libLLVM's C API differs between versions** where the IR classes changed:
+  LLVM 22 moved the case values of a `switch` out of its operands. The reader
+  asks the library's version.
+- **Kernel files compile for the wasm32 triple with an unpatched clang** when
+  `EXPORT_SYMBOL` is switched off and `-fms-extensions` is on; the assembler
+  and linker patches of Linux/Wasm are not needed to get bitcode.
 
 ## Layout: the translator as linker
 
