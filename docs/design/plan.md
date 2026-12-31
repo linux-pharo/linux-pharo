@@ -5,7 +5,7 @@ way out when a stage fails, and what has to be measured before certain
 choices can be made.
 
 The stages and the measurements are a plan, **not verified** by anything but
-the first three having been reached. Where the project stands is in the
+the stages marked "Reached". Where the project stands is in the
 [README](../../README.md#status) and the [log](../log.md).
 
 ## Stages
@@ -43,6 +43,40 @@ guessing: once the kernel compiles to bitcode, its instructions, intrinsics
 and types are counted and implemented in order of frequency
 ([decision 0004](../decisions/0004-scope-is-what-linux-needs.md)).
 
+## After the shell
+
+What this project produces is a Linux: `arch/pharo`, the translator and the
+changes to the VM. The stages after the shell are of two kinds. The **main
+road** makes that Linux carry more of an ordinary user space. The
+**demonstrations** run existing emulators on it, to show how much it
+carries; they are yardsticks, and no development is done for their sake
+alone. Everything in this section is a plan, **not verified**: none of it
+has been tried. The reasons and the candidates are in
+[guest-systems.md](guest-systems.md).
+
+### The main road
+
+| Stage | Finished when | Needs | Biggest worry | If it fails |
+|---|---|---|---|---|
+| A busybox shell | `ls /proc` prints in the shell (the row above) | musl; `vfork`; signals; console input; busybox configured for a kernel without an MMU (its `hush` shell) | Whether a copied chain of contexts runs when the JIT compiled its frames | `clone` as Linux/Wasm does |
+| `fork` | A program forks, the child changes a variable and exits, and the parent still reads the old value; then busybox `ash`, which needs `fork`, prints the output of `(cd /; pwd) \| cat` | [Decision 0018](../decisions/0018-fork-without-an-mmu.md); the copy of a chain of contexts | The time spent copying memory when a parent and its child both keep running | Stay with `vfork`: only programs written for a kernel without an MMU run, and the next stage shrinks to those |
+| A small musl distribution | A root file system in the shape of Alpine (musl, busybox with `ash`, an init with shell scripts, a few packages), built for this machine from unchanged sources, boots from the block device to a login prompt through its own init scripts | `fork`; the block device; one class per program shared by its processes ([0017](../decisions/0017-executables-are-loaded-by-the-image.md)); a way to build packages to bitcode | Build systems of packages expect a linker and ELF files, and here there is neither ([user-space.md](user-space.md#compiling-a-program)). How many packages build without patches is not known | A fixed set of programs built by hand in the initramfs, without a package manager |
+
+### Demonstrations
+
+Each runs an emulator, written by others, as an ordinary process of this
+Linux. A demonstration is reached when the line below appears; it is
+allowed to be slow.
+
+| Demonstration | Finished when | Needs | Biggest worry | If it fails |
+|---|---|---|---|---|
+| FreeDOS | Under [8086tiny](https://github.com/adriancable/8086tiny), started from the busybox shell, FreeDOS shows `A:\>` and `dir` lists the floppy | The busybox shell stage, and a terminal in raw mode. No `fork`. 8086tiny is one C file of 760 lines and is built without graphics | Keyboard input: the emulator polls standard input and expects a read to return at once when no key was pressed (its start script sets the terminal to `raw min 0`) | Feed the keys from a file; or run 8086tiny on the bare machine without Linux, which shows the translator and not the kernel |
+| Ubuntu, Arch, Fedora | In a `chroot` of the distribution's unchanged x86-64 root file system, under a user-space emulator of x86-64, `bash` prints the first line of `/etc/os-release` through a pipe. One check per distribution | `fork`; the block device; an emulator that is an interpreter and builds for a 32-bit machine without an MMU ([blink](https://github.com/jart/blink) is the candidate); 64-bit arithmetic that does not fall off a [cliff](performance.md#the-cliffs) | What the emulator asks of its host that this kernel does not have (`mmap` at a fixed address, `mprotect`, signals for faults), and speed | A statically linked x86-64 program under the emulator first; then the x86-64 Alpine root, which is smaller |
+| FreeBSD | FreeBSD, another kernel and not a Linux distribution, prints `login:` on the serial console of an emulator of a whole machine | An emulator of a whole machine that is an interpreter written in C; a disk image on the block device; a kernel memory several times the guest's | Time: a boot is billions of guest instructions, each of them many translated operations. And no candidate has been tried or even chosen | Stop at the guest kernel's first boot messages, and say so |
+
+The order is: the shell, FreeDOS (it needs nothing more), `fork`, the small
+distribution, the three distributions, FreeBSD.
+
 ## What to measure
 
 Numbers that choices depend on. Rough first values for some of them are in
@@ -60,6 +94,7 @@ with.
 | Process switching | 1,000,000 round trips between two processes through semaphores | The design of task switching |
 | Interrupt latency | Record, during boot, the time from setting a flag to the handler running | Whether kernel loops need flag tests too |
 | Copying a context chain | `copyStack` in the middle of calls 10, 100 and 1,000 deep; does the copy return correctly, and how long does it take | The design of `vfork` |
+| Copying user memory | Copy 64 KiB, 1 MiB and 16 MiB inside the kernel's memory from translated code; count the copies during `fork` followed by `execve` | The design of `fork` ([0018](../decisions/0018-fork-without-an-mmu.md)) |
 | Large memory and GC | Hold a 256 MiB and a 1 GiB `ByteArray`; time a full garbage collection and saving the image | The upper limit for memory size |
 | Translation time and image size | Seconds to read and translate the kernel, number of methods, size of the saved image | How the translator fits into the build |
 | Boot time | Seconds from `start_kernel` to the end of the initcalls, next to Linux/Wasm and User Mode Linux | Whether continuing is worthwhile |
