@@ -1,6 +1,8 @@
 "Translate the kernel named by LINUX_PHARO_BITCODE with the layout table named by
 LINUX_PHARO_SECTIONS, and call start_kernel on it, with the file named by
-LINUX_PHARO_INITRD as its initial RAM file system. See boot.sh."
+LINUX_PHARO_INITRD as its initial RAM file system. The bytes of the file named by
+LINUX_PHARO_INPUT are typed on its console and followed by the end-of-file key; with
+LINUX_PHARO_TERMINAL set, what is typed on standard input goes there. See boot.sh."
 [
 Metacello new
 	baseline: 'LinuxPharo';
@@ -41,6 +43,12 @@ machine commandLine: (environment at: 'LINUX_PHARO_COMMAND_LINE' ifAbsent: [ '' 
 (environment at: 'LINUX_PHARO_INITRD' ifAbsent: [ '' ]) ifNotEmpty: [ :path |
 	machine initrd: (path asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ]).
 	note value: 'initrd: ' , machine initrd size printString , ' bytes' ].
+(environment at: 'LINUX_PHARO_INPUT' ifAbsent: [ '' ]) ifNotEmpty: [ :path |
+	| bytes |
+	bytes := path asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ].
+	machine type: bytes , #[ 4 ].
+	note value: 'typed ahead: ' , bytes size printString , ' bytes and the end-of-file key' ].
+(environment includesKey: 'LINUX_PHARO_TERMINAL') ifTrue: [ machine input: Stdio stdin ].
 note value: 'calling start_kernel'.
 status := [
           | code |

@@ -13,6 +13,15 @@
 #   LINUX_PHARO_MEMORY  size of the linear memory in bytes (default: 64 MiB)
 #   INITRD              a cpio archive, not compressed, that the kernel
 #                       unpacks as its root file system (default: none)
+#   INPUT               a file whose bytes are typed on the kernel's console
+#                       before it starts, followed by the end-of-file key
+#                       (default: none). INPUT=/dev/stdin reads standard
+#                       input to its end first.
+#
+# Without INPUT and with a terminal as standard input, what is typed there
+# goes to the kernel's console. The terminal is taken out of line mode and
+# its echo is turned off for that time, because the kernel edits the line
+# and echoes; Ctrl-C still ends the boot.
 #
 # The kernel's console is this script's standard output. When the kernel
 # stops with an error, the error and the C functions that were running are
@@ -37,6 +46,24 @@ if [ -n "${INITRD:-}" ]; then
 	export LINUX_PHARO_INITRD
 fi
 
-exec "${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --headless \
+if [ -n "${INPUT:-}" ]; then
+	# Read here, not by the image: a file is read to its end, and
+	# /dev/stdin may be a pipe.
+	typed=$(mktemp)
+	trap 'rm -f "$typed"' EXIT
+	trap 'exit 130' INT TERM HUP
+	cat "$INPUT" > "$typed"
+	export LINUX_PHARO_INPUT="$typed"
+elif [ -t 0 ]; then
+	terminal=$(stty -g)
+	trap 'stty "$terminal"' EXIT
+	trap 'exit 130' INT TERM HUP
+	stty -icanon -echo
+	export LINUX_PHARO_TERMINAL=1
+fi
+
+status=0
+"${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --headless \
 	"${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
-	"$LLVM2PHARO/scripts/load.st" "$HERE/boot.st"
+	"$LLVM2PHARO/scripts/load.st" "$HERE/boot.st" || status=$?
+exit $status

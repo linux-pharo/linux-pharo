@@ -9,6 +9,7 @@ The kernel's functions are methods of a subclass of mine that llvm2pharo creates
 - initrd: the initial RAM file system, a ByteArray holding a cpio archive; none unless set.
 - loader: what loads the executables of user programs. The package LinuxPharo-User fills it and answers the kernel's questions about them; without that package the kernel has no user programs.
 - output: the stream the console writes to; the standard output unless set.
+- input: a stream that what is typed on the console comes from while the kernel runs; none unless set. type: puts bytes there directly.
 
 	machine := (compiler machineSuperclass: LPKernelMachine; compile: module) new.
 	machine commandLine: 'console=pharo'.
@@ -24,7 +25,11 @@ Class {
 		'commandLine',
 		'initrd',
 		'loader',
-		'output'
+		'output',
+		'input',
+		'inputProcess',
+		'typed',
+		'typedLock'
 	],
 	#category : 'LinuxPharo-Kernel',
 	#package : 'LinuxPharo-Kernel'
@@ -84,6 +89,28 @@ LPKernelMachine >> fn_pharo_host_command_line: anAddress _: aSize [
 	^ 0
 ]
 
+{ #category : 'console input' }
+LPKernelMachine >> consoleInterrupt [
+	"PHARO_IRQ_CONSOLE of arch/pharo/include/asm/host.h"
+
+	^ 1
+]
+
+{ #category : 'host' }
+LPKernelMachine >> fn_pharo_host_console_read: anAddress _: aSize [
+	"unsigned int pharo_host_console_read(char *buf, unsigned int size)"
+
+	| taken |
+	taken := typedLock critical: [
+		         | count bytes |
+		         count := aSize min: typed size.
+		         bytes := typed first: count.
+		         typed := typed allButFirst: count.
+		         bytes ].
+	memory replaceFrom: anAddress + 1 to: anAddress + taken size with: taken startingAt: 1.
+	^ taken size
+]
+
 { #category : 'host' }
 LPKernelMachine >> fn_pharo_host_console_write: anAddress _: aLength [
 	"void pharo_host_console_write(const char *s, unsigned int len)"
@@ -116,6 +143,14 @@ LPKernelMachine >> fn_pharo_host_memory_size [
 	^ memory size
 ]
 
+{ #category : 'initialization' }
+LPKernelMachine >> initialize [
+
+	super initialize.
+	typed := ByteArray new.
+	typedLock := Semaphore forMutualExclusion
+]
+
 { #category : 'accessing' }
 LPKernelMachine >> initrd [
 
@@ -129,6 +164,26 @@ LPKernelMachine >> initrd: aByteArray [
 ]
 
 { #category : 'accessing' }
+LPKernelMachine >> input: aStream [
+	"What is typed while the kernel runs comes from aStream. It waits in waitForData until
+	there is something, and next: answers what is there without waiting, nothing at the end:
+	what Stdio stdin does when it is a terminal."
+
+	input := aStream
+]
+
+{ #category : 'console input' }
+LPKernelMachine >> inputLoop [
+	"The console's device: a process above the tasks. It ends when the stream does."
+
+	| bytes |
+	[
+	input waitForData.
+	bytes := input next: 256.
+	bytes isEmpty ] whileFalse: [ self type: bytes ]
+]
+
+{ #category : 'accessing' }
 LPKernelMachine >> output [
 
 	^ output ifNil: [ output := Stdio stdout ]
@@ -138,4 +193,38 @@ LPKernelMachine >> output [
 LPKernelMachine >> output: aStream [
 
 	output := aStream
+]
+
+{ #category : 'running' }
+LPKernelMachine >> startProcesses [
+
+	super startProcesses.
+	input ifNil: [ ^ self ].
+	inputProcess := [
+	                [ self inputLoop ]
+		                on: Error
+		                do: [ :error | self failedWith: error inTask: (current ifNotNil: [ :task | task handle ]) ] ] newProcess.
+	inputProcess
+		priority: clockPriority;
+		name: 'linux console input';
+		resume
+]
+
+{ #category : 'running' }
+LPKernelMachine >> stopProcesses [
+
+	(inputProcess notNil and: [ inputProcess ~~ Processor activeProcess ]) ifTrue: [ inputProcess terminate ].
+	inputProcess := nil.
+	super stopProcesses
+]
+
+{ #category : 'console input' }
+LPKernelMachine >> type: someBytes [
+	"As if someBytes were typed on the console. The kernel hears of it through the console's
+	interrupt and takes it when its terminal is open; until then it waits here. Sent before
+	the kernel starts, or by a device, which is a process above the tasks."
+
+	someBytes isEmpty ifTrue: [ ^ self ].
+	typedLock critical: [ typed := typed , someBytes asByteArray ].
+	self raiseInterrupt: self consoleInterrupt
 ]
