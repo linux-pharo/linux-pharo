@@ -332,10 +332,21 @@ void scenario_panic(void)
 
 static unsigned long written_before_restart;
 
+/*
+ * A restart puts all of the linear memory back, not only the variables:
+ * a word far below this function's frame, where no variable lives and
+ * nothing else has written, is zero again as well.
+ */
 void scenario_restart(unsigned long restarts)
 {
+	volatile unsigned long here[4];
+	volatile unsigned long *unused = (volatile unsigned long *)((unsigned long)here - 16384);
+
+	fill(here, 1);
 	expect(written_before_restart == 0);	/* memory is as it was at the start */
 	written_before_restart = 1;
+	expect(*unused == 0);
+	*unused = 1;
 	if (test_restart_count() < restarts)
 		pharo_host_restart();
 	pharo_host_halt(errors + 10 * (int)test_restart_count());

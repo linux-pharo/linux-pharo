@@ -219,11 +219,15 @@ LPMachine >> fn_pharo_host_panic: anAddress [
 
 { #category : 'host - stopping' }
 LPMachine >> fn_pharo_host_restart [
-	"void pharo_host_restart(void): the memory as it was at the start, and the entry function again."
+	"void pharo_host_restart(void): the memory as it was at the start, and the entry function again.
+	A machine class of a newer llvm2pharo keeps only the part of the memory that holds
+	variables and restores it itself; an older one keeps all of it."
 
 	restartCount := restartCount + 1.
 	self stopProcesses.
-	memory replaceFrom: 1 to: memory size with: self class initialMemory startingAt: 1.
+	(self class respondsTo: #restore:)
+		ifTrue: [ self class restore: memory ]
+		ifFalse: [ memory replaceFrom: 1 to: memory size with: self class initialMemory startingAt: 1 ].
 	stackPointer := memory size.
 	self startProcesses.
 	Processor activeProcess terminate
