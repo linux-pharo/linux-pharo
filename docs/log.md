@@ -494,8 +494,79 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
 
 ## linux
 
-Repository: planned (`linux-pharo/linux`, a fork of
-[torvalds/linux](https://github.com/torvalds/linux)).
+Repository: <https://github.com/linux-pharo/linux>, a fork of
+[torvalds/linux](https://github.com/torvalds/linux). Branch `pharo-7.4`, on
+the tag `v7.4`.
 
-Nothing yet. No file of `arch/pharo` has been written. The design is in
-[design/kernel-port.md](design/kernel-port.md).
+### 2027-01-01
+
+- **The base is mainline**, not Linux/Wasm
+  ([0015](decisions/0015-arch-pharo-starts-from-mainline.md)).
+- **`arch/pharo` exists and the whole kernel compiles to bitcode.** 39 new
+  files and two changed ones (`scripts/Makefile.clang`,
+  `scripts/mod/mk_elfconfig.c`), about 1,000 lines with comments, for
+  `tinyconfig` plus `printk`: 285 objects, no warning, 32 to 55 seconds on
+  16 rented arm64 cores (about 4 minutes on the two local ones when they
+  are idle). What was written and how it differs from the design:
+  [kernel-port.md](design/kernel-port.md#as-built). Found while getting
+  there:
+  - Kbuild already knows how to live with objects that are bitcode, for
+    LTO. Passing `-emit-llvm` through `CC_FLAGS_LTO` made the wrapper around
+    clang of [tools/kernel-bitcode](../tools/kernel-bitcode) unnecessary.
+  - `mk_elfconfig`, a host tool that reads `scripts/mod/empty.o`, rejects an
+    object that is not ELF. Linux/Wasm patches it too.
+  - asm-generic's `mmu_context.h` is for machines with an MMU
+    (`nommu_context.h` is the other one), and its 32-bit `size_t` is
+    `unsigned int` where clang's for this triple is `unsigned long`.
+  - Which asm-generic headers have to be named in `generic-y` was found by
+    naming all of them, building, and keeping the eight that the compiler
+    had opened.
+  - Nothing is linked, so a function that does not exist is not an error
+    of the build. The kernel stops with its name when it is called.
+- **The first `printk`: reached.** With llvm2pharo translating all 6,193
+  functions (18 seconds) and `LPKernelMachine` of this repository as the
+  host, `start_kernel` printed on Pharo's standard output:
+
+  ```
+  Linux version 7.4.0-dirty (linux@pharo) (Debian clang version 21.1.8 (...), Debian LLD 21.1.8) #1 Thu Dec 31 16:02:14 UTC 2026
+  printk: legacy console [pharo0] enabled
+  Zone ranges:
+    Normal   [mem 0x0000000000000000-0x0000000003bfffff]
+  Movable zone start for each node
+  Early memory node ranges
+    node   0: [mem 0x0000000000000000-0x0000000003bfffff]
+  Initmem setup node 0 [mem 0x0000000000000000-0x0000000003bfffff]
+  Kernel command line: console=pharo
+  printk: log buffer data + meta data: 131072 + 409600 = 540672 bytes
+  Dentry cache hash table entries: 8192 (order: 3, 32768 bytes, linear)
+  Inode-cache hash table entries: 4096 (order: 2, 16384 bytes, linear)
+  Built 1 zonelists, mobility grouping on.  Total pages: 15360
+  mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+  SLUB: HWalign=32, Order=0-1, MinObjects=0, CPUs=1, Nodes=1
+  NR_IRQS: 64
+  clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+  pid_max: default: 32768 minimum: 301
+  Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+  Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+  VFS: Finished mounting rootfs on nullfs
+  ```
+
+  ("-dirty" because that run built a tree with uncommitted changes.) The
+  whole run, from starting Pharo and translating to the last line, took 94
+  seconds on a rented machine, on a released VM without the project's
+  instructions.
+- **Where it stopped, in order, and what got it past each:**
+
+  | Stopped in | Why | Got past by |
+  |---|---|---|
+  | `setup_arch` > `memblock_add` | The translator had no `llvm.returnaddress` (34 functions use it, for `_RET_IP_`) | llvm2pharo answers 0 for return addresses and label addresses |
+  | `start_kernel` > `parse_args` > `parameq` | A read far outside memory. `__start___param` had the address where the variables before it ended; the first entry, aligned, lay above it, so the kernel walked the table out of step | The table of sections aligns before every table that is walked as an array, as a linker aligns an output section |
+  | `rest_init` > `set_cpus_allowed_ptr` | A call through a null function pointer: `copy_thread` was a stub that refused, and `rest_init` does not check | `copy_thread` and `__switch_to` written; they ask the host for a task |
+  | `rest_init` > `kernel_clone` > `copy_thread` | `pharo_host_task_create` is not defined: the Pharo side of tasks is not connected yet | (next) |
+
+  Everything between the banner and `rest_init` ran the first time it was
+  reached: memblock, the page and slab allocators, the scheduler's
+  initialization, timekeeping on jiffies, the VFS caches, mounting the
+  root.
+- [tools/boot](../tools/boot) holds the scripts: build a kernel, boot a
+  built one, and do both on a machine that has nothing yet.

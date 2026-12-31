@@ -30,9 +30,12 @@ works there.
 
 ## Status
 
-**The kernel does not boot yet.** Nineteen files of its `lib/` have been
-translated and give the right answers; no line of `arch/pharo` has been
-written. The project started on 2026-12-31.
+**The kernel starts and does not finish booting yet.** `arch/pharo` exists
+on mainline v7.4, the whole kernel (6,193 functions) is translated, and
+`start_kernel` prints the kernel's banner and the boot messages that follow
+on Pharo's standard output, as far as `rest_init`, where the first kernel
+thread is created ([log](docs/log.md#linux)). Tasks, interrupts and the
+clock are not connected yet. The project started on 2026-12-31.
 
 Works today:
 
@@ -84,7 +87,7 @@ The order of the work and the check that ends each stage are in
 | [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates its small test functions; implements what the first files of the kernel's `lib/` need |
 | [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Public. One change so far: the JIT's literal limit, 60 to 255 |
 | linux-pharo/linux-pharo (this one) | What spans the repositories: the documentation (`docs/`) and the site built from it (`site/`) now; later scripts for jobs across repositories (`tools/`), checks against kernel sources (`checks/`), patches for other projects (`patches/`), the script that fetches and builds everything and the record of version combinations that worked. Also the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. Documentation and its site only |
-| `linux-pharo/linux` | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Planned. Created when work on the first `printk` starts |
+| [linux-pharo/linux](https://github.com/linux-pharo/linux) | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Public. Branch `pharo-7.4`: the configuration, the build to bitcode, `setup_arch`, the console |
 
 Why four, and how they are tied together, is in
 [decision 0008](docs/decisions/0008-four-repositories.md). What spans

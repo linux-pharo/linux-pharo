@@ -4,13 +4,17 @@ Translates a kernel built with `ARCH=pharo` and calls its `start_kernel`
 inside a Pharo image. The kernel's console is the standard output.
 
 ```sh
-# in the kernel tree (linux-pharo/linux, branch pharo-7.4)
-make ARCH=pharo LLVM=1 O=BUILD tinyconfig
-make ARCH=pharo LLVM=1 O=BUILD vmlinux.bc
-
-# here
+tools/boot/build.sh KERNEL BUILD       # KERNEL: linux-pharo/linux, branch pharo-7.4
 LLVM2PHARO=/path/to/llvm2pharo tools/boot/boot.sh BUILD "the kernel command line"
 ```
+
+`build.sh` runs the two steps of the kernel's own build,
+`make ARCH=pharo LLVM=1 O=BUILD tinyconfig` and `... vmlinux.bc`.
+`fresh.sh WORK` does everything on a machine that has nothing yet: it
+fetches the kernel (and the Pharo VM and image, through llvm2pharo), builds
+and boots. That is the form used on rented CPUs
+([decision 0014](../../docs/decisions/0014-where-heavy-work-runs.md)): on
+16 arm64 cores a round takes two to three minutes, most of it the boot.
 
 `vmlinux.bc` is the whole kernel as one LLVM bitcode module, and
 `arch/pharo/kernel/vmlinux.sections` is the table that tells the translator
