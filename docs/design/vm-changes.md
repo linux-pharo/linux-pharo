@@ -335,5 +335,3 @@ Notes:
   check (the interrupt entry).
 - Whether the special objects array has a free slot, and whether using one
   affects the image format.
-- Whether copying a context chain works for frames compiled by the JIT
-  (needed for `vfork`, see [machine.md](machine.md#exceptions-and-non-local-return)).

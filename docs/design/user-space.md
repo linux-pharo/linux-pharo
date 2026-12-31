@@ -252,17 +252,23 @@ Design only.
   needs of its own is the chain of calls it is in. On this machine that is
   a chain of contexts, and it can be copied: the child's process starts
   with a copy of the parent's chain from the `fn___pharo_syscall` method
-  downwards, in which the system call returns 0. The child may return from
-  the function that called `vfork`, which no other Linux allows, because
-  return addresses are not in the shared memory. The parent's stack pointer
-  is put back when its system call returns.
+  downwards, in which the system call returns 0. A child that returns from
+  the function that called `vfork` does not damage a return address, because
+  those are not in the shared memory. It is still not allowed, as on every
+  Linux: what the child calls next uses the stack again and overwrites the
+  variables that the frames it left keep in memory. Tried on a stand-in for
+  the kernel, the parent found the variable of all 11 frames changed
+  ([experiments/fork-copy](../../experiments/fork-copy), case `chain 10 4`).
+  The parent's stack pointer is put back when its system call returns.
 - **A new thread** (`clone` with `CLONE_VM` and a new stack) does not copy
   the chain. It is a new instance of the same class with the new stack
   pointer, and it starts in a function of the C library, as Linux/Wasm does.
 - **`execve`** in a child or anywhere else: step 6 above drops the chain.
-- Whether a copied chain runs correctly when its frames were compiled by
-  the JIT is not known; it is the measurement "Copying a context chain" in
-  [plan.md](plan.md#what-to-measure).
+- A copied chain runs, in the parent and in the child, also when the JIT
+  compiled its methods: tried on a stand-in for the kernel, up to 1,001
+  calls deep ([experiments/fork-copy](../../experiments/fork-copy)). The
+  copy has to take more than the contexts along; what, is in
+  [decision 0018](../decisions/0018-fork-without-an-mmu.md#what-was-tried).
 
 ## What the kernel asks of the image for this
 

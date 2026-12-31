@@ -192,10 +192,18 @@ find the next unwind context, 196 terminate up to a context, 197 find the
 next handler context; 198 and 199 mark unwind and handler methods).
 
 Not verified: C's `setjmp` and `longjmp` can be built from exceptions
-(`on:do:` and `signal`) or from returning to a context. The "returns twice"
-of `vfork` can be built by copying the parent's context chain into a child
-process with `copyStack`. Neither exists in the WebAssembly port. Whether
-copying works for frames that the JIT has compiled has not been tried.
+(`on:do:` and `signal`) or from returning to a context. Neither exists in
+the WebAssembly port.
+
+Tried, on a stand-in for the kernel
+([experiments/fork-copy](../../experiments/fork-copy)): the "returns twice"
+of `vfork` and of `fork` by copying the parent's chain of contexts into a
+child process. Parent and child both return through the copy, 1,001 calls
+deep, with methods the JIT had compiled. `Process>>copyStack` and
+`Context>>copyTo:` are not enough for it: they copy the contexts and share
+what the contexts point to, and a translated function with many values
+keeps some of them in an Array
+([decision 0018](../decisions/0018-fork-without-an-mmu.md#what-was-tried)).
 
 ## Primitives, plugins and the JIT
 
