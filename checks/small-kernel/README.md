@@ -45,7 +45,7 @@ the machine is tried before the real kernel sees it.
 | The same with the flag in the kernel's memory | `small-kernel-memflag.bc`, compiled with `-DIRQ_FLAG_IN_MEMORY` |
 | The timer is never early, no tick is missing | 250 ticks of 2 ms |
 | The clock starts near zero and never goes back | |
-| An idle machine uses no CPU | Three tasks wake every 100 ms for two seconds; the CPU time of the VM process, from `/proc/self/stat`, stays under a tenth of the time that passed |
+| An idle machine uses no CPU | Three tasks wake every 100 ms for two seconds; the CPU time of the thread that runs the image, from `/proc/thread-self/stat`, stays under a tenth of the time that passed |
 | Halt, return, panic, restart, an error in a task | Each reaches whoever started the machine: a code, `nil`, or an `LPMachineError` from which the C calls of the failed task can still be walked |
 | The image's own processes do not disturb | Busy processes at the priorities of the user interface, finalization and input get no time at all while the kernel computes, and run while it idles |
 | Dropping a task's C calls (for `exec`) | `unwindTaskAndDo:` from 20 calls deep |

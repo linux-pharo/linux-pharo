@@ -17,14 +17,17 @@ Class {
 
 { #category : 'helpers' }
 LPMachineTest >> cpuMilliseconds [
-	"The CPU time this VM has used, all its threads together; nil where /proc does not say."
+	"The CPU time used by the thread that runs the image's processes, which is the one that
+	reads this file; nil where /proc does not say. The VM's other thread, its heartbeat, is
+	left out: it wakes every 2 ms whatever the machine does, and the kernel of a sandbox
+	(gVisor) charged it anything from nothing to a quarter of a core for that."
 
 	| file fields |
-	file := '/proc/self/stat' asFileReference.
+	file := '/proc/thread-self/stat' asFileReference.
 	file exists ifFalse: [ ^ nil ].
 	fields := (file readStreamDo: [ :stream | stream upToEnd ]) substrings.
 	"Fields 14 and 15 are user and system time in ticks of 10 ms. The second field is the
-	program's name in parentheses, without spaces for a Pharo VM."
+	thread's name in parentheses, without spaces for a Pharo VM."
 	^ ((fields at: 14) asInteger + (fields at: 15) asInteger) * 10
 ]
 
@@ -208,7 +211,7 @@ LPMachineTest >> testSleepingUsesNoCpu [
 
 	| cpu wall |
 	cpu := self cpuMilliseconds.
-	cpu ifNil: [ ^ self skip: 'No /proc/self/stat to read the CPU time from' ].
+	cpu ifNil: [ ^ self skip: 'No /proc/thread-self/stat to read the CPU time from' ].
 	wall := Time millisecondClockValue.
 	self assert: (self run: 'scenario_sleepers' with: #( 100000000 20 3 )) equals: 0.
 	wall := Time millisecondClockValue - wall.
