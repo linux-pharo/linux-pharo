@@ -137,8 +137,38 @@ Objects that are assembler and only include a file (`.incbin`) cannot be
 bitcode: `CONFIG_IKCONFIG` (`/proc/config.gz`), built-in certificates and
 device trees. They are the only files of the kernel that did not compile,
 in any configuration: with `allyesconfig`, about 3,800 options, every C
-file that Kconfig offers here becomes bitcode. How much of that the
-translator takes has not been measured yet.
+file that Kconfig offers here becomes bitcode.
+
+## Everything Kconfig offers
+
+`allyesconfig` without tests and instrumentation
+([yes.config](../../experiments/kernel-features/yes.config)) is of no use
+as a system. It shows what the translator will meet. The kernel is one
+module of 116 MB (without debug information) with 107,338 functions, and
+nothing in it is undefined but two symbols around a table of constructors
+that is empty here. llvm2pharo `0cff7ad` translated it in 706 seconds.
+
+**107,275 functions, 99.94%, are translated whole.** 54 stop when they get
+to one instruction, 9 are left out:
+
+| What | Functions | Where |
+|---|---|---|
+| Loads and stores of 24, 48 and 56 bits | 35 | 17 in nftables, 6 in BPF, 4 in landlock, 4 in the `amt` tunnel, `do_sock_setsockopt`, `tls_setsockopt`, two drivers |
+| `llvm.usub.with.overflow` | 14 | Elliptic curves, AF_XDP, one in ksmbd |
+| `indirectbr` | 1 | The BPF interpreter |
+| An indirect call of a function with variable arguments | 1 | `print_bpf_insn` |
+| `llvm.is.constant`, `insertvalue`, `sext` of a pointer | 3 | `jent_read_entropy`, `smb_acl_sec_desc_scratch_len`, `load` |
+| A jump further than 32,767 bytes of bytecode | 4 | Three of zstd's compressor, `nf_tables_commit` |
+| A stack that is too deep | 4 | `ZSTD_compressSuperBlock` and three of Ceph's `crush_*` |
+| An array of more than 127 temporaries | 1 | `hideep_update_fw` |
+
+The first two rows are small additions to the translator and are 49 of the
+63.
+
+It boots, too: after 1.5 seconds it was running the locking tests that the
+options had started, and was stopped there by the clock.
+`CONFIG_DEBUG_NOTIFIERS` is one option not to turn on: it asks whether a
+function pointer lies in the code of the kernel, and here it never does.
 
 ## In which order to turn things on
 
@@ -160,7 +190,7 @@ translator takes has not been measured yet.
    block device" ([plan.md](plan.md#stages)), but what is written to it is
    gone at the end.
 5. In the translator, `indirectbr` before the first program that filters
-   packets; the 24-bit store when somebody is there anyway.
+   packets, and the odd widths before nftables.
 
 Names of functions in the kernel's own reports (`%pS`, stack traces,
 `/proc/kallsyms`) would need a service of the image that answers the name
