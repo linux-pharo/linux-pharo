@@ -47,13 +47,12 @@ that 0016 set aside (kind 1): the methods, the initial data, and a list of
 the words in that data that hold addresses and must be adjusted when the
 data is copied to a process.
 
-- Speed while running: in the first program with a C library (`hello`
-  with musl) 92 of 4,067 instructions name a variable, 2.3%; in that
-  busybox 989 of 34,270, 2.9%. Each of them gets one more push and one
-  more addition of small integers, which the JIT compiles inline. Expected: below what the measurements can tell
-  apart from one run to the next (a few percent), for code that works on
-  its arguments and on memory it was handed; more for loops that read
-  globals. Not measured.
+- Speed while running: measured, and not different from today's within
+  what the measurement can tell ([below](#the-addition-measured)). In the
+  first program with a C library (`hello` with musl) 92 of 4,067
+  instructions name a variable, 2.3%; in that busybox 989 of 34,270, 2.9%.
+  Each of them gets one more push and one more addition of small integers,
+  which the JIT compiles inline.
 - Speed of a start: copy the data, adjust the listed words, make one
   object. Nothing is translated and nothing is loaded after the first
   start, and what the JIT compiled stays valid.
@@ -94,15 +93,65 @@ with the kernel translated, and programs remain bitcode.
   and libLLVM has to be on the machine that runs it.
 - What has to be written: nothing. It is what CI boots today.
 
+### The addition, measured
+
+A trial of the first step exists (llvm2pharo, branch `relative-data`): a
+setting of the module compiler makes the methods add a base, an instance
+variable of the machine, to the address of every variable they name, and
+the class lists the words of the initial data that hold such addresses.
+With it, the tool's two test programs answer every call of the reference
+with their variables in place and moved by 64 KiB, and so does the
+kernel's `lib/` check, 17,000 calls.
+
+Timed on 2027-01-01 on rented machines with 4 cores and nothing else
+running, with the project's VM, on arm64 and on x86_64. Each line is one
+start of Pharo that translates and then runs the work eight times (the
+`lib/` check: all 17,000 calls on a new machine; `hello`: 2,000 runs of
+the program on a stand-in for the kernel, with its output kept in the
+image). The smallest of the eight is given, for three turns each, the
+turns of the variants taking turns.
+
+| | arm64 | x86_64 |
+|---|---|---|
+| `lib/` check, addresses in the methods, ms | 279, 276, 278 | 305, 340, 308 |
+| `lib/` check, base added, variables in place, ms | 278, 279, 277 | 315, 314, 314 |
+| `lib/` check, base added, variables moved by 64 KiB, ms | 279, 283, 277 | 303, 310, 314 |
+| `hello`, addresses in the methods, microseconds a run | 70, 70, 70 | 84, 77, 83 |
+| `hello`, base added, variables in place, microseconds a run | 66, 71, 72 | 85, 79, 88 |
+
+On arm64 all nine figures of the `lib/` check lie between 276 and 283 ms,
+and those of `hello` between 66 and 72 microseconds, with the variant
+that adds the base on both sides of the other. On x86_64 the same variant
+differs by 11% from one turn to the next, which is more than any
+difference between the variants. In the module of the `lib/` check 449 of
+16,552 instructions name a variable, 2.7%. The addition costs less than
+these machines can show.
+
+## Fork
+
+[0018](0018-fork-without-an-mmu.md) is now a working plan: a `fork` copies
+the memory of the process and the two copies are exchanged at the switch,
+so that a child runs at the addresses of its parent. A parent and its
+child then have the same base, and one class serves both without anything
+new. The base differs between processes that were started apart, such as
+two commands of a shell running at once, which is the case this record is
+about. The two fit together and neither needs the other.
+
+The review of 0018 that disagreed chose addresses relative to a base for
+every pointer. That is more than this record does: here only the address
+of a variable the program names gets the base, and pointers remain plain
+addresses. But what is built here, code that holds no address of its own
+data and a base in the running program, is the first part of that road
+too, should `fork` ever turn to it.
+
 ## Proposal
 
 Take option 1, in steps that each leave everything working:
 
 1. The translator can form addresses from a base, as a setting of the
-   module compiler. The tool's own programs are then run at two different
-   bases and compared with the reference, as they are compared today at
-   one; the kernel's `lib/` check gives the cost in time (17,000 calls take
-   0.30 s today).
+   module compiler. Tried and measured, above; the trial is not yet fit
+   for the main branch (the addresses in the data are a list kept in the
+   class, not yet part of the method file).
 2. Bitcode in the tool image uses it: one class per file. This alone ends
    the repeated translating.
 3. Kind 1 of the method file, and `build.sh` packs `/init` as one. The run
@@ -111,9 +160,9 @@ Take option 1, in steps that each leave everything working:
 
 ## If it does not work out
 
-- If the addition at each use costs more than a few percent on the
-  `lib/` check, or much more in some program that matters: option 2 for
-  that program. The file of option 1 already says where the addresses are,
+- If the addition at each use costs much more in some program that
+  matters than it did in the two that were measured: option 2 for that
+  program. The file of option 1 already says where the addresses are,
   so the loader can add the base once instead; the cost moves to the start.
 - If the format or the loader holds up the shell: option 3 is what runs
   today and stays. The run image keeps booting the kernel alone, and the
@@ -127,8 +176,5 @@ Take option 1, in steps that each leave everything working:
   used before, and how large busybox is once it holds the commands that
   are wanted. Both decide how much options 2 and 3 cost; neither was
   counted.
-- Whether `fork` by copying a process's memory
-  ([0018](0018-fork-without-an-mmu.md)) needs more than a second object of
-  the same class with another base. With option 1 it should not; pointers
-  into the old copy that the program holds in its data are the problem of
-  0018 under every option.
+- A loop that reads globals and does nothing else was not timed; the
+  two programs that were are ordinary code.
