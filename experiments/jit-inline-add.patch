@@ -1,0 +1,17 @@
+diff --git a/smalltalksrc/VMMaker/StackToRegisterMappingCogit.class.st b/smalltalksrc/VMMaker/StackToRegisterMappingCogit.class.st
+index ae4fe51de..19e6f5457 100644
+--- a/smalltalksrc/VMMaker/StackToRegisterMappingCogit.class.st
++++ b/smalltalksrc/VMMaker/StackToRegisterMappingCogit.class.st
+@@ -2568,8 +2568,10 @@ StackToRegisterMappingCogit >> genSpecialSelectorArithmetic [
+ 		[^self genSpecialSelectorSend].
+ 
+ 	"If we know nothing about the types then better not to inline as the inline cache and
+-	 primitive code is not terribly slow so wasting time on duplicating tag tests is pointless."
+-	(argIsInt or: [rcvrIsInt]) ifFalse:
++	 primitive code is not terribly slow so wasting time on duplicating tag tests is pointless.
++	 Addition is the exception: code translated from C adds two variables all the time,
++	 so test both tags inline and fall back to the send when either is not a SmallInteger."
++	(argIsInt or: [rcvrIsInt or: [primDescriptor opcode = AddRR]]) ifFalse:
+ 		[^self genSpecialSelectorSend].
+ 
+ 	argIsConst

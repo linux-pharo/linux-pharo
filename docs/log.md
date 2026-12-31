@@ -462,6 +462,19 @@ changes are on its branch `linux-pharo`.
   [linux-pharo-20270101-884efbe](https://github.com/linux-pharo/pharo-vm/releases/tag/linux-pharo-20270101-884efbe).
   It starts from any directory without `LD_LIBRARY_PATH`, and five million
   `i bitAnd: 2^64 - 1` take 71 ms with it. `versions.lock` names it.
+
+### 2027-01-01
+
+- **Tried inlining `+` of two variables in the JIT; not adopted.** Upstream
+  inlines an addition only when one operand is a constant, on purpose. One
+  condition lifted makes the existing code for two unknown operands run. On
+  an idle Neoverse-V1 the gain is a tenth on a loop that only adds, nothing
+  on the translated test loop (seven sends per iteration, two removed), and
+  float additions get a few percent slower. Ordinary workloads, code
+  compactions and start-up time do not move. The patch and the numbers are
+  in [experiments/jit-inline-add.md](../experiments/jit-inline-add.md). It
+  is neither on the branch nor proposed upstream; the next step is the VM's
+  own instructions for memory access and arithmetic.
 - **The self-built VM starts the Pharo 15 images.** The VM built from the
   `linux-pharo` branch started both the full Pharo 15 image (build 394) and
   the minimal one, and evaluated expressions in each.
