@@ -823,3 +823,11 @@ the tag `v7.4`.
   commit of [musl-pharo](https://github.com/linux-pharo/musl-pharo), and
   the boot workflow expects the line that `hello` prints. On 16 rented
   arm64 cores `./build.sh` took 131 s from an empty directory.
+- **Three pull requests to upstream were sent again** from this
+  organization's fork of the VM. They had been opened from the maintainer's
+  personal fork, where branches of this project do not belong. The commits
+  are the same: 1272 is now
+  [1276](https://github.com/pharo-project/pharo-vm/pull/1276), 1273 is
+  [1277](https://github.com/pharo-project/pharo-vm/pull/1277), 1274 is
+  [1278](https://github.com/pharo-project/pharo-vm/pull/1278). Entries
+  above keep the old numbers; the old pages point to the new ones.
