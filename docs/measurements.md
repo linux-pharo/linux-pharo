@@ -537,6 +537,54 @@ sleep from a clock that only the heartbeat advances, and once the deadline
 has passed by that clock it returns at once until the heartbeat delivers
 the signal.
 
+## The kernel in the run image
+
+2027-01-01, on a rented machine with nothing else running: Linux aarch64, 4
+cores, Debian, clang 21.1.8, the project's VM release
+`linux-pharo-20270101-884efbe`, Pharo 15 build 394. The kernel is `linux`
+at `1636b6985` (6,242 functions, built in 94 s), translated by llvm2pharo
+at `ce38c01`. It boots to the search for an init and ends in a panic. What
+the numbers mean for the two images is in
+[design/images.md](design/images.md#measured).
+
+Each boot was started from a shell with its output in a pipe; the reader
+noted the time since it started when each line arrived. Seconds:
+
+| Boot | Command line | Translated | `calling start_kernel` | `Linux version` | `Run /sbin/init` | The error after the panic | Last line |
+|---|---|---|---|---|---|---|---|
+| Tool image | empty | 19.251 | 19.407 | 19.410 | 19.487 | 19.492 | 19.493 |
+| Tool image | empty | 20.116 | 20.274 | 20.278 | 20.356 | 20.362 | 20.362 |
+| Tool image | `console=pharo` | 21.043 | 21.199 | 21.202 | 21.281 | 21.286 | 21.287 |
+| Tool image | `console=pharo` | 18.949 | 19.108 | 19.110 | 19.189 | 19.192 | 19.193 |
+| Run image | empty | | 0.039 | 0.043 | 0.129 | 0.133 | 0.133 |
+| Run image | empty | | 0.033 | 0.036 | 0.119 | 0.123 | 0.123 |
+| Run image | empty | | 0.032 | 0.035 | 0.119 | 0.123 | 0.123 |
+| Run image | `console=pharo` | | 0.033 | 0.036 | 0.119 | 0.123 | 0.124 |
+| Run image | `console=pharo` | | 0.033 | 0.035 | 0.119 | 0.123 | 0.123 |
+| Run image | `console=pharo` | | 0.036 | 0.039 | 0.127 | 0.131 | 0.132 |
+
+For each command line the five consoles are the same 45 lines, leaving out
+the tool image's line about translating.
+
+Making the run image, three times: 151, 151 and 165 ms to load the loader's
+two packages into the minimal image, 744, 849 and 949 ms to load the method
+file, 1.20, 1.31 and 1.46 s for the whole command. Sizes in bytes: the
+bitcode 2,517,044, the method file 2,527,992 (810,038 compressed with
+`zstd -19`), the minimal image 8,896,608, the run image 13,410,648, the
+tool image 64,350,424. Translating for the method file took 17.6 s and
+18.4 s in two runs, writing it 148 and 164 ms.
+
+On the same machine, with the same versions:
+
+- `build.sh` in its three steps: fetching 47 s, building 94 s, and a boot
+  that contained every expected line.
+- `checks/small-kernel/check.sh`: 17 of 17 tests, and both savings of the
+  image, in 17 s. With the line removed from llvm2pharo that zeroes the
+  memory before a restart, the restart test fails (`Got 21 instead of 20`)
+  and the other 16 pass: the test does see memory outside the variables.
+- `checks/kernel-lib/run.sh`: 17 functions, 17,000 of 17,000 calls answer
+  like the reference.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

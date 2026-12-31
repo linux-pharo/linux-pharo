@@ -373,6 +373,20 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
 - The first version of the plan put phis on the stack as well, because the
   list of instructions that write no memory was also used as the list of
   instructions that may move. The tests never finished.
+- **The method file.** A translated program is written to one file and
+  loaded into Pharo's minimal image, which has no FFI and nothing of LLVM,
+  by a loader that needs no compiler
+  ([0016](decisions/0016-the-method-file.md)). In the first comparison,
+  15,949 of the 17,000 calls of the kernel-lib check answered like the
+  reference there: storing a 64-bit value beyond the SmallInteger range
+  falls back to the FFI in Pharo, and nobody had noticed in the full image.
+  The runtime got a store of its own for images without the FFI; then all
+  17,000 agreed.
+- A machine class kept the whole linear memory, 64 MiB for the kernel, and
+  a saved image would have carried it. It keeps the bytes of the variables
+  and where they go; the rest of the memory starts as zeros. A caller can
+  also say where a program's data and function numbers start, which loading
+  user programs needed.
 
 ## pharo-vm
 
@@ -572,6 +586,25 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
   once 130, in 44 runs. The CPU figures in
   [measurements](measurements.md#the-machine-under-the-small-kernel) are of
   the whole VM in that sandbox and include the heartbeat.
+- **The kernel boots in the minimal image.** `tools/boot/run-image.sh`
+  writes the translated kernel to a method file and loads it into Pharo's
+  minimal image; `tools/boot/run.sh` boots the saved image. For the kernel
+  that stops at the search for an init, the console is the same 45 lines
+  as in the image that translated it, in five boots for each of two command
+  lines. The image is 13.4 MB and prints its last line 0.12 to 0.13 s after
+  the VM was started; the tool image needs 19 to 21 s, nearly all of it for
+  translating. Running the kernel takes 0.09 s in both
+  ([images.md](design/images.md#measured)).
+  - The first attempt stopped in the loader: the kernel declares three
+    functions that nothing defines, and the loader checks before running.
+    The tool image had never said so, because they are never called. Both
+    boots now name such functions before `start_kernel` is called.
+  - The times of the first run were all the same to the millisecond: the
+    output went through `grep`, which keeps its output back when it writes
+    into a pipe.
+  - The kernel that runs an init was not tried there and cannot get that
+    far: the image translates the init from bitcode when it is started, and
+    the minimal image has no translator.
 
 ## linux
 

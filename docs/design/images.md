@@ -6,10 +6,12 @@ is handed from one to the other.
 The two images are a working plan
 ([decision 0003](../decisions/0003-two-images.md)), and so is the file
 between them ([decision 0016](../decisions/0016-the-method-file.md)). The
-writer and the loader of that file exist, in llvm2pharo on the branch
-`method-file`, and a program does travel to Pharo's minimal image and run
-there. **A kernel does not run there yet**: what stops it is listed under
-"What stops the run image today". The kernel still boots in the tool image.
+writer and the loader of that file exist in llvm2pharo, and **the kernel
+boots in Pharo's minimal image**: its console is the same there, line for
+line, as in the image that translated it, up to the search for an init.
+What is still missing for the kernel that runs an init is listed under
+"What the run image cannot do yet". The check in CI still boots in the tool
+image.
 
 ## Two images
 
@@ -72,56 +74,105 @@ exists:
 - **The output of an LLVM backend,** if one is ever written
   ([decision 0002](../decisions/0002-llvm-backend-later.md)).
 
-How the kernel's boot is to switch over: the boot script makes a machine
-class and sends it `new`, a command line and `boot`. Where the class comes
-from is the only line that changes, from translating bitcode to loading a
-method file under the same host class.
+The kernel's boot has both forms. A boot script makes a machine class and
+sends it `new`, a command line and `boot`; where the class comes from is
+the only difference:
+
+```sh
+tools/boot/boot.sh BUILD "command line"        # translate in the tool image, boot there
+tools/boot/run-image.sh BUILD vmlinux.image    # translate once, write the method file, load it into the minimal image
+tools/boot/run.sh vmlinux.image "command line" # boot the saved image: no translator, no LLVM, no FFI
+```
+
+`run-image.sh` loads the classes of [`src/`](../../src) into the minimal
+image and puts the kernel's class under `LPKernelMachine`, as the tool
+image does.
 
 ## Measured
 
-On a rented machine (arm64, 4 cores, nothing else running), one run each,
-on 2027-01-01, with Pharo 15 build 394 and the project's VM.
+On a rented machine (arm64, 4 cores, nothing else running) on 2027-01-01,
+with Pharo 15 build 394 and the project's VM
+(`linux-pharo-20270101-884efbe`).
 
 | Program | Functions | Translating | Method file | Writing it | Loading it in the minimal image | Run image |
 |---|---|---|---|---|---|---|
-| The kernel's `lib/` check ([checks/kernel-lib](../../checks/kernel-lib/README.md)) | 262 | 1.5 s | 163 kB | 14 ms | 28 ms | 10.2 MB |
-| The Linux/Wasm kernel, as counted before | 9,751 | 37.1 s | 5.8 MB (1.8 MB compressed with zstd) | 0.6 s | 1.1 s | 18.6 MB |
-| The kernel built for `arch/pharo` | 6,193 | 19.2 s | 2.7 MB | 0.6 s | not loaded (below) | |
+| The kernel's `lib/` check ([checks/kernel-lib](../../checks/kernel-lib/README.md)) | 262 | 1.4 s | 146 kB | 7 ms | 32 ms | 9.2 MB |
+| The Linux/Wasm kernel, as counted before | 9,751 | 39.3 s | 5.2 MB (1.7 MB compressed with zstd) | 0.3 s | 1.1 s | 16.9 MB |
+| The kernel built for `arch/pharo` | 6,242 | 17.6 to 18.4 s | 2.5 MB (0.8 MB compressed with zstd) | 0.15 to 0.16 s | 0.74 to 0.95 s | 13.4 MB |
 
-- The minimal image itself is 8.9 MB. Loading the loader's two packages
-  into it takes 0.13 s.
-- The tool image with the Linux/Wasm kernel saved in it is 215 MB (the tool
-  image alone is 64 MB): more than ten times the run image.
-- Opening the saved run image of the Linux/Wasm kernel and asking its class
-  for one selector takes 0.04 s.
-- That kernel has no host class, so it was loaded with the option that
-  accepts missing selectors; loaded strictly, the loader stops and names all
-  123 (117 functions the kernel declares without defining, 6 intrinsics of
-  WebAssembly).
+- The minimal image itself is 8.9 MB, the tool image 64 MB. Loading the
+  loader's two packages into the minimal image takes 0.15 to 0.17 s; making
+  the kernel's run image from the method file takes 1.2 to 1.5 s in all.
+- The method file of the `arch/pharo` kernel is as large as its bitcode
+  (2.53 MB and 2.52 MB).
+- A machine class keeps the bytes of the program's variables and the size
+  of the linear memory, not the memory: the 64 MiB of the `arch/pharo`
+  kernel are made when a machine is. The run image of the Linux/Wasm kernel
+  was 18.6 MB before that.
+- In the `lib/` check all 17,000 calls answer like the reference in the run
+  image, the same in two runs of the reopened image, as they do in the tool
+  image.
+- The Linux/Wasm kernel has no host class, so it was loaded with the option
+  that accepts missing selectors; loaded strictly, the loader stops and
+  names all 123 (117 functions the kernel declares without defining, 6
+  intrinsics of WebAssembly).
 
-## What stops the run image today
+### The boot in both images
 
-- **Storing a 64-bit value that is not a SmallInteger.** The VM's primitives
-  that store 64 bits into a `ByteArray` (622 and 623) reject a value outside
-  the SmallInteger range, and Pharo's fallback for that case goes through
-  the FFI. The tool image has the FFI, so nobody noticed; the minimal image
-  has none, and the store fails. In the `lib/` check, 15,949 of the 17,000
-  calls answer like the reference in the run image, the same in two runs of
-  the reopened image; 14 of the 17 driver functions agree on every call, and
-  the first differing call of each of the other three fails with exactly
-  this error. In the tool image all 17,000 agree. The fix belongs in the VM
-  (accept every value that fits in 64 bits) or in the machine class (a store
-  that needs no FFI); it is not in the method file.
-- **The host class of the `arch/pharo` kernel lacks three functions** the
-  kernel declares (`arch_ptrace`, `ptrace_disable`, `syscall_get_arch`). The
-  translator leaves them to the host, the tool image never notices because
-  they are never called, and the loader, which checks before running, stops
-  and names them. Either the host class gets them, or the boot loads with
-  the option that accepts missing selectors.
-- **The linear memory is kept whole in the class.** A machine class holds
-  the initial memory as one `ByteArray` of the full size, 64 MiB for the
-  `arch/pharo` kernel, although the file stores only the 2.7 MB that are not
-  zero. A saved run image would carry all of it.
+The `arch/pharo` kernel of that day (`linux` at `1636b6985`, llvm2pharo at
+`ce38c01`), which boots to the search for an init and stops in the panic
+that ends it. Each boot was started from a shell and its output read
+through a pipe by a program that noted when each line arrived; the times
+are from the start of the VM. The single boots are in
+[measurements](../measurements.md#the-kernel-in-the-run-image).
+
+| | Tool image, 4 boots | Run image, 6 boots |
+|---|---|---|
+| Until `start_kernel` is called | 19.1 to 21.2 s: loading the translator, reading the bitcode, translating | 0.032 to 0.039 s |
+| From there to `Run /sbin/init as init process` | 80 to 82 ms | 86 to 91 ms |
+| From there to the end of the output | 84 to 88 ms | 90 to 95 ms |
+| The whole boot | 19.2 to 21.3 s | 0.12 to 0.13 s |
+
+- **The consoles are the same.** With an empty command line and with
+  `console=pharo`, two boots in the tool image and three in the run image
+  print the same 45 lines each, from `calling start_kernel` to the C
+  functions that were running at the panic. The one line left out of the
+  comparison is the tool's own about how long translating took.
+- The kernel itself is not faster in either image; the run image is a few
+  milliseconds slower over these 0.09 s, and what that comes from was not
+  looked into. What the run image saves is the translating.
+- A method file written on that machine was loaded and booted on another
+  arm64 machine, with the same 45 lines.
+- That kernel declares three functions that nothing defines (`arch_ptrace`,
+  `ptrace_disable`, `syscall_get_arch`). The loader, which checks before
+  running, stops and names them when asked to load strictly. `run-image.sh`
+  loads without that check and lists them, and both boot scripts name them
+  before `start_kernel` is called, so that a call of one does not come as a
+  surprise (`L2PMachine class>>missingSelectors`). That line was not yet
+  printed in the boots counted above.
+
+## What the run image cannot do yet
+
+- **Start a user program.** The kernel that runs an init
+  ([user-space.md](user-space.md)) hands the bytes of an executable to the
+  image, and the image translates them from bitcode when the program is
+  started. A run image has no translator (this is read from the code; that
+  kernel has not been booted in a run image). Programs have to arrive as
+  method files as well, placed where the kernel puts their variables; kind 1 of the
+  format is set aside for that and nothing of it is written. Until then the
+  kernel with an init boots only in the tool image, and so does CI.
+- **Be made by `build.sh`.** The scripts are in `tools/boot`; the build at
+  the root of the repository and the workflow that checks the boot do not
+  call them.
+
+Two things stopped it before and do not any more. Storing a 64-bit value
+beyond the SmallInteger range failed, because the VM's primitives for it
+refuse such a value and Pharo's fallback goes through the FFI, which the
+minimal image lacks: 15,949 of the 17,000 calls of the `lib/` check
+answered like the reference. The runtime now brings a store of its own for
+images without the FFI (`L2PMemoryBackend`). And a machine class held the
+whole linear memory, 64 MiB for this kernel, which a saved image would have
+carried.
 
 ## Options that were considered
 
@@ -143,7 +194,7 @@ on 2027-01-01, with Pharo 15 build 394 and the project's VM.
 
 - If the format and the loader hold up the translator: develop with one full
   image for everything and split when the kernel boots. The kernel is still
-  developed that way.
+  developed in the full image; the run image is made from it afterwards.
 - If the minimal image lacks classes the Pharo side of the kernel needs
   (files, standard input, clock): load what is missing, or go back to the
   full image.

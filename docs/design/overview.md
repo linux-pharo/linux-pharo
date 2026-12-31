@@ -36,15 +36,17 @@ one bitcode module
    |    assemble one Sista V1 method per function
    |    lay out globals in linear memory, fill in addresses
    v
-method file                                                  (format not designed yet)
+method file                                                  (decision 0016)
    |  loader, running in a minimal Pharo image together with
    |  the Pharo side of the kernel
    v
-vmlinux.image   -- saved image; `pharo vmlinux.image` boots it
+vmlinux.image   -- saved image; tools/boot/run.sh boots it
 ```
 
-Only the first translator stage exists today, for four test functions, and it
-runs the methods in the image that translated them.
+Every stage exists. The kernel is developed and checked in the image that
+translated it (`tools/boot/boot.sh`); the saved image is made from the same
+kernel afterwards and prints the same console
+([images.md](images.md#the-boot-in-both-images)).
 
 The triple is borrowed: there is no Pharo target in LLVM, so clang is asked
 for wasm32, which gives 32-bit pointers and `long` and accepts no inline

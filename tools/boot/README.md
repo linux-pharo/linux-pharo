@@ -36,6 +36,30 @@ its name when it is called; that is how the next thing to write is found.
 It needs what llvm2pharo needs (a Pharo VM, the Pharo 15 image, libLLVM),
 and clang 21 with `llvm-link` for the kernel's build.
 
+## Without the translator
+
+```sh
+LLVM2PHARO=/path/to/llvm2pharo tools/boot/run-image.sh BUILD vmlinux.image
+tools/boot/run.sh vmlinux.image "the kernel command line"
+```
+
+`run-image.sh` translates the kernel once, writes it to a method file
+(`vmlinux.lpmf`, next to the image) and loads that file and the classes of
+`src/` into Pharo's minimal image, which has no FFI and nothing of LLVM.
+`run.sh` calls `start_kernel` in the saved image: it needs a Pharo VM and
+the image, and starts in a few hundredths of a second. The console is the
+same as with `boot.sh`
+([measured](../../docs/design/images.md#the-boot-in-both-images)).
+
+A function that the kernel declares and nothing defines stops `boot.sh`
+only when it is called. The loader of method files would stop before the
+boot; `run-image.sh` tells it not to, and both boots print the names of
+such functions before they call `start_kernel`.
+
+A kernel that starts a user program cannot do so in the run image yet: the
+image translates the program from bitcode, and the run image has no
+translator ([images.md](../../docs/design/images.md#what-the-run-image-cannot-do-yet)).
+
 [`build.sh`](../../build.sh) at the root of the repository does all of it
 with the versions of `versions.lock` and then checks the boot log:
 `expected-lines.txt` lists texts that the log has to contain. When the
