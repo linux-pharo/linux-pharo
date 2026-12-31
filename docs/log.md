@@ -301,6 +301,31 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   about thirty smaller kinds. Three functions do not fit a method frame.
   The list is in [tools/kernel-bitcode](../tools/kernel-bitcode).
 
+### 2027-01-01
+
+- What the whole kernel still asked for is in: `fence`, `atomicrmw`,
+  `cmpxchg` (one CPU: a read and a write, with nothing in between that lets
+  the VM run something else), `memmove`, bit counts, saturating and checked
+  arithmetic, indirect calls with more than four arguments, constant
+  expressions over addresses. Assembler text and WebAssembly intrinsics
+  become sends that the host must implement.
+- An atomic operation exposed an assumption of the temporary allocator: a
+  result may share a slot with an operand that dies at the same instruction,
+  because instructions read before they store. The atomic ones store what
+  they read first. All 1,000 inputs differed until their results got slots
+  of their own.
+- The three functions that did not fit a frame fit now: the phis of an edge
+  are assigned one at a time where the order allows, instead of all being
+  pushed first.
+- **The whole kernel as one module**: `llvm-link` joins the 498 files in two
+  seconds, and what stays undefined is exactly the 48 symbols of the linker
+  script. With rules for the order of sections and those symbols, 9,748 of
+  9,751 functions become methods (4.8 MB of methods, 2 MiB of globals, about
+  four minutes on two busy CPUs). The three refused use 128-bit integers or
+  `llvm.bitreverse`. 316 methods have more literals than a released VM's JIT
+  takes; one has more than the 255 of the project's VM branch.
+  Numbers: [tools/kernel-bitcode](../tools/kernel-bitcode).
+
 ## pharo-vm
 
 Repository: <https://github.com/linux-pharo/pharo-vm>, a fork of

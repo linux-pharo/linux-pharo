@@ -95,3 +95,39 @@ with the layout stage):
 
 With one CPU, `fence`, `atomicrmw` and `cmpxchg` are plain reads and writes,
 so the first three entries are small. The full list is the next work order.
+
+## The whole kernel as one module
+
+`llvm-link` joins the 498 files into one module in two seconds. After that the
+only globals the kernel leaves undefined are 48 symbols that its linker script
+provides: the borders of sections (`__initcall_start`, `__setup_start`,
+`__start___param`, `__bss_start`, ...). `linux-wasm.sections` gives llvm2pharo
+the order of the sections and those symbols, in its own small format.
+
+```sh
+cd WORKDIR/out
+llvm-link $(cat bitcode-files.txt) -o linked.bc
+/path/to/llvm2pharo/scripts/report.sh linked.bc /path/to/tools/kernel-bitcode/linux-wasm.sections
+```
+
+Second count, 2027-01-01, on two busy CPUs:
+
+| | |
+|---|---|
+| Functions defined | 9,751 |
+| Translated to methods | 9,748 |
+| Refused (a method that fails when called) | 3: `__multi3` and `mul_u64_add_u64_div_u64` (128-bit integers), `proc_map_files_instantiate` (`llvm.bitreverse`) |
+| Functions declared and left to the host | 117 |
+| Host hooks (assembler text, WebAssembly intrinsics) | 6 |
+| Globals | 9,504, all placed |
+| Methods with more than 60 literals (the JIT limit of a released VM) | 316 |
+| Methods with more than 255 literals (the limit on the project's VM branch) | 1 |
+| Methods that need the large frame | 2,077 |
+| Largest method | 27,503 bytes of bytecode |
+| All methods | 4.8 MB in memory |
+| Linear memory with the globals | 2 MiB |
+| Reading the bitcode | 21 s |
+| Translating | 236 s |
+
+No function exceeds the frame any more. The stage "count the whole kernel"
+asks that every function becomes a method: three do not yet.
