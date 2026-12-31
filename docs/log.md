@@ -382,6 +382,15 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   falls back to the FFI in Pharo, and nobody had noticed in the full image.
   The runtime got a store of its own for images without the FFI; then all
   17,000 agreed.
+- **A function stops at the instruction that cannot be translated**, not
+  as a whole ([0020](decisions/0020-stop-at-the-instruction-floating-point-waits.md)).
+  A C library's `printf` holds floating point on a path that integers and
+  strings never take, and it printed nothing as long as one such
+  instruction cost the function. The first version put the stop after
+  whatever the instruction's code had already emitted; the translator now
+  checks for every instruction that nothing was emitted before it was
+  refused, and two emitters that decided too late decide first. The kernel
+  is as whole as before: 6,878 functions, none in part.
 - A machine class kept the whole linear memory, 64 MiB for the kernel, and
   a saved image would have carried it. It keeps the bytes of the variables
   and where they go; the rest of the memory starts as zeros. A caller can
