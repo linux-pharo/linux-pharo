@@ -22,16 +22,17 @@ standard output.
 - On the kernel side, `arch/pharo` is a port with one CPU, no MMU, no
   preemption and no modules.
 
-This repository is the entry point of the project. Today it holds the
-documentation of the whole project: the design, the decisions with their
-reasons, a dated log that includes what did not work, and the measurements.
-The other repositories carry only a README about how to use them and what
-works there.
+This repository is the entry point of the project. It holds the
+documentation of the whole project (the design, the decisions with their
+reasons, a dated log that includes what did not work, and the
+measurements), the Pharo side of the kernel (`src/`), and the script that
+fetches, builds and boots everything. The other repositories carry only a
+README about how to use them and what works there.
 
 ## Status
 
 **The kernel starts and does not finish booting yet.** `arch/pharo` exists
-on mainline v7.4, the whole kernel (6,193 functions) is translated, and
+on mainline v7.4, the whole kernel (6,242 functions) is translated, and
 `start_kernel` prints the kernel's banner and its boot messages on Pharo's
 standard output, runs the initcalls with kernel threads, interrupts and a
 timer provided by the image, and ends where a kernel without a root file
@@ -70,8 +71,10 @@ Works today:
 
 Does not work yet:
 
-- Booting to the end. The kernel stops in `rest_init`: tasks, interrupts
-  and the clock are not connected to Pharo yet, and there is no user space.
+- Booting to the end. The kernel runs its initcalls and then finds no init
+  to run: it has no root file system yet, and user programs are not
+  connected to it. A small init runs so far only against a stand-in for
+  the kernel ([user space](docs/design/user-space.md)).
 - Speed. The translated test functions run 10 to 100 times slower than the
   WebAssembly reference.
 - Any VM instruction for the kernel. The VM changes so far are a limit
@@ -96,19 +99,19 @@ cd linux-pharo
 (the kernel fork at one commit without its history, llvm2pharo, the Pharo VM
 and the Pharo image; about 2.3 GB on disk), compiles the kernel to LLVM
 bitcode, translates it to Pharo methods and calls `start_kernel`. On four
-cores it takes about four minutes. It installs nothing; it needs clang 21
-with `llvm-link`, `ld.lld` and the shared libLLVM (from
-[apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21 llvm-21
-libllvm21`), and `git make gcc flex bison bc curl unzip`, and names what is
-missing. `./build.sh --local` uses clones of the kernel and of llvm2pharo
+cores it takes about four minutes, on sixteen under two. It installs
+nothing; it needs clang 21 with `llvm-link`, `ld.lld` and the shared
+libLLVM (from [apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21
+llvm-21 libllvm21`), and `git make gcc flex bison bc curl unzip`, and names
+what is missing. `./build.sh --local` uses clones of the kernel and of llvm2pharo
 next to this directory instead of fetching them.
 
-What appears, from a run on x86_64 (long lines cut):
+What appears, from a run on arm64 (long lines cut):
 
 ```text
-[pharo] 6193 functions translated in 10 s; 0 could not be and stop when called
+[pharo] 6242 functions translated in 18 s; 0 could not be and stop when called
 [pharo] calling start_kernel
-Linux version 7.4.0+ (linux@pharo) (Debian clang version 21.1.8 (...), Debian LLD 21.1.8) #1 Thu Dec 31 16:08:53 UTC 2026
+Linux version 7.4.0+ (linux@pharo) (Debian clang version 21.1.8 (...), Debian LLD 21.1.8) #1 Thu Dec 31 16:18:45 UTC 2026
 printk: legacy console [pharo0] enabled
 Zone ranges:
   Normal   [mem 0x0000000000000000-0x0000000003bfffff]
@@ -125,24 +128,44 @@ mem auto-init: stack:all(zero), heap alloc:off, heap free:off
 SLUB: HWalign=32, Order=0-1, MinObjects=0, CPUs=1, Nodes=1
 NR_IRQS: 64
 clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+clocksource: pharo: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
 pid_max: default: 32768 minimum: 301
 Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
 Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
 VFS: Finished mounting rootfs on nullfs
+Memory: 59920K/61440K available (0K kernel code, 443K rwdata, 64K rodata, 12K init, 154K bss, 1308K reserved, 0K cma-reserved)
+clocksource: Switched to clocksource pharo
+workingset: timestamp_bits=30 (anon: 25) max_order=14 bucket_order=0 (anon: 0)
+Warning: unable to open an initial console.
+VFS: Failed to pivot into new rootfs
+Freeing unused kernel image (initmem) memory: 12K
+This architecture does not have kernel memory protection.
+Run /sbin/init as init process
+Run /etc/init as init process
+Run /bin/init as init process
+Run /bin/sh as init process
+Kernel panic - not syncing: No working init found.  Try passing init= option to kernel. ...
 
-[pharo] stopped: SubscriptOutOfBounds: 0 in #(#fn_warn_bootconfig: ...
-[pharo]   in __set_cpus_allowed_ptr_locked
-[pharo]   in __set_cpus_allowed_ptr
-[pharo]   in set_cpus_allowed_ptr
-[pharo]   in rest_init
-[pharo]   in start_kernel
+[pharo] stopped: LPMachineError: task 1: LPKernelPanic: No working init found. ...
+[pharo]   in pharo_host_panic
+[pharo]   in pharo_panic
+[pharo]   in atomic_notifier_call_chain
+[pharo]   in vpanic
+[pharo]   in panic
+[pharo]   in kernel_init
+[pharo]   in pharo_task_entry
+[pharo]   in pharo_host_task_create
 
 found:   Linux version
 found:   Kernel command line:
+found:   VFS: Finished mounting rootfs
+found:   clocksource: Switched to clocksource pharo
+found:   Run /sbin/init as init process
 ```
 
-The kernel stops there because it has no tasks yet. The script ends with
-success when the log contains the lines of
+The kernel stops there because it has no root file system and so no init
+to run; a panic is handed to the image, which ends the run. The script ends
+with success when the log contains the lines of
 [`tools/boot/expected-lines.txt`](tools/boot/expected-lines.txt), and the
 [boot workflow](.github/workflows/boot.yml) runs the same on x86_64 and
 arm64 for every change, so a change that stops the kernel earlier is
@@ -154,8 +177,8 @@ noticed.
 |---|---|---|
 | [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates its small test functions; implements what the first files of the kernel's `lib/` need |
 | [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Public. One change so far: the JIT's literal limit, 60 to 255 |
-| linux-pharo/linux-pharo (this one) | What spans the repositories: the documentation (`docs/`) and the site built from it (`site/`) now; later scripts for jobs across repositories (`tools/`), checks against kernel sources (`checks/`), patches for other projects (`patches/`), the script that fetches and builds everything and the record of version combinations that worked. Also the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. Documentation and its site only |
-| [linux-pharo/linux](https://github.com/linux-pharo/linux) | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Public. Branch `pharo-7.4`: the configuration, the build to bitcode, `setup_arch`, the console |
+| linux-pharo/linux-pharo (this one) | What spans the repositories: the documentation (`docs/`) and the site built from it (`site/`) now; later scripts for jobs across repositories (`tools/`), checks against kernel sources (`checks/`), patches for other projects (`patches/`), the script that fetches and builds everything and the record of version combinations that worked. Also the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. The documentation and its site, the Pharo side of the kernel and of user programs (`src/`), `build.sh` with `versions.lock`, checks and tools |
+| [linux-pharo/linux](https://github.com/linux-pharo/linux) | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Public. Branch `pharo-7.4`: the configuration, the build to bitcode, `setup_arch`, the console, tasks, interrupts, the clock and the timer |
 
 Why four, and how they are tied together, is in
 [decision 0008](docs/decisions/0008-four-repositories.md). What spans

@@ -4,3 +4,6 @@
 # that shows it.
 Linux version
 Kernel command line:
+VFS: Finished mounting rootfs
+clocksource: Switched to clocksource pharo
+Run /sbin/init as init process
