@@ -21,7 +21,7 @@ permissions:
 env:
   LLVM_VERSION: 21
   KERNEL_REF: v7.4-rc1
-  LLVM2PHARO_REF: af5c9c20ca489aeba607a6165bb8680ca739f3b2
+  LLVM2PHARO_REF: ce38c01771a2cc18a52fa9791f65aeba4021ac39
 
 jobs:
   check:

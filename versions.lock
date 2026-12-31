@@ -8,6 +8,6 @@ PHARO_VM_RELEASE=linux-pharo-20270101-884efbe
 LINUX_REF=1636b6985518732431c4c167c367fd93b7f2cb4e
 # linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
 # (scripts/pharo-version), which is the image the kernel boots in for now.
-LLVM2PHARO_REF=af5c9c20ca489aeba607a6165bb8680ca739f3b2
+LLVM2PHARO_REF=ce38c01771a2cc18a52fa9791f65aeba4021ac39
 # The major version of clang and libLLVM.
 CLANG_VERSION=21
