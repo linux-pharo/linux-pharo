@@ -15,6 +15,7 @@
 #   KERNEL_PATCH  changes to put on top that are not published yet: a diff
 #                 (applied; the kernel then calls itself "-dirty") or the
 #                 output of git format-patch --stdout (committed)
+#   INITRD        a cpio archive for the kernel to unpack (see boot.sh)
 #   BOOT_TIMEOUT  seconds after which the boot is stopped (default: 600)
 #
 # The Pharo VM and image are fetched into the llvm2pharo checkout when it

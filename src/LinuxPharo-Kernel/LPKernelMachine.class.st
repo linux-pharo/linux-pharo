@@ -6,10 +6,12 @@ Tasks, interrupts, the clock, the timer, idling and stopping come from my superc
 The kernel's functions are methods of a subclass of mine that llvm2pharo creates (L2PModuleCompiler>>machineSuperclass:). What arch/pharo asks of its host it declares as C functions without a body, in arch/pharo/include/asm/host.h; a call of one arrives here as a message, fn_<name> with one keyword part per argument. Addresses are offsets into the linear memory.
 
 - commandLine: the kernel command line, a String.
+- initrd: the initial RAM file system, a ByteArray holding a cpio archive; none unless set.
 - output: the stream the console writes to; the standard output unless set.
 
 	machine := (compiler machineSuperclass: LPKernelMachine; compile: module) new.
 	machine commandLine: 'console=pharo'.
+	machine initrd: ('initramfs.cpio' asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ]).
 	machine boot
 
 A call of a C function that nothing defines and I do not answer stops with the function's name. cStack answers the C functions that are running, innermost first.
@@ -19,6 +21,7 @@ Class {
 	#superclass : 'LPMachine',
 	#instVars : [
 		'commandLine',
+		'initrd',
 		'output'
 	],
 	#category : 'LinuxPharo-Kernel',
@@ -90,10 +93,37 @@ LPKernelMachine >> fn_pharo_host_console_write: anAddress _: aLength [
 ]
 
 { #category : 'host' }
+LPKernelMachine >> fn_pharo_host_initrd_read: anAddress [
+	"void pharo_host_initrd_read(void *to)"
+
+	memory replaceFrom: anAddress + 1 to: anAddress + self initrd size with: self initrd startingAt: 1.
+	^ 0
+]
+
+{ #category : 'host' }
+LPKernelMachine >> fn_pharo_host_initrd_size [
+	"unsigned long pharo_host_initrd_size(void)"
+
+	^ self initrd size
+]
+
+{ #category : 'host' }
 LPKernelMachine >> fn_pharo_host_memory_size [
 	"unsigned long pharo_host_memory_size(void)"
 
 	^ memory size
+]
+
+{ #category : 'accessing' }
+LPKernelMachine >> initrd [
+
+	^ initrd ifNil: [ #[  ] ]
+]
+
+{ #category : 'accessing' }
+LPKernelMachine >> initrd: aByteArray [
+
+	initrd := aByteArray
 ]
 
 { #category : 'accessing' }

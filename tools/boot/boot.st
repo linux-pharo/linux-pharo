@@ -1,5 +1,6 @@
 "Translate the kernel named by LINUX_PHARO_BITCODE with the layout table named by
-LINUX_PHARO_SECTIONS, and call start_kernel on it. See boot.sh."
+LINUX_PHARO_SECTIONS, and call start_kernel on it, with the file named by
+LINUX_PHARO_INITRD as its initial RAM file system. See boot.sh."
 [
 Metacello new
 	baseline: 'LinuxPharo';
@@ -29,6 +30,9 @@ note value: machineClass selectors size printString , ' functions translated in 
 	, compiler stubbedFunctions size printString , ' could not be and stop when called'.
 machine := machineClass new.
 machine commandLine: (environment at: 'LINUX_PHARO_COMMAND_LINE' ifAbsent: [ '' ]).
+(environment at: 'LINUX_PHARO_INITRD' ifAbsent: [ '' ]) ifNotEmpty: [ :path |
+	machine initrd: (path asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ]).
+	note value: 'initrd: ' , machine initrd size printString , ' bytes' ].
 note value: 'calling start_kernel'.
 status := [
           | code |

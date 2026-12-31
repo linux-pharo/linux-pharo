@@ -11,6 +11,8 @@
 #   PHARO_IMAGE         the Pharo image, never modified
 #                       (default: llvm2pharo's build/image/Pharo.image)
 #   LINUX_PHARO_MEMORY  size of the linear memory in bytes (default: 64 MiB)
+#   INITRD              a cpio archive, not compressed, that the kernel
+#                       unpacks as its root file system (default: none)
 #
 # The kernel's console is this script's standard output. When the kernel
 # stops with an error, the error and the C functions that were running are
@@ -30,6 +32,10 @@ export LINUX_PHARO_SRC="$HERE/../../src"
 export LINUX_PHARO_BITCODE="$BUILD/vmlinux.bc"
 export LINUX_PHARO_SECTIONS="$BUILD/arch/pharo/kernel/vmlinux.sections"
 export LINUX_PHARO_COMMAND_LINE="$*"
+if [ -n "${INITRD:-}" ]; then
+	LINUX_PHARO_INITRD=$(realpath "$INITRD")
+	export LINUX_PHARO_INITRD
+fi
 
 exec "${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --headless \
 	"${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
