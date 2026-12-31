@@ -780,3 +780,20 @@ the tag `v7.4`.
     the system asks a class for when it compiles the class's methods.
   - `tinyconfig` turns off the loader although it defaults to on, so
     `arch/pharo/configs/tiny.config` names it.
+- **`printf` from a C library**, the same day. musl 1.2.6 got a port with
+  no assembly (16 new files and one line in `configure`), builds as
+  bitcode, and a `hello` that calls `printf` with conversions printed as
+  `/init`. Found on the way:
+  - `printf` stopped the machine although nothing printed a floating point
+    number: one load of a `long double` in `printf_core` made the
+    translator replace the whole function. The translator now stops at the
+    instruction instead of at the function.
+  - A static link cannot be imitated by joining all of `libc.a`: the
+    cancellation code would replace the weak system call wrapper that
+    programs without threads use. [tools/user/link.py](../tools/user/link.py)
+    takes members the way a linker does.
+  - `libc.a` holds members of the same name (`clone.o`, `free.o`,
+    `realloc.o`), so it cannot be unpacked with `ar x`.
+  - clang refuses `-mlong-double-64` for the borrowed triple, so `long
+    double` stays 128 bits wide and `double` alone will not be enough for
+    `%f`.

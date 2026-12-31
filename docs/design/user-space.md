@@ -20,7 +20,16 @@ init: lines printed 3
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 ```
 
-The same program runs without a kernel against a stand-in that answers a
+A program with a C library ran the same day as `/init`: musl, built as
+bitcode with a port to this machine, and one `printf` with conversions
+([tools/user/hello.c](../../tools/user/hello.c)):
+
+```
+Run /init as init process
+hello from /init: printf works, 0 arguments, 40 + 2 = 42
+```
+
+The same programs run without a kernel against a stand-in that answers a
 few system calls ([tools/user](../../tools/user)), which is how a program is
 tried quickly. **Signals, `vfork`, `clone` and a second `execve` have not
 run**; where a section is written but not run, or design only, it says so.
@@ -55,6 +64,46 @@ Several files are joined with `llvm-link`. There is no linker: a function
 the program declares and nothing defines is not an error of the build. It
 becomes a message to the program's own instance, and the three functions
 below are answered there.
+
+## The C library
+
+musl, with a port that has no assembly (`arch/pharo` in the fork's `pharo`
+branch). It is built as bitcode: every object, `crt1.o` and `libc.a`
+([tools/user/musl.sh](../../tools/user/musl.sh)).
+
+- The three functions a program leaves to the machine are the port's whole
+  contact with it: `__pharo_syscall` for system calls, `__pharo_get_tp` and
+  `__pharo_set_tp` for the thread pointer.
+- `_start` is C. It finds `argc` at its argument and calls
+  `__libc_start_main` as on any machine.
+- **`main`.** A function can only be called with the arguments it has, so
+  `main` cannot be called with (argc, argv, envp) whatever it takes. The
+  compiler helps: for this triple it names a `main` that takes (argc, argv)
+  `__main_argc_argv`. `crt1` calls that name, and the library has a weak
+  one that calls a `main` without parameters. A `main` with three
+  parameters is not covered.
+- Types follow the compiler for the borrowed triple: `size_t` is `unsigned
+  long`, `long double` has 128 bits. Structures the kernel reads follow the
+  kernel's generic 32-bit interface, as on 32-bit RISC-V.
+- Atomic operations are plain C. There is one processor, and a thread is
+  taken off it only at a call or a backward jump.
+- A crash on purpose (`a_crash`, behind `abort` and failed checks) asks the
+  kernel for `SIGSEGV`: address 0 is ordinary memory here, and writing to
+  it stops nothing.
+- **Joining.** [tools/user/link.py](../../tools/user/link.py) takes the
+  program's files, `crt1.o` and the members of `libc.a` that a static link
+  would take, joins them with `llvm-link`, makes everything but `_start`
+  local and drops what nothing reaches. `hello` takes 37 of the 1,350
+  members and has 50 functions. Taking the whole library would be wrong and
+  not only large: a member nobody needs can define strongly what a needed
+  one defines weakly.
+- **Floating point** is not translated. A function that holds a floating
+  point instruction is translated all the same and stops if it gets there,
+  so `printf` works for integers and strings and stops at `%f`. 340 of the
+  library's 1,858 functions touch floating point; 314 of them are in `math`
+  and `complex`.
+- Missing in the port: `setjmp` and `longjmp`, `clone` and threads,
+  cancellation points.
 
 ## System calls
 

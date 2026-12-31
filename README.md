@@ -71,10 +71,11 @@ Works today:
 
 Does not work yet:
 
-- More user space than a small `/init` without a C library, which the
-  kernel starts from its initramfs and which prints and exits
-  ([user space](docs/design/user-space.md)). No C library, no shell, no
-  second process, no input from the console yet.
+- More user space than one program at a time, which the kernel starts as
+  `/init` from its initramfs: a small one without a C library, or one that
+  calls `printf` from musl ([user space](docs/design/user-space.md)). No
+  shell, no second process, no floating point, no input from the console
+  yet.
 - Speed. The translated test functions run 10 to 100 times slower than the
   WebAssembly reference.
 - Any VM instruction for the kernel. The VM changes so far are a limit
