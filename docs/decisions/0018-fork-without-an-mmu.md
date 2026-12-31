@@ -197,8 +197,11 @@ chain of contexts and the instance, and see the copy return.
 ## Open
 
 - Whether option 3 has been built for Linux before was not searched for.
-  Earlier systems without an MMU are said to have forked by swapping
-  processes in and out of one place; no source was read for this record.
+  The idea is old: on the PDP-7, where processes "were swapped between
+  main memory and the disk", the first `fork` was "a fork call that copied
+  the current process to the disk swap area"
+  ([Ritchie, The Evolution of the Unix Time-sharing System](https://www.nokia.com/bell-labs/about/dennis-m-ritchie/hist.html)).
+  Later systems without an MMU were not looked up.
 - Read-only private mappings need no save area if nothing writes to them,
   and nothing here can stop a program from writing. Whether to trust the
   protection bits is open.
