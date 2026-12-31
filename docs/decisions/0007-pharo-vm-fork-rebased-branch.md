@@ -59,7 +59,10 @@ boot an image, test, measure, record) is in
 
 ## Open
 
-- Whether fixes that upstream also needs are sent upstream. Recommended: yes.
+- Decided since: fixes that upstream also needs are sent upstream, prepared
+  and checked with a Pharo 14 image ([0012](0012-build-on-pharo-15.md)).
+  Before sending one, look for an existing upstream report of the same
+  problem.
 - Whether commits on the `linux-pharo` branch carry a `Co-Authored-By:` line
   for AI-written changes. Upstream's style is a single imperative line with
   nothing after it. The first commit pushed carries the line. The question
