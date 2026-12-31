@@ -254,9 +254,16 @@ changes are on its branch `linux-pharo`.
   itself, and `VMMaker` is unchanged. With the fix loaded into the same
   image, the same `make` regenerated and built in 7 minutes 47 seconds, and
   the VM started. A new test passes and upstream's Tonel order check passes
-  (606 files). The branch is `fix/answer-confirmations-when-regenerating`,
-  one commit on upstream's head; the pull request is not open yet. Not run:
-  other platforms, the StackVM flavour, the full `VMMakerTests` suite.
+  (606 files). Not run: other platforms, the StackVM flavour, the full
+  `VMMakerTests` suite.
+- **Sent upstream.** The fix is
+  [pull request 1272](https://github.com/pharo-project/pharo-vm/pull/1272).
+  The aarch64 findings (10.x builds now exist on the server up to 10.2.1,
+  the generator image needs 10.3.9, and the workaround) went to
+  [issue 1094](https://github.com/pharo-project/pharo-vm/issues/1094) as a
+  comment. Until the pull request is merged, the same commit is stacked on
+  the `linux-pharo` branch so that rebuilding does not stall; it is dropped
+  from the branch once upstream has it.
 - **The self-built VM starts the Pharo 15 images.** The VM built from the
   `linux-pharo` branch started both the full Pharo 15 image (build 394) and
   the minimal one, and evaluated expressions in each.
