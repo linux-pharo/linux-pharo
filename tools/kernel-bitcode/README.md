@@ -10,8 +10,16 @@ tools/kernel-bitcode/kernel-bitcode.sh WORKDIR          # prints what it would d
 tools/kernel-bitcode/kernel-bitcode.sh --run WORKDIR    # does it
 ```
 
-**This script has not been run.** It is the recipe, written down so that the
-run can be sized and started; the first run will show what has to change.
+The launcher next to the script runs it on rented CPUs
+([Modal](https://modal.com)) and brings the output back. Without `--run` it
+only says what the run would cost at most. It reads its keys from the
+environment.
+
+**First run, 2026-12-31**: 498 bitcode files (9.5 MB) from 16 CPUs in 1 minute
+46 seconds, including the preparation of the machine. One source did not
+compile (`usr/initramfs_data.S`, assembler). An unpatched clang 21 is enough.
+The census of those files with llvm2pharo: 9,756 functions, 515,572
+instructions, read and translated in 1 minute 35 seconds on two busy CPUs.
 
 ## Which tree, which configuration
 
@@ -27,8 +35,14 @@ run can be sized and started; the first run will show what has to change.
   `joelseverin/linux-wasm` (`tools/fake-llvm`), which turn the kernel's
   options into ones clang accepts for WebAssembly. Linux/Wasm's patches to
   LLVM are in the assembler and the linker; this recipe stops before linking
-  (`vmlinux.a`) and switches `EXPORT_SYMBOL` off, so they should not be
-  needed. That is the first thing the run will confirm or refute.
+  and switches `EXPORT_SYMBOL` off, so they are not needed: the first run
+  confirmed it.
+- **Not everything may be bitcode.** The kernel reads constants back out of
+  assembler text it makes with `-S` (`bounds.s`, `asm-offsets.s`), and a host
+  tool inspects the object of `scripts/mod/empty.c`. So `-emit-llvm` is added
+  by a wrapper around clang for ordinary compilations only, not through
+  `KCFLAGS`. The goal of the build is `.`, the kernel's name for "every
+  directory": it makes every `built-in.a` and links nothing.
 
 ## What comes out
 
@@ -47,24 +61,37 @@ On Linux x86_64 or arm64: git, make, gcc (host tools of the kernel), flex,
 bison, bc, python3 (the wrappers), zstd, clang 21 with lld and the LLVM tools.
 The census needs what llvm2pharo needs (a Pharo VM and image, libLLVM).
 
-Estimates, not measurements:
+Measured on the first run, and the estimates made before it:
 
-| | Estimate | From |
+| | Measured | Estimated before |
 |---|---|---|
-| Download | 300 MB | One commit of the kernel, without history |
-| Disk | 3 GB | Source 1.6 GB; objects and bitcode under 1 GB |
-| Memory | 2 GB for compiling; 4 GB for the census | The census reads one file at a time, so it does not hold the kernel at once |
-| Compiling | 1 CPU-hour | A no-MMU configuration built from tinyconfig is a few thousand files |
-| With 2 CPUs | 30 to 60 minutes, more when the machine is busy | |
-| With 16 CPUs | under 10 minutes | |
-| Census | 5 to 15 minutes on one CPU | 262 functions of `lib/` take about 2 seconds to read and translate |
+| Bitcode | 498 files, 9.5 MB | "a few thousand files", under 1 GB |
+| Compiling, 16 CPUs | 1 min 46 s with the machine's preparation | under 10 minutes |
+| Compiling, 2 CPUs | not run | 30 to 60 minutes |
+| Census, 2 busy CPUs | 1 min 35 s | 5 to 15 minutes on one CPU |
 
-A machine with two CPUs can do this in about an hour. A larger machine is
-worth it when the run is repeated (other configurations, other kernel
-versions), or when the two CPUs are busy with something else.
+The configuration is smaller than was guessed: a no-MMU kernel built up from
+tinyconfig is about 500 files, not thousands. Two CPUs would do it in a few
+minutes; the rented machine is for repeating it with other configurations.
 
-## After the first run
+## What the first census says
 
-Record in the [log](../../docs/log.md): how many objects became bitcode, which
-did not and why, how long it took, and the head of the census. The next steps
-of the plan are chosen from that list.
+From `scripts/census.sh` of llvm2pharo over the 498 files, each file on its own
+(so every global defined in another file counts as external; linking comes
+with the layout stage):
+
+- The ten most frequent instructions are `br`, `load`, `getelementptr`,
+  `icmp`, `call`, `store`, `phi`, `add`, `and`, `ret`: all translated.
+- Not translated yet, by frequency: `fence` (3,698), `atomicrmw` (2,044),
+  inline assembly that reads the current task (1,606; this is Linux/Wasm's
+  `current`, and `arch/pharo` will have its own), `cmpxchg` (386),
+  `llvm.memmove` (217), indirect calls with more than four arguments (122),
+  `llvm.ctlz` (38), constant expressions `add` and `sub` (45),
+  `llvm.prefetch` (30), `llvm.uadd.sat` (27), and about twenty kinds that
+  occur fewer than ten times (128-bit integers, `cttz`, `ctpop`, `scmp`,
+  WebAssembly's own intrinsics).
+- Three functions of 9,756 do not fit a method frame (`blake2s_compress_generic`,
+  `chacha_permute`, `show_stat`).
+
+With one CPU, `fence`, `atomicrmw` and `cmpxchg` are plain reads and writes,
+so the first three entries are small. The full list is the next work order.

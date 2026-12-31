@@ -45,7 +45,7 @@ Would, in $WORK:
   1. fetch $KERNEL_REPO at $KERNEL_COMMIT ($KERNEL_BRANCH), one commit deep
   2. fetch $WRAPPER_REPO at $WRAPPER_COMMIT, for tools/fake-llvm
   3. configure:  make ARCH=wasm $KERNEL_CONFIG
-  4. compile:    make -k -j$JOBS KCFLAGS="-emit-llvm -D__DISABLE_EXPORTS" vmlinux.a
+  4. compile:    make -k -j$JOBS KCFLAGS="-D__DISABLE_EXPORTS" ., with -emit-llvm
   5. collect the objects that are bitcode into $WORK/out
 
 Estimates, not measurements (see README.md next to this script):
@@ -63,7 +63,7 @@ mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd)
 OUT="$WORK/out"
 BUILD="$WORK/build"
-mkdir -p "$OUT" "$BUILD"
+mkdir -p "$OUT/bitcode" "$BUILD"
 
 fetch() {	# fetch REPO COMMIT DIRECTORY: one commit, no history
 	[ -d "$3/.git" ] && return 0
@@ -75,16 +75,37 @@ fetch() {	# fetch REPO COMMIT DIRECTORY: one commit, no history
 fetch "$KERNEL_REPO" "$KERNEL_COMMIT" "$WORK/linux"
 fetch "$WRAPPER_REPO" "$WRAPPER_COMMIT" "$WORK/linux-wasm"
 
+# -emit-llvm goes in through a wrapper and not through KCFLAGS, because not every
+# compilation may produce bitcode: the kernel reads constants back out of assembler
+# text (bounds.s, asm-offsets.s, devicetable-offsets.s, made with -S), and
+# scripts/mod/mk_elfconfig looks at the object of scripts/mod/empty.c.
+TOOLS="$WORK/llvm"
+rm -rf "$TOOLS"
+mkdir -p "$TOOLS"
+ln -s "$LLVM_BIN"/* "$TOOLS"/
+rm -f "$TOOLS/clang"
+cat > "$TOOLS/clang" <<WRAPPER
+#!/bin/sh
+emit=
+for arg; do [ "\$arg" = -c ] && emit=-emit-llvm; done
+for arg; do case "\$arg" in -S | -E | *.S | */scripts/mod/empty.c) emit= ;; esac; done
+exec "$LLVM_BIN/clang" "\$@" \$emit
+WRAPPER
+chmod +x "$TOOLS/clang"
+
 # LLVM= must end with a slash, or the kernel's Makefile reads it as LLVM=1.
 kernel_make() {
 	make -C "$WORK/linux" O="$BUILD" ARCH=wasm \
-		LLVM="$WORK/linux-wasm/tools/fake-llvm/" REAL_LLVM="$LLVM_BIN/" \
+		LLVM="$WORK/linux-wasm/tools/fake-llvm/" REAL_LLVM="$TOOLS/" \
 		CROSS_COMPILE=wasm32-unknown-unknown- HOSTCC="${HOSTCC:-gcc}" "$@"
 }
 
 kernel_make "$KERNEL_CONFIG" > "$OUT/build.log" 2>&1
+# The goal "." is the kernel's own name for "descend into every directory": it makes
+# every built-in.a and stops before anything is linked. (vmlinux.a cannot be asked
+# for by name: the Makefile takes *.a for a single file in a subdirectory.)
 # -k: go on past files that do not compile; they are listed below.
-kernel_make -k -j"$JOBS" KCFLAGS="-emit-llvm -D__DISABLE_EXPORTS" vmlinux.a >> "$OUT/build.log" 2>&1 || true
+kernel_make -k -j"$JOBS" KCFLAGS="-D__DISABLE_EXPORTS" . >> "$OUT/build.log" 2>&1 || true
 
 rm -rf "$OUT/bitcode"
 : > "$OUT/bitcode-files.txt"
