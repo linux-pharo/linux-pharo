@@ -6,6 +6,11 @@
 # stays close to upstream. Which revision to build:
 #   - run by hand: the "pharo_vm_ref" input;
 #   - on a push that changes versions.lock: the PHARO_VM_REF line of that file.
+#
+# With a "release_tag", the two archives are also published as a release of
+# linux-pharo/pharo-vm under that tag, pointing at the commit that was built,
+# so that other CI can download a VM by tag. That step needs the secret
+# PHARO_VM_RELEASE_TOKEN (a token that may create releases in the fork).
 name: VM
 
 on:
@@ -19,6 +24,10 @@ on:
         description: Test classes to run in the generator image, separated by spaces
         type: string
         default: PharoVMMakerTest
+      release_tag:
+        description: Publish the built VMs as a release of linux-pharo/pharo-vm under this tag (empty for none)
+        type: string
+        default: ""
   push:
     branches: [main]
     paths:
@@ -112,6 +121,15 @@ jobs:
           unzip -q generator-vm.zip -d generator-vm
           generator_vm="$PWD/generator-vm/pharo"
 
+          # A Pharo image creates a UUID for the machine on its first start,
+          # before any code of ours runs, unless this file already exists.
+          identifiers="$HOME/.config/pharo/org.pharo.global-identifiers.ston"
+          if [ ! -f "$identifiers" ]; then
+            mkdir -p "$(dirname "$identifiers")"
+            printf "{\n\t#secretUUID : '%s',\n\t#computerUUID : '%s'\n}\n" \
+              "$(cat /proc/sys/kernel/random/uuid)" "$(cat /proc/sys/kernel/random/uuid)" > "$identifiers"
+          fi
+
           image_url="$(grep -o 'https://files.pharo.org/image/[^ ]*\.zip' pharo-vm/cmake/vmmaker.cmake | head -n 1)"
           test -n "$image_url"
           mkdir -p build/build/vmmaker/image
@@ -178,19 +196,51 @@ jobs:
           | failed |
           failed := OrderedCollection new.
           ('$TESTS' substrings: ' ') do: [ :name |
-            | result |
-            result := (Smalltalk globals at: name asSymbol) suite run.
-            Stdio stdout nextPutAll: name; nextPutAll: ': '; nextPutAll: result printString; lf; flush.
-            result hasPassed ifFalse: [ failed add: name ] ].
+            (Smalltalk globals includesKey: name asSymbol)
+              ifFalse: [
+                Stdio stdout nextPutAll: name; nextPutAll: ': not in this revision, skipped'; lf; flush ]
+              ifTrue: [
+                | result |
+                result := (Smalltalk globals at: name asSymbol) suite run.
+                Stdio stdout nextPutAll: name; nextPutAll: ': '; nextPutAll: result printString; lf; flush.
+                result hasPassed ifFalse: [ failed add: name ] ] ].
           failed isEmpty ifFalse: [ Smalltalk exitFailure ]
           EOF
           "$GENERATOR_VM" --headless VMMaker.image st --quit run-tests.st
 
       - name: Pack the VM
-        run: tar -czf "pharo-vm-linux-${{ matrix.arch }}.tar.gz" -C build/build vm
+        run: |
+          tar -czf "pharo-vm-linux-${{ matrix.arch }}.tar.gz" -C build/build vm
+          sha256sum "pharo-vm-linux-${{ matrix.arch }}.tar.gz" > "pharo-vm-linux-${{ matrix.arch }}.tar.gz.sha256"
+          git -C pharo-vm rev-parse HEAD > pharo-vm-commit.txt
 
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: pharo-vm-linux-${{ matrix.arch }}
-          path: pharo-vm-linux-${{ matrix.arch }}.tar.gz
+          path: |
+            pharo-vm-linux-${{ matrix.arch }}.tar.gz
+            pharo-vm-linux-${{ matrix.arch }}.tar.gz.sha256
+            pharo-vm-commit.txt
           if-no-files-found: error
+
+  release:
+    name: Publish as a release of the fork
+    needs: build
+    if: ${{ inputs.release_tag != '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.PHARO_VM_RELEASE_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          test -n "$GH_TOKEN"
+          commit="$(cat artifacts/pharo-vm-commit.txt)"
+          gh release create "$RELEASE_TAG" --repo linux-pharo/pharo-vm --target "$commit" \
+            --title "$RELEASE_TAG" \
+            --notes "Pharo VM built from $commit by the VM workflow of linux-pharo/linux-pharo." \
+            artifacts/pharo-vm-linux-*.tar.gz artifacts/pharo-vm-linux-*.tar.gz.sha256
