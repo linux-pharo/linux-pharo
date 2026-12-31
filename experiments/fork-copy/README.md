@@ -57,6 +57,12 @@ does in Smalltalk:
 Every case runs twice before the run that counts, so that the JIT has
 compiled the methods; `run.sh jit` shows which methods of the copied chain
 had machine code.
+It asks primitive 216 through `tryPrimitive:withArgs:`, after the run and
+about those few methods. Asked that way about every method, the VM stops
+once the code zone has been compacted during the call, which primitive 118
+is not prepared for; a method that has `<primitive: 216>` itself can be
+asked about any number of methods (`experiments/memory-access/jit-refusals.st`
+does that).
 
 | Case | What both sides have to get right |
 |---|---|
@@ -103,5 +109,7 @@ written differently: a translated function produces it by being large.
   cannot be read from the image. What is read is that its method had machine
   code, and that it was compiled before the call. In these runs every
   method of the chain had machine code except `_start`, the bottom frame,
-  which the JIT never compiled (11,033 bytes of bytecode; it gave no
-  reason). So a copied chain had frames of both kinds.
+  which the JIT never compiled (11,033 bytes of bytecode: the JIT does
+  not try a method of more than about 2,170 bytes, because it allots 15
+  abstract instructions for each and has room for 32,768, and primitive 216
+  does not say so). So a copied chain had frames of both kinds.
