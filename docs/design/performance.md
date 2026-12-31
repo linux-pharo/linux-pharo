@@ -24,10 +24,12 @@ called from node.
 
 ## Summary
 
-- A loop of 32-bit arithmetic runs 18 times slower than the WebAssembly
+- A loop of 32-bit arithmetic ran 18 times slower than the WebAssembly
   reference on the development machine, and 14.6 times slower on a quiet
-  machine with a newer processor. With the JIT in its present shape the
-  floor is about 6 to 7 times (model).
+  machine with a newer processor. With the first two steps done it runs
+  about 11 times slower on the quiet machine (measured). With arithmetic
+  inlined by the JIT the floor would be about 6 to 7 times (model); that
+  step was tried and is not taken.
 - On the development machine 60% of that loop's time is sends; on the newer
   processor sends are cheap and the split is different
   ([below](#measured-again-on-a-quiet-machine)). Arithmetic between two
@@ -39,8 +41,13 @@ called from node.
   to between 16,200 and 20,800 ns per call when the balance is negative
   (measured).
 - Two of the four steps need no VM change, and the first removes the cliffs
-  on a released VM. It is done: the function above now takes the same time
-  with either sign.
+  on a released VM. Both are done: the function above now takes the same
+  time with either sign, and the loop went from 4,950 to 5,050 ns to 4,000
+  to 4,200 ns. Putting off the wrap, a part of the second step, is still
+  open.
+- The third step, arithmetic between two variables in the JIT, was measured
+  on a changed VM and is not taken
+  ([below](#measured-again-on-a-quiet-machine)).
 - Compiling whole functions to native code would reach the reference's speed
   and is not planned: what would run then is no longer bytecode.
 
@@ -166,8 +173,8 @@ In the order they are done. `mix_loop` is 255 rounds; the reference takes
 |---|---|---|---|---|
 | Today | | 6,174 ns, 18 times the reference | | Measured |
 | 1. Keep 64-bit values signed. Multiply in 16-bit halves when the product can exceed 60 bits. **Done** | Translator | Unchanged | Adding to a negative 64-bit value: about 600 ns to 0.7 ns. An overflowing 32-bit multiplication: 500 ns to 14 ns. `struct_ptr` with a negative balance should cost what it costs with a positive one | The single operations are measured; the whole function is reasoning |
-| 2. Leave values that are used once on the expression stack. Wrap only where the range matters. Branch on a comparison without storing its result | Translator | 4,921 ns, 14 times | Fewer temporaries, against the limit of 63 | Measured on methods written by hand |
-| 3. Compile arithmetic between two variables inline: `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:` | JIT | 1,900 to 2,400 ns after step 2, 6 to 7 times; 4,200 to 4,350 ns without step 2 | Every Pharo program gains, not only translated code | Model |
+| 2. Leave values that are used once on the expression stack. Branch on a comparison without storing its result. **Done.** Wrap only where the range matters: open | Translator | By hand, on the development machine: 4,921 ns, 14 times. As translated, on the quiet machine: 4,000 to 4,200 ns, from 4,950 to 5,050 ns | Fewer temporaries, against the limit of 63. `struct_ptr` 237 to 240 ns, from 250 to 253 ns | Measured |
+| 3. Compile arithmetic between two variables inline: `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:`. **Not taken** | JIT | 1,900 to 2,400 ns after step 2, 6 to 7 times; 4,200 to 4,350 ns without step 2 | Every Pharo program gains, not only translated code | Model. A VM changed for `+` alone was measured and gained nothing on this loop |
 | 4. Instructions for memory access, and for 64-bit values as pairs of 32-bit halves | VM and translator | Unchanged | A load: 4.4 ns to under 1 ns. `mul64` with large values: 2,365 ns to about 26 ns. `struct_ptr`: about 100 ns | Model for the load and for `mul64`; reasoning for `struct_ptr` |
 
 Notes on the steps:
@@ -181,9 +188,11 @@ Notes on the steps:
   waits for.
 - Step 3 keeps the checks. In the model, inlined arithmetic with tag and
   overflow checks (1,900 to 2,400 ns) is as fast as instructions without
-  checks (2,350 to 2,620 ns). So arithmetic needs no new instructions, and
-  the change is one that upstream can use: it changes how existing bytecodes
-  are compiled, not what they mean.
+  checks (2,350 to 2,620 ns). So arithmetic would need no new instructions,
+  and the change would be one that upstream can use: it changes how existing
+  bytecodes are compiled, not what they mean. The model was not borne out on
+  a changed VM, and the step is not taken
+  ([below](#measured-again-on-a-quiet-machine)).
 - Step 4 is what does need new instructions, because the meaning is new: a
   load without a send, a 32-bit multiplication that never produces a large
   integer, and arithmetic on a 64-bit value held as two halves.
@@ -205,6 +214,16 @@ All of this section is measured, except where it says reasoning.
   stack, 4,103 to 4,189 ns with the wrap put off as well: 11.2 to 11.4 times
   the reference. On this processor keeping values on the stack helps by
   itself (from 5,583 to 5,678 ns); on the N1 it did not.
+- **Step 2 is done, except for putting off the wrap** (llvm2pharo commit
+  `af5c9c2`). A value used once, by an instruction of its own block, is
+  computed where it is used and never gets a temporary, and a comparison
+  used by a branch sits right before the jump. Before and after were
+  measured in turn, minimum of five runs, two rounds: `mix_loop` takes
+  4,000 to 4,200 ns, from 4,950 to 5,050 ns; `struct_ptr` 237 to 240 ns,
+  from 250 to 253 ns; `func_ptr` and `mul64` did not change. The translator
+  works from the loop as clang unrolled it, which is not the shape that was
+  written by hand, so the two sets of numbers are not the same measurement;
+  they agree on what the step is worth.
 - A send costs far less here: 0.3 to 1.1 ns above the empty loop, against
   about 0.4 ns for an inlined operation, where the N1 showed 1.7 to 2.7 ns
   against 0.7. The split "60% sends" is a property of the N1. Reasoning:
@@ -218,8 +237,16 @@ All of this section is measured, except where it says reasoning.
   seven sends of a round remain (`*`, the two shifts, `bitXor:`), and the
   chain is as slow as before while any of them remains. The check of step 3
   in [Order](#order-and-when-to-step-back), below 3,000 ns with `+` alone,
-  is not met; whether arithmetic is taken further in the JIT or moves to the
-  new instructions is being decided with these numbers.
+  is not met.
+- **Step 3 is not taken.** On an idle machine the change gains a tenth on a
+  loop that only adds and nothing on the translated loop, and additions of
+  floats get a few percent slower. `*`, `bitShift:` and `bitXor:` would have
+  to be inlined as well, and `bitXor:` is an ordinary send that the JIT's
+  mechanism for arithmetic does not see. The patch is neither on the
+  project's branch of the VM nor proposed upstream; the patch, the numbers
+  and the reading are in
+  [experiments/jit-inline-add.md](../../experiments/jit-inline-add.md).
+  Arithmetic in translated code is left to the instructions of step 4.
 - The model has not been run on the V2. On a Neoverse-V1 it gives what it
   gave on the N1 (2,319 to 2,356 ns for inline arithmetic with values on the
   stack).
@@ -230,7 +257,8 @@ With the JIT in its present shape (only the expression stack in registers,
 temporaries in the frame, every value tagged), a loop of 32-bit arithmetic
 stops at about 2,000 ns for `mix_loop`: 6 times the reference, 3.7 times what
 clang makes of the same C for this processor (510 to 570 ns). All of this is
-the model.
+the model, and it assumes the inlined arithmetic of step 3, which is not
+taken; what the instructions of step 4 reach instead has not been measured.
 
 | Shape of machine code | `mix_loop` | Kind |
 |---|---|---|
@@ -305,11 +333,16 @@ costs more than 50 ns.
 2. Translator: values on the expression stack, late wrap, comparison joined
    to its branch. Check: `mix_loop` at or below 5,000 ns. If the JIT refuses
    methods in this shape, the affected values go back into temporaries.
+   Done but for the late wrap: 4,000 to 4,200 ns on the quiet machine. A
+   function whose method does not fit its frame in this shape is compiled
+   again with temporaries.
 3. JIT: one operation first, `+` between two variables, measured on
    `mix_loop`. If steps 2 and 3 together do not bring it below 3,000 ns, the
    model was wrong about this JIT; arithmetic is then left alone and the
    work moves to step 4, whose gains do not rest on the model alone (a send
-   and a large integer removed are measured costs).
+   and a large integer removed are measured costs). That is what happened:
+   4,053 to 4,068 ns in the shape of step 2. Arithmetic in the JIT is left
+   alone.
 4. VM: memory access, then the 64-bit instructions.
 
 ## Not verified
@@ -327,6 +360,5 @@ costs more than 50 ns.
 - Reusing temporaries and pushing constants with a bytecode instead of a
   literal were not timed. Both matter for the method limits rather than for
   speed.
-- Whether the JIT accepts methods in which values stay on the expression
-  stack across the instructions of a basic block as freely as step 2 needs.
-- Effort. No step has been started.
+- What putting off the wrap is worth as translated. By hand it was about
+  250 ns of `mix_loop` on the quiet machine.
