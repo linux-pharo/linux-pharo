@@ -380,8 +380,20 @@ changes are on its branch `linux-pharo`.
   result, runs upstream's Tonel order check and the tests named for the
   branch, and keeps the VM as an artifact. The aarch64 job uses the
   workaround above. Its steps were run locally on Linux aarch64 from an
-  empty directory and passed in eight minutes; the x86_64 job and the
-  workflow itself have not run on GitHub yet.
+  empty directory and passed in eight minutes.
+- **The first run of that workflow failed on both platforms**, and the second
+  passed. On aarch64 a machine that has never run Pharo lacks
+  `~/.config/pharo/org.pharo.global-identifiers.ston`, so the image tried to
+  create a UUID on its first start, before the UUID method could be replaced;
+  the workflow now writes that file first. On x86_64 the revision built did
+  not contain the test class the workflow named; a class that is missing
+  from a revision is now reported and skipped.
+- **First released VM.** The archives from the passing run, for x86_64 and
+  aarch64, are the prerelease
+  [linux-pharo-20270101-b383497](https://github.com/linux-pharo/pharo-vm/releases/tag/linux-pharo-20270101-b383497)
+  of the fork, built from commit `b383497b9`. `versions.lock` records the
+  commit and the tag. Releases are created by hand from a workflow run; the
+  commands are at the top of the workflow file.
 - **The self-built VM starts the Pharo 15 images.** The VM built from the
   `linux-pharo` branch started both the full Pharo 15 image (build 394) and
   the minimal one, and evaluated expressions in each.
