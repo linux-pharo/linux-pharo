@@ -413,16 +413,17 @@ make ARCH=pharo LLVM=1 O=BUILD vmlinux.bc
   real assembler text (`bounds.s`, `asm-offsets.s`) or a real object
   (`scripts/mod/empty.o`). No wrapper around clang is needed, unlike the
   recipe of [tools/kernel-bitcode](../../tools/kernel-bitcode).
-- `EXPORT_SYMBOL` is switched off (`-D__DISABLE_EXPORTS`), because it writes
-  ELF assembler directives, and `-ffreestanding` keeps clang from inventing
-  calls to a C library.
+- `EXPORT_SYMBOL` is empty for this architecture (`linux/export.h`),
+  because it writes ELF assembler directives, and `-ffreestanding` keeps
+  clang from inventing calls to a C library.
 - The target `vmlinux.bc` replaces linking: `llvm-link` joins the objects
   listed in `vmlinux.a`, those of `lib/lib.a`, and
   `init/version-timestamp.o` into one module. The target `vmlinux` does not
   work and is not meant to.
 - `arch/pharo/kernel/vmlinux.sections` is made next to it from
   `vmlinux.sections.S`, through the C preprocessor like a linker script.
-- Three generic files are touched: `scripts/Makefile.clang` (the triple),
+- Four generic files are touched: `scripts/Makefile.clang` (the triple),
+  `include/linux/export.h` (see above),
   `scripts/mod/mk_elfconfig.c` (the host tool that reads `empty.o` accepts a
   WebAssembly object and reports 32 bits) and `usr/Makefile` (the object
   that holds the kernel's built-in initramfs is left out, see
@@ -430,7 +431,8 @@ make ARCH=pharo LLVM=1 O=BUILD vmlinux.bc
 - The configuration is `tinyconfig` plus `arch/pharo/configs/tiny.config`:
   `PRINTK`; `HZ_100` and `NO_HZ_IDLE`; `BLK_DEV_INITRD` without the
   decompressors; `TTY` without virtual terminals, pseudo terminals and
-  `/dev/mem`; `BINFMT_PHARO`. It compiles without a warning.
+  `/dev/mem`; `BINFMT_PHARO`. It compiles without a warning. What
+  happens with more turned on is in [kernel-features.md](kernel-features.md).
 
 ### The table of sections
 
