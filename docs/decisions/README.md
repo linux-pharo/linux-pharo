@@ -30,6 +30,7 @@ here by [0010](0010-documentation-lives-here.md).
 | [0013 What spans repositories lives in the entry repository](0013-shared-tooling-lives-in-the-entry-repository.md) | Decided |
 | [0014 Where heavy work runs](0014-where-heavy-work-runs.md) | Decided |
 | [0015 arch/pharo starts from mainline, not from Linux/Wasm](0015-arch-pharo-starts-from-mainline.md) | Decided |
+| [0016 The method file: final bytecode, the portable encoding always there](0016-the-method-file.md) | Working plan |
 | [0017 Executables: the kernel asks the image to load them](0017-executables-are-loaded-by-the-image.md) | Proposed |
 
 ## Not decided yet
@@ -41,7 +42,6 @@ record when it is made.
 |---|---|---|---|
 | The first goal | The end of the initcalls / a small init runs / a busybox shell | The shell: it is the result that explains itself, and `vfork` by copying a stack of contexts is where this machine can do what WebAssembly cannot | Before kernel-side work starts |
 | The order of the VM additions | Memory access first / multiplication first / a limit constant first | A limit constant first, then memory access ([0006](0006-change-the-vm-too.md#open)) | Now |
-| How translated code reaches a run image that has no translator, when its encoding depends on the VM ([images](../design/images.md#the-method-file), [VM changes](../design/vm-changes.md#choosing-the-encoding)) | The method file carries both encodings / the file carries a form just above bytecode and the loader finishes it for the VM it runs on / one method file per kind of VM, chosen at build time | The loader finishes it: one file, and the loader already has to patch addresses. To be decided once the speed study shows how much the new instructions gain | Before the method file format is designed |
 | The license of the Pharo side | MIT / GPL-2.0-only | MIT ([0008](0008-four-repositories.md)) | Repositories are created as MIT until decided |
 | Whether to add an LLVM backend | No / a thin one on top of the translator | Ask again when the kernel runs ([0002](0002-llvm-backend-later.md)) | After the kernel runs |
 | Whether to propose any of this upstream (LKML, Pharo) | No, it stays a fork / show it eventually | Ask again when the kernel runs | After the kernel runs |
