@@ -97,10 +97,10 @@ measure_cases() {
 	done
 	echo "# copies inside the kernel's memory"
 	FORK_MEMORY=83886080 pharo "$BUILD/fork.image" st "$HERE/memory.st"
-	echo "# parent and child taking turns 2,000 times each, by the bytes a fork copies"
-	for bytes in 65536 1048576 8388608 16777216; do
-		run FORK_MEMORY=67108864 -- ping 2000 $bytes
-		run FORK_MEMORY=67108864 FORK_EXCHANGE=0 -- ping 2000 $bytes
+	echo "# parent and child taking turns: ROUNDS each, with BYTES that a fork copies"
+	for pair in 2000:65536 500:1048576 100:8388608 50:16777216; do
+		run FORK_MEMORY=67108864 -- ping ${pair%:*} ${pair#*:}
+		run FORK_MEMORY=67108864 FORK_EXCHANGE=0 -- ping ${pair%:*} ${pair#*:}
 	done
 	echo "# 200 times fork, exit in the child, wait: a shell running a command, 30 calls deep"
 	for bytes in 65536 1048576 8388608; do
