@@ -1,5 +1,5 @@
 "
-I am one task of a kernel that runs on an LPMachine: a process of the image, the semaphore it waits on while another task runs, and the start of its C stack in the linear memory, and its stack pointer while it does not run.
+I am one task of a kernel that runs on an LPMachine: a process of the image, the semaphore it waits on while another task runs, the start of its C stack in the linear memory, its stack pointer while it does not run, and the object whose user code it runs, nil while it runs the kernel's.
 
 Exactly one task's process runs kernel code at any time. The others wait on their semaphores.
 "
@@ -11,7 +11,8 @@ Class {
 		'process',
 		'semaphore',
 		'stackTop',
-		'stackPointer'
+		'stackPointer',
+		'userCode'
 	],
 	#category : 'LinuxPharo-Machine',
 	#package : 'LinuxPharo-Machine'
@@ -40,6 +41,18 @@ LPTask >> initialize [
 LPTask >> printOn: aStream [
 
 	aStream << 'task ' << handle printString
+]
+
+{ #category : 'accessing' }
+LPTask >> userCode [
+
+	^ userCode
+]
+
+{ #category : 'accessing' }
+LPTask >> userCode: anObject [
+
+	userCode := anObject
 ]
 
 { #category : 'accessing' }

@@ -20,6 +20,9 @@ static int errors;
 /* Answered by the test's own machine class. */
 unsigned long test_restart_count(void);	/* how often the program was restarted */
 void test_unwind(int code) __attribute__((noreturn));	/* drop this task's calls; halt with code from its bottom */
+void test_user_code(int on);		/* this task runs user code from now on, or the kernel's again */
+void test_long_primitive(void);		/* something the image cannot be interrupted in */
+unsigned long test_wait(unsigned long ms, int in_user_code);	/* wait in the image; 1 when the wait ended early */
 
 unsigned long result(unsigned int index) { return results[index]; }
 unsigned long sample(unsigned int index) { return samples[index]; }
@@ -255,6 +258,81 @@ void scenario_preempt(unsigned long period_ns, unsigned long wakeups)
 	timer_start(period_ns, 0);
 	task_create(woken_task, (void *)wakeups);
 	task_create(busy_task, (void *)wakeups);
+	kernel_run();
+}
+
+/*
+ * User code: a loop that never enters the kernel, the way a program
+ * computes between two system calls. Nothing in it enables interrupts, so
+ * the image has to bring the timer interrupt into it. It does that by
+ * calling user_interrupt() on top of the loop, in this task. The other
+ * task sleeps one tick at a time and can only run when that call switches
+ * to it.
+ *
+ * what: 0 the loop alone; 1 with a call in it during which the image
+ * cannot switch processes; 2 with a wait in the image that says it leaves
+ * user code; 3 one long wait that does not say so, then the loop alone.
+ */
+static unsigned long user_loops, user_interrupts, early_waits;
+
+/* The image calls this, through the test's machine class, when an interrupt is pending. */
+void user_interrupt(void)
+{
+	user_interrupts++;
+	local_irq_restore(local_irq_save());	/* what is pending runs here */
+	if (need_resched)
+		schedule();
+}
+
+struct user_task_args {
+	unsigned long wanted;
+	unsigned long what;
+};
+
+static void user_task(void *arg)
+{
+	struct user_task_args *args = arg;
+
+	local_irq_enable();
+	test_user_code(1);
+	if (args->what == 3)
+		early_waits += test_wait(30, 1);
+	while (woken_runs < args->wanted && user_loops < 2000000000UL) {
+		user_loops++;
+		if (args->what == 1)
+			test_long_primitive();
+		if (args->what == 2)
+			early_waits += test_wait(3, 0);
+	}
+	test_user_code(0);
+	expect(woken_runs == args->wanted);
+	expect(user_interrupts > 0);
+	expect(early_waits == 0);
+	results[8] = user_loops;
+	results[10] = user_interrupts;
+	results[11] = early_waits;
+	finish();
+}
+
+static void woken_by_user_interrupt(void *arg)
+{
+	unsigned long wanted = (unsigned long)arg;
+
+	while (woken_runs < wanted) {
+		sleep_ticks(1);
+		woken_runs++;
+	}
+}
+
+void scenario_user_loop(unsigned long period_ns, unsigned long wakeups, unsigned long what)
+{
+	static struct user_task_args args;
+
+	args.wanted = wakeups;
+	args.what = what;
+	timer_start(period_ns, 0);
+	task_create(woken_by_user_interrupt, (void *)wakeups);
+	task_create(user_task, &args);
 	kernel_run();
 }
 

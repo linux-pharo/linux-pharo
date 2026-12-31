@@ -12,6 +12,8 @@ Tasks. A task is a Process and a Semaphore (LPTask). Exactly one task's process 
 
 Interrupts. interruptFlag is 1 while they are enabled; pending is a bit mask. A device is a process above taskPriority that sends raiseInterrupt:. By default the handler runs where the kernel enables interrupts again (fn_pharo_host_irq_restore:), in the task's own process: only one process ever touches the kernel's state. With preemptive: true, a device process calls the handler itself when interrupts are enabled; the task is then stopped at a backward jump or a call, as by an interrupt on a real machine, and the handler must not switch tasks.
 
+User code. A task that runs a program tells me so with userCode:, and that it is back in the kernel with userCode: nil. A program does not enable interrupts, so for such a task a device does more than mark the interrupt: it puts a call on top of the task's process, which the VM has stopped at a backward jump or where a method starts. The task then sends interruptedInUserCode to the program, in its own process and on top of whatever the program was doing, and goes on afterwards as if nothing had happened. That method enters the kernel, which takes the interrupt and may switch tasks. A process that waits is never given such a call; a wait would end early. When the call cannot be put, the clock process tries again every two milliseconds.
+
 Changing pending is a read and a write. Both happen in one method with only primitive sends between them, and the VM switches processes only where a method is entered or at a backward jump, so neither side can lose the other's change.
 
 Time. The clock counts from start, never goes back, and leaves out the time during which the image was saved and closed. The timer is one process, the clock process, that sleeps until the deadline and raises interrupt 0.
@@ -82,23 +84,23 @@ LPMachine class >> startUp: resuming [
 { #category : 'time' }
 LPMachine >> clockLoop [
 	"The clock process: sleep until the timer's deadline, raise the timer interrupt, and
-	look again whenever the deadline was moved to an earlier time."
+	look again whenever the deadline was moved to an earlier time. While user code owes an
+	interrupt that could not be brought to it, look again after two milliseconds at most."
 
 	[
-	timerDeadline
-		ifNil: [
-			timerWakeAt := nil.
-			timerSemaphore wait ]
-		ifNotNil: [ :deadline |
-			| now |
-			now := self microseconds.
-			now >= deadline
-				ifTrue: [
-					timerDeadline := nil.
-					self raiseInterrupt: self timerInterrupt ]
-				ifFalse: [
-					timerWakeAt := deadline.
-					(LPMicrosecondTimeout new setMicroseconds: deadline - now forSemaphore: timerSemaphore) wait ] ] ] repeat
+	| now deadline |
+	now := self microseconds.
+	deadline := timerDeadline.
+	(deadline notNil and: [ now >= deadline ])
+		ifTrue: [
+			timerDeadline := nil.
+			self raiseInterrupt: self timerInterrupt ]
+		ifFalse: [
+			self interruptUserCode ifFalse: [ deadline := deadline ifNil: [ now + 2000 ] ifNotNil: [ deadline min: now + 2000 ] ].
+			timerWakeAt := deadline.
+			deadline
+				ifNil: [ timerSemaphore wait ]
+				ifNotNil: [ (LPMicrosecondTimeout new setMicroseconds: deadline - now forSemaphore: timerSemaphore) wait ] ] ] repeat
 ]
 
 { #category : 'accessing' }
@@ -333,6 +335,54 @@ LPMachine >> isRunning [
 	^ stopped not
 ]
 
+{ #category : 'user code' }
+LPMachine >> interruptUserCode [
+	"From a process above the tasks. When an interrupt is pending and the current task runs
+	user code, put a call on top of its process that brings the interrupt into the kernel.
+	Answer false when that was to be done and could not be, because the process is not
+	standing where the VM preempted it: it waits for something, and a call put on top of a
+	wait ends the wait."
+
+	| task program process |
+	(pending ~~ 0 and: [ interruptFlag ~~ 0 ]) ifFalse: [ ^ true ].
+	task := current.
+	task ifNil: [ ^ true ].
+	program := task userCode.
+	program ifNil: [ ^ true ].
+	process := task process.
+	process suspendingList == (Processor waitingProcessesAt: process priority) ifFalse: [ ^ false ].
+	task userCode: nil.
+	process suspend.
+	process suspendedContext: (Context
+			 sender: process suspendedContext
+			 receiver: self
+			 method: LPMachine >> #interruptedUserCode:in:
+			 arguments: {
+					 program.
+					 task }).
+	process resume.
+	^ true
+]
+
+{ #category : 'user code' }
+LPMachine >> interruptedUserCode: aProgram in: aTask [
+	"The call that interruptUserCode puts on top of a task's process. The context below
+	was preempted and expects no value, so this one must not return to it: a helper puts
+	the context below back as the one the process goes on with, the way
+	Process>>signalException: ends. The task runs user code again from that moment."
+
+	| interrupted process |
+	interrupted := thisContext sender.
+	aProgram interruptedInUserCode.
+	process := Processor activeProcess.
+	[
+	process suspend.
+	process suspendedContext: interrupted.
+	aTask userCode: aProgram.
+	process resume ] forkAt: clockPriority.
+	Semaphore new wait
+]
+
 { #category : 'interrupts' }
 LPMachine >> markPending: anInterrupt [
 
@@ -392,7 +442,8 @@ LPMachine >> raiseInterrupt: anInterrupt [
 		inDeviceProcess := true.
 		self deliverInterrupts.
 		inDeviceProcess := false ].
-	idling ifTrue: [ idleSemaphore signal ]
+	idling ifTrue: [ idleSemaphore signal ].
+	self interruptUserCode ifFalse: [ timerSemaphore signal ]
 ]
 
 { #category : 'accessing' }
@@ -582,6 +633,24 @@ LPMachine >> unwindTaskAndDo: aBlock [
 	^ LPTaskUnwind new
 		  block: aBlock;
 		  signal
+]
+
+{ #category : 'user code' }
+LPMachine >> userCode: anObject [
+	"The current task runs user code from now on, in anObject, or the kernel's code when
+	anObject is nil. While it runs user code, an interrupt is brought to it by sending
+	anObject interruptedInUserCode on top of what it is doing; during that send the task
+	counts as running the kernel's code. The send comes from here when something is
+	already pending. A method of anObject that waits says userCode: nil before it does."
+
+	| task |
+	task := current.
+	task userCode: anObject.
+	anObject ifNil: [ ^ self ].
+	[ pending ~~ 0 and: [ interruptFlag ~~ 0 and: [ task userCode notNil ] ] ] whileTrue: [
+		task userCode: nil.
+		anObject interruptedInUserCode.
+		task userCode: anObject ]
 ]
 
 { #category : 'running' }

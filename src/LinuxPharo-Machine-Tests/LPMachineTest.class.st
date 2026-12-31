@@ -112,6 +112,43 @@ LPMachineTest >> testAnInterruptWakesATaskAndSwitchesToIt [
 	self assert: (machine result: 8) > 0
 ]
 
+{ #category : 'tests - user code' }
+LPMachineTest >> testAnInterruptReachesUserCodeAfterAWaitThatDidNotSaySo [
+	"The task waits in the image for 30 ms while it claims to run user code. The call is
+	not put on top of the wait, which lasts its time, and comes when the loop runs."
+
+	self assert: (self run: 'scenario_user_loop' with: #( 2000000 5 3 )) equals: 0.
+	self assert: (machine result: 10) > 0.
+	self assert: (machine result: 11) equals: 0
+]
+
+{ #category : 'tests - user code' }
+LPMachineTest >> testAnInterruptReachesUserCodeAndSwitchesTasks [
+	"A loop that never enters the kernel. Each tick has to be brought into it, and the
+	sleeping task runs only when the call on top of the loop switches to it."
+
+	self assert: (self run: 'scenario_user_loop' with: #( 2000000 20 0 )) equals: 0.
+	self assert: (machine result: 10) >= 20.
+	self assert: (machine result: 8) > 0
+]
+
+{ #category : 'tests - user code' }
+LPMachineTest >> testAnInterruptReachesUserCodeBetweenLongPrimitives [
+
+	self assert: (self run: 'scenario_user_loop' with: #( 2000000 20 1 )) equals: 0.
+	self assert: (machine result: 10) >= 20
+]
+
+{ #category : 'tests - user code' }
+LPMachineTest >> testAnInterruptReachesUserCodeThatWaitsInTheImage [
+	"Every round of the loop waits 3 ms in the image and says so. No wait ends early, and
+	what became pending during a wait is taken when the task says it runs user code again."
+
+	self assert: (self run: 'scenario_user_loop' with: #( 2000000 20 2 )) equals: 0.
+	self assert: (machine result: 10) >= 20.
+	self assert: (machine result: 11) equals: 0
+]
+
 { #category : 'tests - interrupts' }
 LPMachineTest >> testAPreemptiveInterruptArrivesAtABackwardJump [
 	"The loop never passes a point where interrupts are enabled again. A device process

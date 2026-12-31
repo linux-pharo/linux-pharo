@@ -46,6 +46,15 @@ LPSmallKernelMachine class >> translated: aFileName [
 ]
 
 { #category : 'host - test' }
+LPSmallKernelMachine >> fn_test_long_primitive [
+	"void test_long_primitive(void): copy a megabyte of the memory onto itself, in one
+	primitive. No process of the image runs before it has ended."
+
+	memory replaceFrom: 1 to: 1048576 with: memory startingAt: 1.
+	^ 0
+]
+
+{ #category : 'host - test' }
 LPSmallKernelMachine >> fn_test_restart_count [
 	"unsigned long test_restart_count(void)"
 
@@ -61,6 +70,40 @@ LPSmallKernelMachine >> fn_test_unwind: aCode [
 		  self fn_pharo_host_halt: aCode + (stackPointer = current stackTop
 				   ifTrue: [ 0 ]
 				   ifFalse: [ 1000 ]) ]
+]
+
+{ #category : 'host - test' }
+LPSmallKernelMachine >> fn_test_user_code: aFlag [
+	"void test_user_code(int on)"
+
+	self userCode: (aFlag = 0
+			 ifTrue: [ nil ]
+			 ifFalse: [ self ]).
+	^ 0
+]
+
+{ #category : 'host - test' }
+LPSmallKernelMachine >> fn_test_wait: aNumberOfMilliseconds _: inUserCode [
+	"unsigned long test_wait(unsigned long ms, int in_user_code): wait in the image, as
+	user code that says so (in_user_code 0) or without saying so. Answer 1 when the wait
+	ended before its time."
+
+	| start early |
+	inUserCode = 0 ifTrue: [ self userCode: nil ].
+	start := Time microsecondClockValue.
+	(Delay forMilliseconds: aNumberOfMilliseconds) wait.
+	early := Time microsecondClockValue - start < (aNumberOfMilliseconds * 1000).
+	inUserCode = 0 ifTrue: [ self userCode: self ].
+	^ early
+		  ifTrue: [ 1 ]
+		  ifFalse: [ 0 ]
+]
+
+{ #category : 'user code' }
+LPSmallKernelMachine >> interruptedInUserCode [
+	"An interrupt is pending while a task of mine runs user code: enter the small kernel."
+
+	self fn_user_interrupt
 ]
 
 { #category : 'accessing' }

@@ -49,7 +49,12 @@ the machine is tried before the real kernel sees it.
 | Halt, return, panic, restart, an error in a task | Each reaches whoever started the machine: a code, `nil`, or an `LPMachineError` from which the C calls of the failed task can still be walked |
 | The image's own processes do not disturb | Busy processes at the priorities of the user interface, finalization and input get no time at all while the kernel computes, and run while it idles |
 | Dropping a task's C calls (for `exec`) | `unwindTaskAndDo:` from 20 calls deep |
+| An interrupt reaches a task that runs user code | A loop that never enters the kernel: each tick is brought into it by a call put on top of the task's process, and the other task runs only when that call switches to it. The same with a megabyte copied in one primitive in every round, with a wait in the image in every round, and after a wait of 30 ms that did not say it left user code: no wait ends early |
 | Saving the image | Saved and closed twice while the kernel runs: once while it sleeps between ticks, once in the middle of a loop, by a process above the tasks. Opened again, it goes on; the three seconds the image stayed closed are not on the kernel's clock |
 
 It needs what llvm2pharo needs (a Pharo VM, the Pharo 15 image, libLLVM),
 and clang with `llvm-link`.
+
+The [small-kernel workflow](../../.github/workflows/small-kernel.yml) runs
+`fresh-box.sh` on x86_64 and arm64 whenever the machine, its tests or this
+directory change.
