@@ -613,6 +613,120 @@ On the same machine, with the same versions as the first table:
 - `checks/kernel-lib/run.sh`: 17 functions, 17,000 of 17,000 calls answer
   like the reference.
 
+## Fork on a stand-in for the kernel
+
+2027-01-01. [experiments/fork-copy](../experiments/fork-copy): a program
+without a C library forks on `LPForkKernel`, a stand-in for the kernel
+written in Smalltalk. The child gets a copy of the parent's chain of
+contexts; the memory is copied once at `fork` and exchanged with a save
+area whenever the other side runs
+([decision 0018](decisions/0018-fork-without-an-mmu.md), option 3). They
+were taken to see whether a copied chain runs and what a `fork` would
+cost. No Linux is in them.
+
+Taken on two rented machines with nothing else running (load 0.00 before
+and after), 4 cores each: Linux aarch64 (Neoverse-V1) and Linux x86_64,
+Debian, clang 21, the project's VM release `linux-pharo-20270101-884efbe`,
+Pharo 15 build 394, llvm2pharo at `ce38c01`, this repository at `8276074`.
+On each, once:
+
+```sh
+experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo check
+experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo broken
+experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo jit
+experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo measure   # three times
+```
+
+**Whether it runs.** `check`: all 14 cases printed what
+[`expected.txt`](../experiments/fork-copy/expected.txt) holds, on both
+machines. Parent and child both return through 11, 101 and 1,001 calls,
+through an `ensure:`, an `on:do:`, a block and a handler block, and by a
+`longjmp`; what each case looks at is in the experiment's
+[README](../experiments/fork-copy/README.md#what-is-checked). `broken`:
+with the contexts copied and nothing else, four cases go wrong, and print
+the same lines on both machines. `jit`: in the seven chains asked about,
+every method had machine code except `_start` at the bottom and the
+Smalltalk method of one test, and on x86_64 also `fork_side` in two of
+them.
+
+**Copying a chain of contexts.** `fork` in the middle of 11, 101 and 1,001
+calls. "First" is the copy the `fork` used, which is the first look at
+those frames; "again" is the least of 50 further copies of the same chain.
+Each figure is the least of the three runs, in ms:
+
+| Contexts | aarch64, first | aarch64, again | x86_64, first | x86_64, again |
+|---|---|---|---|---|
+| 16 | 0.08 | 0.06 | 0.07 | 0.05 |
+| 106 | 0.42 | 0.39 | 0.34 | 0.32 |
+| 1,006 | 3.7 | 3.6 | 3.2 | 3.0 |
+
+That is 3 to 4 µs a context. Copying the contexts alone, without the
+Arrays, blocks and exceptions they point to, takes an eighth to a fifth
+less.
+
+**Copying inside the kernel's memory.** One ByteArray of 80 MiB, two
+ranges 32 MiB apart, every page touched before. The least of nine runs
+(of three for the loops), then the least of the three runs of the script,
+in µs:
+
+| | 64 KiB | 1 MiB | 8 MiB | 16 MiB |
+|---|---|---|---|---|
+| aarch64: `replaceFrom:to:with:startingAt:` (primitive 105) | 29 | 463 | 3,729 | 7,460 |
+| aarch64: `memcpy` of the C library, called through the FFI | 1 | 26 | 251 | 542 |
+| aarch64: exchange two ranges by three copies with the primitive | 83 | 1,396 | 11,193 | 22,392 |
+| aarch64: `copyFrom:to:` (a new ByteArray) | 32 | 515 | 4,138 | 8,273 |
+| aarch64: translated C, `__builtin_memcpy` (becomes the primitive) | 29 | 464 | 3,729 | 7,458 |
+| aarch64: translated C, a loop over 32-bit words | 276 | 4,430 | 35,482 | 71,045 |
+| aarch64: translated C, a loop that exchanges 32-bit words | 420 | 6,757 | 54,216 | 108,162 |
+| x86_64: the primitive | 39 | 428 | 3,218 | 6,438 |
+| x86_64: `memcpy` of the C library | 2 | 36 | 317 | 585 |
+| x86_64: exchange by three copies | 98 | 1,194 | 9,544 | 18,631 |
+| x86_64: translated C, a loop over 32-bit words | 285 | 4,496 | 35,777 | 70,399 |
+
+The primitive moves about 2.3 GB a second. It copies a byte array one
+byte per round of a loop (`primitiveStringReplace` in the VM's source);
+`memcpy` did the same copy 18 times faster on aarch64 and 12 times on
+x86_64. A loop in translated C is ten times slower than the primitive.
+
+**A switch between a parent and a child that both keep running.** After
+the `fork` each side counts in its own memory and yields, 2,000 times
+(500, 100 and 50 times for the larger sizes). The size is what a `fork`
+copies: the program's variables, what it mapped and its stack. Time spent
+exchanging, per switch, the least of six runs:
+
+| Writable memory | aarch64 | x86_64 |
+|---|---|---|
+| 64 KiB | 0.088 ms | 0.075 ms |
+| 1 MiB | 1.41 ms | 1.25 ms |
+| 8 MiB | 11.3 ms | 10.5 ms |
+| 16 MiB | 22.6 ms | 21.8 ms |
+
+With the exchange turned off, the whole run of 4,000 switches took 2.9 ms
+on aarch64, under 1 µs a switch. A switch here is the exchange and
+nothing else.
+
+**What a shell does for one command.** 200 times: `fork` from 30 calls
+deep (35 contexts), the child exits where it would call `execve`, the
+parent calls `wait4`. Per round, the least of six runs, in ms; in
+brackets the part spent copying memory:
+
+| Writable memory | aarch64, child runs first | aarch64, parent runs first | x86_64, child first | x86_64, parent first |
+|---|---|---|---|---|
+| 64 KiB | 0.24 (0.06) | 0.33 (0.15) | 0.21 (0.06) | 0.29 (0.13) |
+| 1 MiB | 1.5 (1.0) | 2.9 (2.4) | 1.4 (0.9) | 2.7 (2.2) |
+| 8 MiB | 12.3 (12.0) | 24.0 (23.7) | 12.1 (11.9) | 22.6 (22.4) |
+
+With the child first a round is two copies of the memory: one at `fork`,
+one to put the parent back. With the parent first it is two copies and an
+exchange. The copy of the chain is 0.11 to 0.19 ms of each round. The
+figures for 8 MiB are more than two plain copies would take (7.5 ms); the
+rest was not looked into, and making a new ByteArray of that size for
+every `fork` is the first suspect.
+
+**Not measured.** Anything under the real kernel. The writable memory of
+a real shell on this machine: neither busybox `ash` nor `bash` has been
+built for it. A `fork` followed by an `execve`.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

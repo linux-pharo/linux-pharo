@@ -110,6 +110,30 @@ yardstick explicitly: speed, certainty, interest, and worth to others.
   have; four ways to provide it are laid out in
   [0018](decisions/0018-fork-without-an-mmu.md), proposed and not decided.
   Nothing of this has been tried.
+- **`fork`, tried before the kernel has it.** Every one of the four ways
+  needs the same first step: copy the chain of contexts of a process in the
+  middle of its calls, and have the parent and the child both return
+  through it. A program that forks was run on a stand-in for the kernel
+  ([experiments/fork-copy](../experiments/fork-copy)) with the memory
+  handled as the proposed way would: copied once, and exchanged when the
+  other side runs. It works, 1,001 calls deep, with methods the JIT had
+  compiled. Found on the way:
+  - Copying the contexts is not enough. A translated function with more
+    values alive than a method has temporaries keeps the rest in an Array,
+    and a copy of the context shares it: parent and child then overwrite
+    each other's values. The copy has to take such Arrays along, and
+    blocks and exceptions when Smalltalk code is among the frames.
+  - The primitive that copies bytes inside a ByteArray moves one byte at
+    a time. The C library's `memcpy` did the same copy 12 to 18 times
+    faster.
+  - A child of `vfork` must not return from the function that called it,
+    here as elsewhere: its next call overwrote the variables of all 11
+    frames of its parent. The design had said it could.
+  - Asking the VM whether a method has machine code (primitive 216)
+    compiles the method, and asking about every method before anything
+    had run stopped the VM.
+
+  Numbers: [measurements](measurements.md#fork-on-a-stand-in-for-the-kernel).
 
 ## llvm2pharo
 
