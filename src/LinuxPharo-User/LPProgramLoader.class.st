@@ -1,7 +1,12 @@
 "
 I turn executable files into classes for the kernel's loader of executables (arch/pharo/kernel/binfmt.c), which does not know what the code of a program looks like and asks.
 
-A file I can load is LLVM bitcode with a function _start. The kernel loads a program in four steps, and each is one message to me:
+Two kinds of file are programs to me, told apart by their first four bytes, and both must have a function _start to begin in:
+
+- a method file of the kind whose data is placed when it is loaded (LPMF, kind 1; L2PMethodFileFormat of llvm2pharo): the program as finished methods. Loading it needs no translator, so this is the form for an image that only runs.
+- LLVM bitcode, which is translated when it is first loaded. Only an image that holds the translator can do that; any other says that such a file is not a program.
+
+The kernel loads a program in four steps, and each is one message to me:
 
 	loader canLoad: firstBytes.                 ""is this a file for me?""
 	handle := loader load: wholeFile.           ""nil when it is not a program""
@@ -13,7 +18,7 @@ A handle names one loading, not one file: every load: answers a new one, and thr
 
 What I keep between loadings:
 
-- programs: the class of a program, by the bytes of its file. A file is read and translated once. The methods of the class do not depend on where the variables of a process are (LPUserProgram), so every process that runs the file is an instance of that one class, and starting a program again copies its variables and nothing else.
+- programs: the class of a program, by the bytes of its file. A file is read, and translated if it is bitcode, once. The methods of the class do not depend on where the variables of a process are (LPUserProgram), so every process that runs the file is an instance of that one class, and starting a program again copies its variables and nothing else.
 "
 Class {
 	#name : 'LPProgramLoader',
@@ -21,7 +26,8 @@ Class {
 	#instVars : [
 		'programs',
 		'loadings',
-		'lastHandle'
+		'lastHandle',
+		'refusal'
 	],
 	#category : 'LinuxPharo-User',
 	#package : 'LinuxPharo-User'
@@ -29,10 +35,19 @@ Class {
 
 { #category : 'loading' }
 LPProgramLoader >> canLoad: someBytes [
-	"Whether a file that starts with these bytes is one for load:. LLVM bitcode starts with
-	'BC' 0xC0DE."
+	"Whether a file that starts with these bytes is one for load:. A method file starts with
+	LPMF, LLVM bitcode with 'BC' 0xC0DE; bitcode is a program only where it can be translated."
 
-	^ someBytes size >= 4 and: [ (someBytes first: 4) asByteArray = #[ 16r42 16r43 16rC0 16rDE ] ]
+	(self isMethodFile: someBytes) ifTrue: [ ^ true ].
+	^ (self isBitcode: someBytes) and: [ self bitcodeReader notNil ]
+]
+
+{ #category : 'private' }
+LPProgramLoader >> bitcodeReader [
+	"The class that reads bitcode, or nil in an image without the translator. Looked up by
+	name, so that this package loads into such an image without naming what is not there."
+
+	^ Smalltalk globals at: #L2PBitcodeReader ifAbsent: [ nil ]
 ]
 
 { #category : 'loading' }
@@ -48,6 +63,18 @@ LPProgramLoader >> initialize [
 	programs := Dictionary new.
 	loadings := Dictionary new.
 	lastHandle := 0
+]
+
+{ #category : 'private' }
+LPProgramLoader >> isBitcode: someBytes [
+
+	^ someBytes size >= 4 and: [ (someBytes first: 4) asByteArray = #[ 16r42 16r43 16rC0 16rDE ] ]
+]
+
+{ #category : 'private' }
+LPProgramLoader >> isMethodFile: someBytes [
+
+	^ someBytes size >= 4 and: [ (someBytes first: 4) asByteArray = L2PMethodFileFormat magic asByteArray ]
 ]
 
 { #category : 'loading' }
@@ -79,15 +106,52 @@ LPProgramLoader >> place: aHandle at: anAddress in: aMemory [
 
 { #category : 'loading' }
 LPProgramLoader >> programIn: aByteArray [
-	"The class of the program in aByteArray, a file not seen before: bitcode with a _start
-	to begin in, translated. nil when it is not that."
+	"The class of the program in aByteArray, a file not seen before; nil when it is not a
+	program, and refusal then says why."
+
+	refusal := nil.
+	(self isMethodFile: aByteArray) ifTrue: [ ^ self programInMethodFile: aByteArray ].
+	((self isBitcode: aByteArray) and: [ self bitcodeReader notNil ]) ifTrue: [ ^ self programInBitcode: aByteArray ].
+	refusal := 'neither a method file nor bitcode that this image can translate'.
+	^ nil
+]
+
+{ #category : 'private' }
+LPProgramLoader >> programInBitcode: aByteArray [
+	"Bitcode with a _start to begin in, translated."
 
 	| module |
-	module := [ L2PBitcodeReader readBytes: aByteArray ]
-		          on: L2PReadError
-		          do: [ :error | error return: nil ].
-	(module notNil and: [ module definedFunctions anySatisfy: [ :each | each name = '_start' ] ]) ifFalse: [ ^ nil ].
+	module := [ self bitcodeReader readBytes: aByteArray ]
+		          on: (Smalltalk globals at: #L2PReadError)
+		          do: [ :error |
+			          refusal := error messageText.
+			          error return: nil ].
+	module ifNil: [ ^ nil ].
+	(module definedFunctions anySatisfy: [ :each | each name = '_start' ]) ifFalse: [
+		refusal := 'the bitcode has no function _start'.
+		^ nil ].
 	^ self programSuperclass translate: module
+]
+
+{ #category : 'private' }
+LPProgramLoader >> programInMethodFile: aByteArray [
+	"A method file whose data is placed when it is loaded, with a _start to begin in. The
+	loader of method files says what is wrong with a file it does not take."
+
+	| programClass |
+	programClass := [ L2PMethodFileLoader loadBytes: aByteArray superclass: self programSuperclass ]
+		                on: L2PMethodFileError
+		                do: [ :error |
+			                refusal := error messageText.
+			                error return: nil ].
+	programClass ifNil: [ ^ nil ].
+	programClass canBePlaced ifFalse: [
+		refusal := 'the method file is a whole program at fixed addresses (kind 0), not an executable (kind 1)'.
+		^ nil ].
+	(programClass selectorsByName includesKey: '_start') ifFalse: [
+		refusal := 'the method file has no function _start'.
+		^ nil ].
+	^ programClass
 ]
 
 { #category : 'accessing' }
@@ -101,6 +165,13 @@ LPProgramLoader >> programs [
 	"The classes of the programs loaded so far."
 
 	^ programs values
+]
+
+{ #category : 'accessing' }
+LPProgramLoader >> refusal [
+	"Why the last file that load: answered nil for is not a program; nil when there was none."
+
+	^ refusal
 ]
 
 { #category : 'loading' }

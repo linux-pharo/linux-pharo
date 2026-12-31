@@ -24,7 +24,7 @@ kernels := places withIndexCollect: [ :address :index |
 		           yourself ].
 classes := kernels collect: [ :each | each load: file ].
 (classes includes: nil) ifTrue: [
-	out nextPutAll: '[pharo] not a program this machine can load: LLVM bitcode with a function _start'; lf; flush.
+	out nextPutAll: '[pharo] not a program this machine can load: LLVM bitcode or a method file, with a function _start'; lf; flush.
 	Smalltalk exit: 2 ].
 statuses := Array new: 2.
 done := Semaphore new.

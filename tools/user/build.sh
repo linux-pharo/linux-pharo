@@ -20,9 +20,14 @@
 #           script shell.sh; /tests then runs the script and a shell.
 #   INIT    the program that becomes /init: init (default) or one of
 #           the others
+#   METHOD_FILES  when set to 1, the initramfs holds every program as a
+#           method file instead of bitcode (method-files.sh; needs
+#           LLVM2PHARO, a checkout of llvm2pharo). The method files are
+#           left in OUT/method-files.
 #
-# An executable is LLVM bitcode. That is what the machine executes when the
-# image holds the translator, which today it always does.
+# An executable is LLVM bitcode, which the machine executes when the image
+# holds the translator, or a method file made from it, which every image
+# executes.
 set -eu
 [ $# -eq 1 ] || { echo "usage: $0 OUT" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -51,15 +56,28 @@ fi
 [ -e "$OUT/$INIT" ] || { echo "no $INIT was built (all but init need MUSL)" >&2; exit 2; }
 
 [ -n "${LINUX:-}" ] || exit 0
+# Where the initramfs takes its executables from: as compiled, or as method files.
+BIN=$OUT
+BUSYBOX_BIN=${BUSYBOX:+$(realpath "$BUSYBOX")}
+if [ "${METHOD_FILES:-}" = 1 ]; then
+	BIN=$OUT/method-files
+	set -- "$OUT/$INIT"
+	if [ "$INIT" = init ] && [ -n "${MUSL:-}" ]; then
+		for program in $PROGRAMS; do set -- "$@" "$OUT/$program"; done
+		[ -z "${BUSYBOX:-}" ] || set -- "$@" "$BUSYBOX_BIN/busybox"
+	fi
+	"$HERE/method-files.sh" "$BIN" "$@"
+	[ -z "${BUSYBOX:-}" ] || BUSYBOX_BIN=$BIN
+fi
 "${HOSTCC:-cc}" -O1 -o "$OUT/gen_init_cpio" "$LINUX/scripts/gen_init_cpio.c"
 cat > "$OUT/initramfs.list" <<LIST
 dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
-file /init $OUT/$INIT 0755 0 0
+file /init $BIN/$INIT 0755 0 0
 LIST
 if [ "$INIT" = init ] && [ -n "${MUSL:-}" ]; then
 	for program in $PROGRAMS; do
-		echo "file /$program $OUT/$program 0755 0 0" >> "$OUT/initramfs.list"
+		echo "file /$program $BIN/$program 0755 0 0" >> "$OUT/initramfs.list"
 	done
 	if [ -n "${BUSYBOX:-}" ]; then
 		BUSYBOX=$(realpath "$BUSYBOX")
@@ -73,7 +91,7 @@ if [ "$INIT" = init ] && [ -n "${MUSL:-}" ]; then
 			done | sort -u
 			echo "dir /bin 0755 0 0"
 			echo "dir /proc 0755 0 0"
-			echo "file /bin/busybox $BUSYBOX/busybox 0755 0 0"
+			echo "file /bin/busybox $BUSYBOX_BIN/busybox 0755 0 0"
 			sed 's|.*|slink & /bin/busybox 0777 0 0|' "$BUSYBOX/busybox.links"
 			echo "file /shell $HERE/shell.sh 0755 0 0"
 		} | awk '!seen[$0]++' >> "$OUT/initramfs.list"

@@ -5,8 +5,10 @@ them. What a program and the kernel agree on is in
 [docs/design/user-space.md](../../docs/design/user-space.md).
 
 An executable for this machine is LLVM bitcode with a function `_start`:
-the image translates it when the kernel starts it. Nothing is linked into
-machine code, so "linking" is joining bitcode files.
+the image translates it when the kernel first starts it. Nothing is linked
+into machine code, so "linking" is joining bitcode files. An image that
+only runs has no translator; for it, `method-files.sh` turns each
+executable into a method file, the same program as finished methods.
 
 | File | What it is |
 |---|---|
@@ -24,6 +26,7 @@ machine code, so "linking" is joining bitcode files.
 | `musl.sh` | Builds the C library, musl with its port to this machine, as bitcode |
 | `busybox.sh`, `busybox.config` | Build busybox, unchanged, as bitcode: the hush shell for a kernel without an MMU and a few commands |
 | `link.py` | Joins a program's bitcode files with `crt1.o` and the members of `libc.a` it needs, and drops what nothing reaches |
+| `method-files.sh`, `method-files.st` | Turn executables from bitcode into method files, which an image without the translator loads |
 | `run.sh`, `run.st` | Run a program without a kernel, on a stand-in that answers a few system calls (`LPFakeKernel`) |
 | `pair.sh`, `pair.st` | Run one program twice at the same time without a kernel, as two processes of one class with their variables in different places, and compare what they print |
 
@@ -72,6 +75,21 @@ MUSL=out/musl BUSYBOX=out/busybox LINUX=/path/to/linux tools/user/build.sh out
 INITRD=out/initramfs.cpio INPUT=tools/user/typed.txt \
 	LLVM2PHARO=/path/to/llvm2pharo tools/boot/boot.sh BUILD console=pharo
 ```
+
+With `METHOD_FILES=1` (and `LLVM2PHARO`) the archive holds every program
+as a method file. That is the archive for the run image, Pharo's minimal
+image with the kernel loaded and no translator in it:
+
+```sh
+MUSL=out/musl BUSYBOX=out/busybox LINUX=/path/to/linux METHOD_FILES=1 \
+	LLVM2PHARO=/path/to/llvm2pharo tools/user/build.sh out
+LLVM2PHARO=/path/to/llvm2pharo tools/boot/run-image.sh BUILD vmlinux.image
+INITRD=out/initramfs.cpio INPUT=tools/user/typed.txt \
+	LLVM2PHARO=/path/to/llvm2pharo tools/boot/run.sh vmlinux.image console=pharo
+```
+
+Both kinds of file run in the image that holds the translator, and
+`run.sh` and `pair.sh` of this directory take either.
 
 For a shell to type into, start the kernel from a terminal without `INPUT`
 and with `rdinit=/bin/sh` after `console=pharo`. busybox is the release

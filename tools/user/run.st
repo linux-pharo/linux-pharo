@@ -13,7 +13,7 @@ environment := OSEnvironment current.
 kernel := LPFakeKernel new.
 kernel trace: (environment at: 'LINUX_PHARO_TRACE' ifAbsent: [ '0' ]) = '1'.
 (kernel load: (environment at: 'LINUX_PHARO_PROGRAM') asFileReference binaryReadStream upToEnd) ifNil: [
-	out nextPutAll: '[pharo] not a program this machine can load: LLVM bitcode with a function _start'; lf; flush.
+	out nextPutAll: '[pharo] not a program this machine can load: LLVM bitcode or a method file, with a function _start'; lf; flush.
 	Smalltalk exit: 2 ].
 status := [ kernel run: (environment at: 'LINUX_PHARO_ARGUMENTS') lines environment: #( 'HOME=/' 'TERM=linux' ) ]
 	          on: Error

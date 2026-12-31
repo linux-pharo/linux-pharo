@@ -68,9 +68,11 @@ LPUserProgram class >> translator [
 	when it is called, not the loading of the program. The methods take the addresses of
 	the program's variables from the process (relativeData:).
 
-	Not called compiler: that is what the system asks a class for to compile its methods."
+	Not called compiler: that is what the system asks a class for to compile its methods.
+	The translator is looked up by name: an image that only runs programs does not hold it,
+	and gets its programs as method files (LPProgramLoader)."
 
-	^ L2PModuleCompiler new
+	^ (Smalltalk globals at: #L2PModuleCompiler) new
 		  machineSuperclass: self;
 		  firstFunctionNumber: 2;
 		  firstDataAddress: 0;

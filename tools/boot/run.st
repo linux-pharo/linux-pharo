@@ -1,6 +1,7 @@
 "Call start_kernel on the kernel kept in this image as the global LPKernel (run-image.sh),
-as boot.st does after translating. The command line is in the global LPCommandLine and the
-path of the initial RAM file system, or an empty string, in LPInitrd (run.sh)."
+as boot.st does after translating. The command line is in the global LPCommandLine, the
+path of the initial RAM file system, or an empty string, in LPInitrd, and the path of a
+file whose bytes are typed on the console, or an empty string, in LPInput (run.sh)."
 | out machineClass machine note status |
 out := Stdio stdout.
 note := [ :text | out nextPutAll: '[pharo] '; nextPutAll: text; lf; flush ].
@@ -13,6 +14,11 @@ machine commandLine: (Smalltalk at: #LPCommandLine).
 (Smalltalk at: #LPInitrd) ifNotEmpty: [ :path |
 	machine initrd: (path asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ]).
 	note value: 'initrd: ' , machine initrd size printString , ' bytes' ].
+(Smalltalk at: #LPInput ifAbsent: [ '' ]) ifNotEmpty: [ :path |
+	| bytes |
+	bytes := path asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ].
+	machine type: bytes , #[ 4 ].
+	note value: 'typed ahead: ' , bytes size printString , ' bytes and the end-of-file key' ].
 note value: 'calling start_kernel'.
 status := [
           | code |

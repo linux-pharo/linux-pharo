@@ -7,7 +7,11 @@
 #   PHARO_VM  the Pharo VM launcher (default: pharo on PATH, or llvm2pharo's
 #             build/vm/pharo when LLVM2PHARO is set)
 #   INITRD    a cpio archive, not compressed, that the kernel unpacks as
-#             its root file system (default: none)
+#             its root file system (default: none). Its executables have
+#             to be method files (tools/user/build.sh with METHOD_FILES=1):
+#             this image cannot translate bitcode
+#   INPUT     a file whose bytes are typed on the kernel's console before
+#             it starts, followed by the end-of-file key (default: none)
 #   CODE_SIZE the room for the JIT's machine code, as the VM's --codeSize
 #             takes it (default: 8m). The VM's own 1.25 MB is too small for a
 #             kernel and a shell: methods are thrown out and compiled again
@@ -26,7 +30,9 @@ if [ -z "${PHARO_VM:-}" ]; then
 fi
 initrd=
 [ -z "${INITRD:-}" ] || initrd=$(realpath "$INITRD")
-case "$*$initrd" in *"'"* | *'!'*) echo "run.sh: a command line or a path with ' or ! cannot be handed over yet" >&2; exit 2 ;; esac
+input=
+[ -z "${INPUT:-}" ] || input=$(realpath "$INPUT")
+case "$*$initrd$input" in *"'"* | *'!'*) echo "run.sh: a command line or a path with ' or ! cannot be handed over yet" >&2; exit 2 ;; esac
 
 # A minimal image cannot read environment variables and its st command
 # takes one file, so the command line and the path of the initrd travel
@@ -36,6 +42,7 @@ trap 'rm -f "$script" "$script.st"' EXIT
 {
 	echo "Smalltalk at: #LPCommandLine put: '$*'."
 	echo "Smalltalk at: #LPInitrd put: '$initrd'."
+	echo "Smalltalk at: #LPInput put: '$input'."
 	echo "!"
 	echo "'$HERE/run.st' asFileReference fileIn."
 	echo "!"
