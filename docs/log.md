@@ -268,6 +268,38 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   They start at 64 KiB now.
 - Workflows for GitHub Actions exist for the tests of llvm2pharo and for
   `checks/kernel-lib` (x86_64 and arm64). Neither has run yet.
+- **64-bit values are kept signed now.** Unsigned, every small negative
+  number was a large integer; signed, only values beyond 2^60 in either
+  direction are. `struct_ptr` with a negative balance takes what it takes
+  with a positive one (323 ns each on a busy machine, one run), instead of
+  fifty times more. Unsigned operations bring a negative value into unsigned
+  range first, results are brought back into range only when they are not
+  small integers, and a 32-bit multiplication that could pass 2^60 splits one
+  factor into 16-bit halves. Values beyond 2^60 are still slow. The reference
+  inputs now include values around 2^31, 2^32 and 2^60 to 2^63, and their
+  negatives.
+- **A primitive of the released VM is wrong.** On VM 10.2.1 (aarch64),
+  `ByteArray>>int64AtOffset:` answers 1152921504606846975 after
+  -1152921504606846977 was stored, and for 2^60 + 5 an integer that prints
+  the same and is not equal. The bytes in memory are right. A VM built from
+  current sources answers correctly, so it is the old release, not upstream.
+  The translator reads 64 bits as two 32-bit halves and does not depend on
+  it. The new boundary inputs found it at once; the old inputs never did.
+- The first runs on GitHub Actions failed for reasons a machine with history
+  hides: with an empty home directory Pharo wants a UUID for the computer at
+  startup, before any of our code, and the VMs cannot give one (fixed with
+  `--no-default-preferences`); and the newest x86_64 VM does not fit the
+  image's Iceberg (`git_libgit2_init` not found), so x86_64 uses 10.3.2.
+- A reference input can make a test endless without being wrong: with the
+  new inputs near powers of two, one kernel-lib driver asked the kernel's
+  subtracting division for a quotient of 2^27. The driver bounds it now.
+- **The whole kernel was counted** (the Linux/Wasm tree, its no-MMU
+  configuration, 498 bitcode files): 9,756 functions, 515,572 instructions,
+  read and translated in 1 minute 35 seconds. What is missing, by frequency:
+  `fence`, `atomicrmw`, the inline assembly behind Linux/Wasm's `current`,
+  `cmpxchg`, `memmove`, indirect calls with more than four arguments, and
+  about thirty smaller kinds. Three functions do not fit a method frame.
+  The list is in [tools/kernel-bitcode](../tools/kernel-bitcode).
 
 ## pharo-vm
 
