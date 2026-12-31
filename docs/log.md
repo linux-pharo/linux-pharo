@@ -394,6 +394,24 @@ changes are on its branch `linux-pharo`.
   of the fork, built from commit `b383497b9`. `versions.lock` records the
   commit and the tag. Releases are created by hand from a workflow run; the
   commands are at the top of the workflow file.
+- **Sent upstream: start the VM from any directory.** On Linux the VM was
+  linked with the run path `.`, which the loader resolves against the
+  working directory, so the binary found its plugins only when started from
+  its own directory or through the launcher script.
+  [Pull request 1273](https://github.com/pharo-project/pharo-vm/pull/1273)
+  sets the run path to `$ORIGIN`. Checked from an unrelated directory
+  without `LD_LIBRARY_PATH`: the build tree, a copy of it, `make install`,
+  the unpacked zip of `make package`, and a build with the bundle option.
+- **Prepared for upstream: 64-bit masks under the JIT.** `bitAnd:`, `bitOr:`
+  and `bitXor:` of a SmallInteger with a LargePositiveInteger that fits in
+  64 bits skipped the interpreter primitive that handles this case and went
+  to the LargeIntegers plugin. With the three JIT primitives falling back on
+  the interpreter primitive, five million `i bitAnd: 2^64 - 1` take 67 ms
+  instead of about 900 to 1,100 ms on the same machine; SmallInteger
+  operands are unchanged, and a table of 153 operand pairs gives identical
+  answers before and after. The pull request is not open yet.
+- **Drafted an issue** asking upstream whether the JIT literal limit may
+  become a VM parameter, with the measurements above.
 - **The self-built VM starts the Pharo 15 images.** The VM built from the
   `linux-pharo` branch started both the full Pharo 15 image (build 394) and
   the minimal one, and evaluated expressions in each.
