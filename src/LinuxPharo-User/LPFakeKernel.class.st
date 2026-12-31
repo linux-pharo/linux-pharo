@@ -1,16 +1,16 @@
 "
-I stand in for the kernel so that a user program can be tried without one. I own a linear memory, place one program in it the way the kernel's loader does (variables low, stack at the top with argc, argv, envp and the auxiliary vector), and answer the few system calls a small program makes. Everything else answers ENOSYS.
+I stand in for the kernel so that a user program can be tried without one. I own a linear memory, load one program into it the way the kernel's loader does (through an LPProgramLoader; variables low, stack at the top with argc, argv, envp and the auxiliary vector), and answer the few system calls a small program makes. Everything else answers ENOSYS.
 
 I answer the message the real kernel answers, fn_pharo_syscall:_:_:_:_:_:_:_: (the stack pointer, the number, six arguments), with the numbers of the kernel's generic system call table. Values are 32-bit and unsigned, as translated code keeps them: an error is 2^32 minus the error number.
 
 	kernel := LPFakeKernel new.
-	kernel load: (L2PBitcodeReader readFile: 'init.bc').
+	kernel load: 'init' asFileReference binaryReadStream upToEnd.
 	status := kernel run: #( '/init' ) environment: #( 'HOME=/' )
 
 - output: where file descriptors 1 and 2 go; the standard output unless set.
 - trace: when true, every system call is written to the standard error with its result.
 
-What I do not imitate: files, more than one process, signals. A program that needs those needs the kernel.
+What I do not imitate: files, more than one process, signals (fn_pharo_signal_frame always answers that there is none). A program that needs those needs the kernel.
 "
 Class {
 	#name : 'LPFakeKernel',
@@ -48,6 +48,13 @@ LPFakeKernel >> error: anErrorNumber [
 ]
 
 { #category : 'system calls' }
+LPFakeKernel >> fn_pharo_signal_frame [
+	"unsigned long pharo_signal_frame(void): there are no signals here."
+
+	^ 0
+]
+
+{ #category : 'system calls' }
 LPFakeKernel >> fn_pharo_syscall: aStackPointer _: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5 [
 	"long pharo_syscall(unsigned long sp, long nr, long a0, long a1, long a2, long a3, long a4, long a5)"
 
@@ -64,16 +71,22 @@ LPFakeKernel >> fn_pharo_syscall: aStackPointer _: aNumber _: a0 _: a1 _: a2 _: 
 ]
 
 { #category : 'loading' }
-LPFakeKernel >> load: aModule [
-	"Translate a program and place its variables above the first 64 KiB, which stay unused
-	as in the kernel. Answer the program's class."
+LPFakeKernel >> load: aByteArray [
+	"Load the program in aByteArray, the bytes of an executable file, the way the kernel's
+	loader does: ask an LPProgramLoader what the program needs, choose where its variables
+	go, and have them written there. They go above the first 64 KiB, which stay unused as
+	in the kernel. Answer the program's class, or nil when the file is not a program."
 
-	| base |
-	base := 16r10000.
-	programClass := LPProgramCompiler new
-		                dataBase: base;
-		                compile: aModule.
-	heapEnd := base + programClass dataSize + 4095 // 4096 * 4096.
+	| loader handle room base |
+	loader := LPProgramLoader new.
+	(loader canLoad: aByteArray) ifFalse: [ ^ nil ].
+	handle := loader load: aByteArray.
+	handle ifNil: [ ^ nil ].
+	room := loader roomOf: handle.
+	base := 16r10000 + room second - 1 // room second * room second.
+	loader place: handle at: base in: memory.
+	programClass := loader enter: handle.
+	heapEnd := base + room first + 4095 // 4096 * 4096.
 	^ programClass
 ]
 

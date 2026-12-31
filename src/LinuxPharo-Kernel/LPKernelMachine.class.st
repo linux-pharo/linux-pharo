@@ -7,6 +7,7 @@ The kernel's functions are methods of a subclass of mine that llvm2pharo creates
 
 - commandLine: the kernel command line, a String.
 - initrd: the initial RAM file system, a ByteArray holding a cpio archive; none unless set.
+- loader: what loads the executables of user programs. The package LinuxPharo-User fills it and answers the kernel's questions about them; without that package the kernel has no user programs.
 - output: the stream the console writes to; the standard output unless set.
 
 	machine := (compiler machineSuperclass: LPKernelMachine; compile: module) new.
@@ -22,6 +23,7 @@ Class {
 	#instVars : [
 		'commandLine',
 		'initrd',
+		'loader',
 		'output'
 	],
 	#category : 'LinuxPharo-Kernel',
