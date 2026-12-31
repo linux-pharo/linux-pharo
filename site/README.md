@@ -1,6 +1,6 @@
 # The documentation site
 
-<https://linux-pharo.github.io/linux-pharo/> is built from the Markdown in
+<https://linux-pharo.github.io/> is built from the Markdown in
 this repository with [Starlight](https://starlight.astro.build/): the top
 page is the repository's `README.md`, the other pages are `docs/**/*.md`.
 The files are read where they are. Nothing in them is written for the site.
@@ -30,7 +30,7 @@ Node.js 22.23.4 or later is needed.
 ```sh
 cd site
 npm ci
-npm run dev          # serves http://localhost:4321/linux-pharo/ and reloads on edits;
+npm run dev          # serves http://localhost:4321/ and reloads on edits;
                      # restart it to see a new page in the sidebar
 npm test             # builds into dist/ and checks the internal links
 npm run preview      # serves the built dist/
@@ -43,13 +43,28 @@ to a heading that does not exist. Links to other sites are not checked.
 
 | File | What it does |
 |---|---|
-| `project.mjs` | The site's address and the repository it is built from |
+| `project.mjs` | The site's address, its former path and the repository it is built from |
 | `astro.config.mjs` | Starlight settings: title, mark, colour, sidebar order |
 | `src/repo-docs.mjs` | Reads the Markdown, takes titles, rewrites links, builds the sidebar |
 | `src/content.config.mjs` | Hands that loader to Starlight |
+| `src/former-urls.mjs` | Writes the forwarding pages under `/linux-pharo/`, where the site was first served |
 | `scripts/check-links.mjs` | The link check |
 | `public/favicon.svg` | The mark: a lighthouse with a penguin at its foot, drawn for this project |
-| `../.github/workflows/pages.yml` | Builds and checks on pull requests; publishes from `main` |
+| `../.github/workflows/site-check.yml` | Builds and checks on pull requests and on `main`; publishes nothing |
+
+## How it is published
+
+The site is served from the root of `linux-pharo.github.io`, which GitHub
+does only for a repository of that name. That repository,
+[linux-pharo/linux-pharo.github.io](https://github.com/linux-pharo/linux-pharo.github.io),
+holds a workflow and no pages: it checks out this repository, runs
+`npm ci`, `npm run build` and `npm run check-links` in `site/`, and deploys
+`site/dist` to GitHub Pages. It runs when it is started and, as a fallback,
+every six hours. After a push to `main` here, start it with
+
+```sh
+gh workflow run pages.yml -R linux-pharo/linux-pharo.github.io
+```
 
 Search is [Pagefind](https://pagefind.app/), which Starlight runs at the end
 of the build. It works in `npm run preview`, not in `npm run dev`.

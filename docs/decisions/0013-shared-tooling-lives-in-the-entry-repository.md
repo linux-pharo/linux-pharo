@@ -37,6 +37,13 @@ CI of `llvm2pharo` and of `pharo-vm` never fetches the entry repository.
 | `experiments/` | Trials that are kept for the record |
 | `build.sh`, `versions.lock` | Fetch, build and run everything; the combination that worked ([0008](0008-four-repositories.md)) |
 
+**Publishing the site.** `site/` is built and published by a workflow in
+one more repository,
+[linux-pharo/linux-pharo.github.io](https://github.com/linux-pharo/linux-pharo.github.io),
+which holds nothing else: GitHub serves a site at the root of
+<https://linux-pharo.github.io/> only from a repository of that name. It
+fetches this repository; nothing here fetches it.
+
 Rules for `tools/`:
 
 - Jobs do not call each other. A job receives the locations of the other

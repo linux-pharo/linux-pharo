@@ -103,7 +103,7 @@ Pharo 14 and say so.
 ## Map of the documentation
 
 The same pages can be read as a site with search:
-<https://linux-pharo.github.io/linux-pharo/>.
+<https://linux-pharo.github.io/>.
 
 | Where | What |
 |---|---|
