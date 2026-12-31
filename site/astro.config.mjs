@@ -1,11 +1,12 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import { base, repository, site } from './project.mjs';
+import { base, formerBase, repository, site } from './project.mjs';
+import { formerUrls } from './src/former-urls.mjs';
 import { sidebar } from './src/repo-docs.mjs';
 
 export default defineConfig({
 	site,
-	base,
+	base: base || '/',
 	trailingSlash: 'always',
 	integrations: [
 		starlight({
@@ -18,5 +19,6 @@ export default defineConfig({
 			customCss: ['./src/styles/custom.css'],
 			sidebar: sidebar({ first: ['design', 'decisions', 'log', 'measurements'] }),
 		}),
+		formerUrls({ site, base, formerBase }),
 	],
 });

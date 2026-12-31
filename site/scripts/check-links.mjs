@@ -3,7 +3,7 @@
 // site must lead to a file that was built, and a `#fragment` must be the id
 // of an element on the target page. Exits with 1 if any link is broken.
 //
-//   node scripts/check-links.mjs [dist] [--base /linux-pharo]
+//   node scripts/check-links.mjs [dist] [--base /prefix]
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix, relative, resolve } from 'node:path';
