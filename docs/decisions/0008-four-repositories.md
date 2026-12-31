@@ -58,6 +58,12 @@ How the repositories are tied together:
   git -C linux fetch --deepen=1 --no-tags
   ```
 
+  `build.sh` goes one step further: `versions.lock` names one commit of
+  the fork, and the script fetches that commit alone
+  (`git fetch --depth 1 <url> <commit>`). It needs no version tag in the
+  fork and gets exactly what was tested; the checkout is about 2 GB of
+  files and no history.
+
 How other projects split their repositories is compared in
 [design/prior-art.md](../design/prior-art.md#how-others-split-their-repositories).
 
