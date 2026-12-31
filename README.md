@@ -37,11 +37,14 @@ Works today:
 
 - [llvm2pharo](https://github.com/linux-pharo/llvm2pharo) reads LLVM bitcode
   from Pharo through libLLVM's C API and translates functions into Pharo
-  methods. Four small C functions (a loop, a pointer to a struct, function
-  pointers, 64-bit multiplication and division) give the same results as the
-  same C compiled to WebAssembly and run by node, for 1,000 inputs each. Only
-  the instructions those four functions need are covered. Its README has the
-  current details.
+  methods, on a pinned Pharo 15 image. Its small C test functions (loops, a
+  struct on the C stack, function pointers, 64-bit arithmetic, a switch,
+  signed and unsigned comparisons, shifts) give the same results as the same
+  C compiled to WebAssembly and run by node, for 1,000 inputs each. It
+  implements what those functions and the first files of the kernel's `lib/`
+  needed, and it can count what a set of bitcode files needs and what of
+  that is still missing, which is how the next thing to implement is chosen.
+  Its README has the current details.
 - The Pharo VM builds from source on Linux aarch64 with a workaround, and
   the result starts a Pharo 14 image ([log](docs/log.md#pharo-vm)).
 - The first VM change is on the `linux-pharo` branch of
@@ -72,7 +75,7 @@ The order of the work and the check that ends each stage are in
 
 | Repository | What it holds | State |
 |---|---|---|
-| [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates four small test functions |
+| [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates its test functions and the first code from the kernel's `lib/` |
 | [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Public. One change so far: the JIT's literal limit, 60 to 255 |
 | linux-pharo/linux-pharo (this one) | What spans the repositories: the documentation (`docs/`) and the site built from it (`site/`) now; later scripts for jobs across repositories (`tools/`), checks against kernel sources (`checks/`), patches for other projects (`patches/`), the script that fetches and builds everything and the record of version combinations that worked. Also the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. Documentation and its site only |
 | `linux-pharo/linux` | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Planned. Created when work on the first `printk` starts |
