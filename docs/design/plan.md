@@ -26,7 +26,7 @@ do not depend on which route produces the methods.
 | Kernel | To the end of the initcalls | Memory, interrupt flags, clock, task switching, idle | The boot log reaches the search for an init (and the panic that says none was found) | Too slow: cut the configuration down to tinyconfig. Interrupts do not arrive: use the first of the designs in [kernel-port.md](kernel-port.md#delivering-interrupts) |
 | Kernel | A small init runs | Initramfs, loading an executable, system call entry, an `/init` without libc | `/init` prints and exits, and the kernel logs that. **Reached** ([user-space.md](user-space.md)) | If loading at `execve` fails, assemble the program's methods at build time and keep them in the image |
 | Kernel | A busybox shell | musl and busybox, `vfork`, signals, console input | `ls /proc` prints in the shell. **Reached** with busybox 1.38.0, unchanged, and its `hush` shell, from a script and from lines typed at the prompt; checked on every change by `build.sh` ([user-space.md](user-space.md)) | If `vfork` cannot be built, fall back to `clone` as Linux/Wasm does |
-| Kernel | A block device | A small synchronous driver | An ext4 image mounts and can be read | Move towards virtio |
+| Kernel | A block device | A small synchronous driver | An ext4 image mounts and can be read. With the RAM disk of Linux as the device it does, and can be written ([kernel-features.md](kernel-features.md)); a disk that outlives the kernel is not there | Move towards virtio |
 
 Which kernel stage is the project's first goal has not been decided; the
 recommendation is the shell

@@ -39,6 +39,7 @@ looked for. That is not a claim that it does not exist.
 | [vm-changes.md](vm-changes.md) | What is added to the VM, where, and how is the fork kept close to upstream? |
 | [performance.md](performance.md) | Where does the time go in translated code, what is the ceiling with and without VM changes, and in which order is it made faster? |
 | [kernel-port.md](kernel-port.md) | What does `arch/pharo` contain, and what does it ask Pharo to do? |
+| [kernel-features.md](kernel-features.md) | Which features of Linux run when they are turned on, what do they cost, and what is still in the way? |
 | [user-space.md](user-space.md) | What do a user program and the kernel agree on: system calls, memory, starting a program, signals? |
 | [guest-systems.md](guest-systems.md) | Which other operating systems are run on this Linux as demonstrations, on which emulators, and why not rebuilt? |
 | [images.md](images.md) | Which Pharo image translates, which one runs the kernel, and what passes between them? |

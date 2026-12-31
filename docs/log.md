@@ -865,3 +865,15 @@ the tag `v7.4`.
   [1277](https://github.com/pharo-project/pharo-vm/pull/1277), 1274 is
   [1278](https://github.com/pharo-project/pharo-vm/pull/1278). Entries
   above keep the old numbers; the old pages point to the new ones.
+- **More features of the kernel, all measured at once** (2027-01-01).
+  Eleven fragments of configuration, all of them together, and the options
+  x86-64 uses by default were each built, translated and booted
+  ([experiments/kernel-features](../experiments/kernel-features)). The
+  expectation was a list of missing things for each. The kernel with all
+  fragments (16,359 functions) and the one with the options of x86-64
+  (24,986) both boot, and answer 20 of 21 questions, ext4 and TCP among
+  them. What had to be repaired was in `arch/pharo` (six commits), and the
+  one repair that was hard to see was the timer: with high resolution
+  timers nothing armed it again after its interrupt. The table and a
+  recommendation are in
+  [kernel-features.md](design/kernel-features.md).
