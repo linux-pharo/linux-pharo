@@ -574,7 +574,35 @@ bitcode 2,517,044, the method file 2,527,992 (810,038 compressed with
 tool image 64,350,424. Translating for the method file took 17.6 s and
 18.4 s in two runs, writing it 148 and 164 ms.
 
-On the same machine, with the same versions:
+The kernel that runs an init (`linux` at `6ee973586`, 6,878 functions,
+built in 101 s; llvm2pharo at `1a1d59f`; an initramfs of 5,120 bytes with
+the small init), measured the same way on a machine of the same kind:
+
+| Boot | Command line | Translated | `calling start_kernel` | `Run /init` | `init: hello` | The error at the end | Last line |
+|---|---|---|---|---|---|---|---|
+| Tool image | empty | 20.487 | 20.662 | 20.750 | 20.771 | 20.775 | 20.775 |
+| Tool image | empty | 19.900 | 20.070 | 20.174 | 20.195 | 20.199 | 20.200 |
+| Tool image | `console=pharo` | 20.333 | 20.506 | 20.594 | 20.616 | 20.619 | 20.620 |
+| Tool image | `console=pharo` | 20.011 | 20.184 | 20.275 | 20.295 | 20.299 | 20.299 |
+| Run image | empty | | 0.051 | 0.139 | | 0.143 | 0.143 |
+| Run image | empty | | 0.044 | 0.131 | | 0.134 | 0.134 |
+| Run image | empty | | 0.044 | 0.132 | | 0.136 | 0.136 |
+| Run image | `console=pharo` | | 0.043 | 0.132 | | 0.134 | 0.135 |
+| Run image | `console=pharo` | | 0.044 | 0.133 | | 0.136 | 0.137 |
+| Run image | `console=pharo` | | 0.043 | 0.131 | | 0.134 | 0.134 |
+
+In the tool image the error at the end is the panic after the init has
+exited; in the run image it is the failed loading of `/init`, which needs
+the translator. Up to `Run /init as init process` all boots of one command
+line print the same lines; the line `workingset: ...` stands before or
+after its neighbour, differently from boot to boot. Sizes in bytes: the
+bitcode 2,969,004, the method file 2,715,439 (866,030 compressed), the run
+image 13,705,200. Translating 18.7 s, writing 151 ms, loading the method
+file 1,138, 838 and 872 ms; `tools/boot/run-image.sh` 23.7 s in all.
+`build.sh` found all eight expected lines, the small-kernel check passed
+17 of 17 and the kernel-lib check 17,000 of 17,000 with these versions.
+
+On the same machine, with the same versions as the first table:
 
 - `build.sh` in its three steps: fetching 47 s, building 94 s, and a boot
   that contained every expected line.

@@ -602,9 +602,10 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
   - The times of the first run were all the same to the millisecond: the
     output went through `grep`, which keeps its output back when it writes
     into a pipe.
-  - The kernel that runs an init was not tried there and cannot get that
-    far: the image translates the init from bitcode when it is started, and
-    the minimal image has no translator.
+  - The kernel that runs an init gets as far as `Run /init as init
+    process` there, with the same lines, and stops: the image translates
+    the init from bitcode when it is started, and the minimal image has no
+    translator. Programs have to become method files too.
 
 ## linux
 

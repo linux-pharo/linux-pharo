@@ -151,16 +151,42 @@ are from the start of the VM. The single boots are in
   surprise (`L2PMachine class>>missingSelectors`). That line was not yet
   printed in the boots counted above.
 
+### The kernel that runs an init
+
+The kernel of later that day (`linux` at `6ee973586`, llvm2pharo at
+`1a1d59f`; 6,878 functions) unpacks an initramfs and starts `/init`, a
+small program in bitcode. Same machine, same way of measuring.
+
+| | Tool image, 4 boots | Run image, 6 boots |
+|---|---|---|
+| Until `start_kernel` is called | 20.1 to 20.7 s | 0.043 to 0.051 s |
+| From there to `Run /init as init process` | 88 to 104 ms | 87 to 89 ms |
+| From there to the first line the init prints | 20 to 22 ms | it does not start |
+
+- Up to `Run /init as init process` the ten boots print the same lines.
+  One of them, printed by another kernel thread while the initramfs is
+  unpacked, is a line earlier or later from boot to boot, in the tool image
+  as well.
+- In the tool image the init runs and exits. In the run image the boot
+  ends where the kernel asks the image to load `/init`
+  (`pharo_host_exec_load`), with the name of a class of the translator
+  that is not there.
+- This kernel defines every function it declares, and its method file
+  loads strictly as well.
+- The method file is 2.7 MB (0.87 MB compressed with zstd), the run image
+  13.7 MB; translating took 18.7 s, writing the file 0.15 s, loading it
+  0.84 to 1.14 s. `run-image.sh` did all of it in 23.7 s.
+
 ## What the run image cannot do yet
 
 - **Start a user program.** The kernel that runs an init
   ([user-space.md](user-space.md)) hands the bytes of an executable to the
   image, and the image translates them from bitcode when the program is
-  started. A run image has no translator (this is read from the code; that
-  kernel has not been booted in a run image). Programs have to arrive as
-  method files as well, placed where the kernel puts their variables; kind 1 of the
-  format is set aside for that and nothing of it is written. Until then the
-  kernel with an init boots only in the tool image, and so does CI.
+  started. A run image has no translator, and the boot ends there (above).
+  Programs have to arrive as method files as well, placed where the kernel
+  puts their variables; kind 1 of the format is set aside for that and
+  nothing of it is written. Until then the kernel with an init boots only
+  in the tool image, and so does CI.
 - **Be made by `build.sh`.** The scripts are in `tools/boot`; the build at
   the root of the repository and the workflow that checks the boot do not
   call them.
