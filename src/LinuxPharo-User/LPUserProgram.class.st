@@ -8,11 +8,13 @@ I am a user program of the Linux that runs in this image. The C functions of one
 - threadPointer: the value the C library keeps per thread (its thread control block).
 - jumps: what __pharo_setjmp remembered, by the address of the C library's buffer.
 
-My class side is what a loader needs. roomFor: says how much memory a program's variables take, before anyone has decided where they go. translate:at: makes the class once the address is known: the translated methods hold absolute addresses, so a class serves the processes whose variables are at that address. placeIn: writes the variables' initial contents there.
+- dataBase (from L2PMachine): how far this process's variables are from where the program was laid out. The methods of a program hold no address of a variable: they add dataBase to the address the variable was laid out at. One class therefore serves every process that runs the program, wherever the kernel put its variables, and what the JIT made of the methods serves them all.
 
-	programClass := LPUserProgram translate: (L2PBitcodeReader readFile: 'init') at: 16r20000.
-	programClass placeIn: memory.
-	(programClass on: kernel memory: memory stackPointer: sp) start
+My class side is what a loader needs. translate: makes the class, once for a program. Its dataSize and dataAlignment say what memory the variables take, before anyone has decided where they go; placeDataIn:at: writes their initial contents at the address the kernel chose, adjusts the words in them that hold addresses of variables, and answers the dataBase of the process.
+
+	programClass := LPUserProgram translate: (L2PBitcodeReader readFile: 'init').
+	base := programClass placeDataIn: memory at: 16r20000.
+	(programClass on: kernel memory: memory stackPointer: sp dataBase: base) start
 
 What a program asks of the machine it declares as C functions without a body:
 
@@ -43,49 +45,19 @@ Class {
 }
 
 { #category : 'instance creation' }
-LPUserProgram class >> on: aKernel memory: aByteArray stackPointer: anAddress [
+LPUserProgram class >> on: aKernel memory: aByteArray stackPointer: anAddress dataBase: aBase [
 	"A thread of this program in aByteArray, the kernel's linear memory. The program's
-	variables are already there (placeIn:)."
+	variables are already there, and aBase is what placing them answered (placeDataIn:at:)."
 
-	^ self basicNew setKernel: aKernel memory: aByteArray stackPointer: anAddress
-]
-
-{ #category : 'loading' }
-LPUserProgram class >> placeIn: aByteArray [
-	"Write the initial contents of the program's variables where this class was translated
-	for. The range must be zeros, as memory the kernel has just allocated is: the
-	variables without initial contents are not written."
-
-	aByteArray
-		replaceFrom: self initialMemoryAddress + 1
-		to: self initialMemoryAddress + initialMemory size
-		with: initialMemory
-		startingAt: 1
+	^ self basicNew setKernel: aKernel memory: aByteArray stackPointer: anAddress dataBase: aBase
 ]
 
 { #category : 'translating' }
-LPUserProgram class >> roomFor: aModule [
-	"What memory the variables of aModule need, without translating anything: the size in
-	bytes, initialized or not, and the alignment of the first one."
+LPUserProgram class >> translate: aModule [
+	"The class of the program aModule. Its variables are laid out from 0 on and can be
+	placed anywhere (L2PMachine class>>placeDataIn:at:)."
 
-	| compiler |
-	compiler := self translator.
-	compiler
-		firstDataAddress: 0;
-		layOut: aModule.
-	^ {
-		  compiler dataEnd.
-		  compiler dataAlignment }
-]
-
-{ #category : 'translating' }
-LPUserProgram class >> translate: aModule at: anAddress [
-	"The class of the program aModule with its variables from anAddress on, a multiple of
-	the alignment roomFor: answered."
-
-	^ self translator
-		  firstDataAddress: anAddress;
-		  compile: aModule
+	^ self translator compile: aModule
 ]
 
 { #category : 'translating' }
@@ -93,13 +65,16 @@ LPUserProgram class >> translator [
 	"A translator set up for a user program. Function numbers start at 2: a program hands
 	function pointers to the kernel as signal handlers, where 0 and 1 mean `default` and
 	`ignore` (SIG_DFL, SIG_IGN). A function that cannot be translated stops the machine
-	when it is called, not the loading of the program.
+	when it is called, not the loading of the program. The methods take the addresses of
+	the program's variables from the process (relativeData:).
 
 	Not called compiler: that is what the system asks a class for to compile its methods."
 
 	^ L2PModuleCompiler new
 		  machineSuperclass: self;
 		  firstFunctionNumber: 2;
+		  firstDataAddress: 0;
+		  relativeData: true;
 		  stubUnsupported: true;
 		  yourself
 ]
@@ -250,11 +225,12 @@ LPUserProgram >> runSignalHandlers [
 ]
 
 { #category : 'initialization' }
-LPUserProgram >> setKernel: aKernel memory: aByteArray stackPointer: anAddress [
+LPUserProgram >> setKernel: aKernel memory: aByteArray stackPointer: anAddress dataBase: aBase [
 
 	kernel := aKernel.
 	memory := aByteArray.
 	stackPointer := anAddress.
+	dataBase := aBase.
 	threadPointer := 0.
 	jumps := Dictionary new.
 	functionTable := self class functionSelectors

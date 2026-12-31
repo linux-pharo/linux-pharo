@@ -7,21 +7,19 @@ A file I can load is LLVM bitcode with a function _start. The kernel loads a pro
 	handle := loader load: wholeFile.           ""nil when it is not a program""
 	loader roomOf: handle.                      ""size and alignment of its variables""
 	loader place: handle at: address in: memory.
-	programClass := loader enter: handle        ""the class to make the thread of""
+	thread := loader threadOf: handle kernel: kernel memory: memory stackPointer: sp
 
-A handle names one loading, not one file: every load: answers a new one, and enter: forgets it. A handle whose loading the kernel gave up before enter: stays; forget: drops it.
+A handle names one loading, not one file: every load: answers a new one, and threadOf:kernel:memory:stackPointer: forgets it. A handle whose loading the kernel gave up before that stays; forget: drops it.
 
 What I keep between loadings:
 
-- modules: the bitcode read into a module, by the bytes of the file. The same file is read once.
-- classes: per module, the class translated for each address its variables were placed at. Translated methods hold absolute addresses, so a class serves only that address; a program started again where it was before is not translated again.
+- programs: the class of a program, by the bytes of its file. A file is read and translated once. The methods of the class do not depend on where the variables of a process are (LPUserProgram), so every process that runs the file is an instance of that one class, and starting a program again copies its variables and nothing else.
 "
 Class {
 	#name : 'LPProgramLoader',
 	#superclass : 'Object',
 	#instVars : [
-		'modules',
-		'classes',
+		'programs',
 		'loadings',
 		'lastHandle'
 	],
@@ -38,14 +36,6 @@ LPProgramLoader >> canLoad: someBytes [
 ]
 
 { #category : 'loading' }
-LPProgramLoader >> enter: aHandle [
-	"The class of the program that was loaded and placed under aHandle, which is forgotten:
-	the kernel is about to start it."
-
-	^ (loadings removeKey: aHandle) value
-]
-
-{ #category : 'loading' }
 LPProgramLoader >> forget: aHandle [
 
 	loadings removeKey: aHandle ifAbsent: [  ]
@@ -55,8 +45,7 @@ LPProgramLoader >> forget: aHandle [
 LPProgramLoader >> initialize [
 
 	super initialize.
-	modules := Dictionary new.
-	classes := IdentityDictionary new.
+	programs := Dictionary new.
 	loadings := Dictionary new.
 	lastHandle := 0
 ]
@@ -64,35 +53,41 @@ LPProgramLoader >> initialize [
 { #category : 'loading' }
 LPProgramLoader >> load: aByteArray [
 	"Answer a new handle, above 0, for the program in aByteArray, the whole file; nil when
-	it is not bitcode that can be read, or has no _start to begin in."
+	it is not a program I can read. The handle's loading is the program's class and, once
+	the variables are placed, the dataBase of the process."
 
-	| module |
-	module := modules at: aByteArray ifAbsent: [
-		          | read |
-		          read := [ L2PBitcodeReader readBytes: aByteArray ]
-			                  on: L2PReadError
-			                  do: [ :error | error return: nil ].
-		          (read notNil and: [ read definedFunctions anySatisfy: [ :each | each name = '_start' ] ])
-			          ifFalse: [ ^ nil ].
-		          modules at: aByteArray copy put: read ].
+	| programClass |
+	programClass := programs at: aByteArray ifAbsent: [
+		                (self programIn: aByteArray)
+			                ifNil: [ ^ nil ]
+			                ifNotNil: [ :made | programs at: aByteArray copy put: made ] ].
 	lastHandle := lastHandle + 1.
-	loadings at: lastHandle put: module -> nil.
+	loadings at: lastHandle put: programClass -> nil.
 	^ lastHandle
 ]
 
 { #category : 'loading' }
 LPProgramLoader >> place: aHandle at: anAddress in: aMemory [
-	"The kernel allocated the memory for the program's variables at anAddress. Find or make
-	the class for that address, write the variables' initial contents and answer the class."
+	"The kernel allocated the memory for the program's variables at anAddress, zeros.
+	Write their initial contents there and answer the program's class."
 
-	| loading programClass |
+	| loading |
 	loading := loadings at: aHandle.
-	programClass := (classes at: loading key ifAbsentPut: [ Dictionary new ])
-		                at: anAddress
-		                ifAbsentPut: [ self programSuperclass translate: loading key at: anAddress ].
-	programClass placeIn: aMemory.
-	loading value: programClass.
-	^ programClass
+	loading value: (loading key placeDataIn: aMemory at: anAddress).
+	^ loading key
+]
+
+{ #category : 'loading' }
+LPProgramLoader >> programIn: aByteArray [
+	"The class of the program in aByteArray, a file not seen before: bitcode with a _start
+	to begin in, translated. nil when it is not that."
+
+	| module |
+	module := [ L2PBitcodeReader readBytes: aByteArray ]
+		          on: L2PReadError
+		          do: [ :error | error return: nil ].
+	(module notNil and: [ module definedFunctions anySatisfy: [ :each | each name = '_start' ] ]) ifFalse: [ ^ nil ].
+	^ self programSuperclass translate: module
 ]
 
 { #category : 'accessing' }
@@ -101,9 +96,34 @@ LPProgramLoader >> programSuperclass [
 	^ LPUserProgram
 ]
 
+{ #category : 'accessing' }
+LPProgramLoader >> programs [
+	"The classes of the programs loaded so far."
+
+	^ programs values
+]
+
 { #category : 'loading' }
 LPProgramLoader >> roomOf: aHandle [
 	"The size in bytes and the alignment of the memory the program's variables need."
 
-	^ self programSuperclass roomFor: (loadings at: aHandle) key
+	| programClass |
+	programClass := (loadings at: aHandle) key.
+	^ {
+		  programClass dataSize.
+		  programClass dataAlignment }
+]
+
+{ #category : 'loading' }
+LPProgramLoader >> threadOf: aHandle kernel: aKernel memory: aMemory stackPointer: anAddress [
+	"A thread of the program that was loaded and placed under aHandle, which is forgotten:
+	the kernel is about to start it."
+
+	| loading |
+	loading := loadings removeKey: aHandle.
+	^ loading key
+		  on: aKernel
+		  memory: aMemory
+		  stackPointer: anAddress
+		  dataBase: loading value
 ]

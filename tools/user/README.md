@@ -25,6 +25,7 @@ machine code, so "linking" is joining bitcode files.
 | `busybox.sh`, `busybox.config` | Build busybox, unchanged, as bitcode: the hush shell for a kernel without an MMU and a few commands |
 | `link.py` | Joins a program's bitcode files with `crt1.o` and the members of `libc.a` it needs, and drops what nothing reaches |
 | `run.sh`, `run.st` | Run a program without a kernel, on a stand-in that answers a few system calls (`LPFakeKernel`) |
+| `pair.sh`, `pair.st` | Run one program twice at the same time without a kernel, as two processes of one class with their variables in different places, and compare what they print |
 
 ## Without a kernel
 
@@ -42,6 +43,17 @@ LLVM2PHARO=/path/to/llvm2pharo tools/user/run.sh out/hello
 ```
 
 `LINUX_PHARO_TRACE=1` prints every system call the program makes.
+
+A file is translated once, into one class, and every process that runs it
+is an instance of that class: the methods take the addresses of the
+program's variables from the process
+([decision 0021](../../docs/decisions/0021-programs-as-method-files.md)).
+`pair.sh` checks that on any program that needs no more than the stand-in
+gives:
+
+```sh
+LLVM2PHARO=/path/to/llvm2pharo tools/user/pair.sh out/jump
+```
 
 ## Under the kernel
 

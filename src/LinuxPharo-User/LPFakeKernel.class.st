@@ -9,6 +9,8 @@ I answer the message the real kernel answers, fn_pharo_syscall:_:_:_:_:_:_:_: (t
 
 - output: where file descriptors 1 and 2 go; the standard output unless set.
 - trace: when true, every system call is written to the standard error with its result.
+- dataAddress: where the program's variables go, rounded up to their alignment; above the first 64 KiB unless set.
+- loader: the LPProgramLoader that is asked; one of my own unless set. Stand-ins that are given the same loader run the same file as instances of one class, each in its own memory and with its variables where it was told.
 
 What I do not imitate: files, more than one process, signals (fn_pharo_signal_frame always answers that there is none). A program that needs those needs the kernel.
 "
@@ -22,7 +24,10 @@ Class {
 		'programClass',
 		'program',
 		'heapEnd',
-		'stackLimit'
+		'stackLimit',
+		'loader',
+		'handle',
+		'dataAddress'
 	],
 	#category : 'LinuxPharo-User',
 	#package : 'LinuxPharo-User'
@@ -70,24 +75,42 @@ LPFakeKernel >> fn_pharo_syscall: aStackPointer _: aNumber _: a0 _: a1 _: a2 _: 
 	^ result
 ]
 
+{ #category : 'accessing' }
+LPFakeKernel >> dataAddress: anAddress [
+	"Where the variables of the program go, before load:."
+
+	dataAddress := anAddress
+]
+
 { #category : 'loading' }
 LPFakeKernel >> load: aByteArray [
 	"Load the program in aByteArray, the bytes of an executable file, the way the kernel's
 	loader does: ask an LPProgramLoader what the program needs, choose where its variables
 	go, and have them written there. They go above the first 64 KiB, which stay unused as
-	in the kernel. Answer the program's class, or nil when the file is not a program."
+	in the kernel, unless dataAddress: said otherwise. Answer the program's class, or nil
+	when the file is not a program."
 
-	| loader handle room base |
-	loader := LPProgramLoader new.
-	(loader canLoad: aByteArray) ifFalse: [ ^ nil ].
-	handle := loader load: aByteArray.
+	| room base |
+	(self loader canLoad: aByteArray) ifFalse: [ ^ nil ].
+	handle := self loader load: aByteArray.
 	handle ifNil: [ ^ nil ].
-	room := loader roomOf: handle.
-	base := 16r10000 + room second - 1 // room second * room second.
-	loader place: handle at: base in: memory.
-	programClass := loader enter: handle.
+	room := self loader roomOf: handle.
+	base := (dataAddress ifNil: [ 16r10000 ]) + room second - 1 // room second * room second.
+	programClass := self loader place: handle at: base in: memory.
 	heapEnd := base + room first + 4095 // 4096 * 4096.
 	^ programClass
+]
+
+{ #category : 'accessing' }
+LPFakeKernel >> loader [
+
+	^ loader ifNil: [ loader := LPProgramLoader new ]
+]
+
+{ #category : 'accessing' }
+LPFakeKernel >> loader: aProgramLoader [
+
+	loader := aProgramLoader
 ]
 
 { #category : 'accessing' }
@@ -151,7 +174,11 @@ LPFakeKernel >> run: arguments environment: environment [
 	| stack |
 	stack := self pushArguments: arguments environment: environment.
 	stackLimit := stack - (256 * 1024).
-	program := programClass on: self memory: memory stackPointer: stack.
+	program := self loader
+		           threadOf: handle
+		           kernel: self
+		           memory: memory
+		           stackPointer: stack.
 	^ [
 	  program start.
 	  nil ]

@@ -7,10 +7,14 @@ LPKernelMachine >> fn_pharo_host_enter_user: aHandle _: aStackPointer [
 	Drop what the task was running and call the program's _start in its place. _start does
 	not return; when it does, the kernel ends the process (pharo_user_returned)."
 
-	| programClass |
-	programClass := self loader enter: aHandle.
+	| thread |
+	thread := self loader
+		          threadOf: aHandle
+		          kernel: self
+		          memory: memory
+		          stackPointer: aStackPointer.
 	^ self unwindTaskAndDo: [
-		  (programClass on: self memory: memory stackPointer: aStackPointer) start.
+		  thread start.
 		  self fn_pharo_user_returned ]
 ]
 
