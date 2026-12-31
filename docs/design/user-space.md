@@ -211,7 +211,9 @@ into the same path as the return from a system call.
 
 Design only.
 
-- There is no `fork`: without an MMU a process cannot be copied.
+- There is no `fork`: without an MMU a process cannot be copied. How it
+  could be provided all the same is proposed in
+  [decision 0018](../decisions/0018-fork-without-an-mmu.md).
 - **`vfork`** (`clone` with `CLONE_VM | CLONE_VFORK`). The child shares the
   parent's memory, stack and instance, and the parent waits until the child
   calls `execve` or exits; the kernel does the waiting. What the child

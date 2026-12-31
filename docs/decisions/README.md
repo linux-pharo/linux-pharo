@@ -32,6 +32,7 @@ here by [0010](0010-documentation-lives-here.md).
 | [0015 arch/pharo starts from mainline, not from Linux/Wasm](0015-arch-pharo-starts-from-mainline.md) | Decided |
 | [0016 The method file: final bytecode, the portable encoding always there](0016-the-method-file.md) | Working plan |
 | [0017 Executables: the kernel asks the image to load them](0017-executables-are-loaded-by-the-image.md) | Proposed |
+| [0018 fork without an MMU](0018-fork-without-an-mmu.md) | Proposed |
 
 ## Not decided yet
 
