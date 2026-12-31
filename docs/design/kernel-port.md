@@ -237,11 +237,13 @@ wasm-ld as the fallback for layout.
 
 ## What a shell needs next
 
-Design, with two experiments behind it; none of it is built. A shell reads
-from the terminal, waits there, and has to be stopped when a command it
-started computes without end. The kernel side lacks three things for that:
-input on the console, a reader that sleeps until input comes, and an
-interrupt that reaches a program between two system calls.
+A shell reads from the terminal, waits there, and has to be stopped when a
+command it started computes without end. The kernel side needs three things
+for that: input on the console, a reader that sleeps until input comes, and
+an interrupt that reaches a program between two system calls. **Built**:
+the input, and with it the waiting; the image's half of the interrupt, tried
+with the small kernel. **Not built**: the kernel's entry for that interrupt
+and the program's side of it.
 
 ### Input on the console
 
@@ -268,13 +270,14 @@ interrupt that reaches a program between two system calls.
   64 bytes stopped the whole image until the pipe was closed, and asking
   for one byte at a time left the second byte in the C library's buffer,
   where `waitForData` does not see it, until more input came two seconds
-  later. So for a pipe or a file the image reads all of standard input
-  before it starts the kernel, hands it over as if it had been typed
-  ahead, and ends it with the terminal's end-of-file character, so that a
-  shell that reads commands from a script runs them and ends. A pipe that
-  someone writes to while the kernel runs does not work this way; that
-  needs the VM to read a pipe as it reads a terminal, a candidate for
-  [vm-changes.md](vm-changes.md#candidates).
+  later. So a pipe or a file is not listened to. `INPUT=file` of
+  [tools/boot](../../tools/boot) reads the file to its end before the
+  kernel starts (`/dev/stdin` for a pipe), hands the bytes over as if they
+  had been typed ahead, and ends them with the terminal's end-of-file
+  character, so that a shell that reads commands from a script runs them
+  and ends. A pipe that someone writes to while the kernel runs does not
+  work this way; that needs the VM to read a pipe as it reads a terminal,
+  a candidate for [vm-changes.md](vm-changes.md#candidates).
 - **The mode of the real terminal.** [tools/boot](../../tools/boot) takes
   the terminal out of line mode and turns its echo off for the time of
   the boot (`stty -icanon -echo`, put back at the end), so that each key
@@ -291,7 +294,9 @@ the line discipline, the scheduler finds nothing to run, and the idle task
 waits in `pharo_host_idle()`, which any interrupt ends: the image's
 `raiseInterrupt:` signals the semaphore the idle task waits on, whichever
 device raised it. With input built as above, a reader wakes when a line is
-complete. The check is a `/init` that reads a line and prints it back.
+complete. **Ran**, with an `/init` that prints the lines it reads: two
+lines typed ahead and the end of input; and on a terminal, a line typed 40
+seconds into the boot, a line corrected with backspace, and Ctrl-D.
 
 ### An interrupt for a program that makes no system call
 
@@ -334,15 +339,22 @@ helper process, which is how `signalException:` ends too.
 
 What it takes:
 
-- **The image knows when a task runs user code.** `LPMachine` keeps that
-  per task. The program's side sets it when it enters translated code and
-  clears it when it enters the kernel, in the method that passes a system
-  call on. A device looks at it for the current task: set, and interrupts
-  enabled, means put the call on top; otherwise the interrupt stays
-  pending as today and is delivered where the kernel enables interrupts.
-  The device clears the mark when it puts the call on top, so that a
-  second device does not put another, and the call sets it again when it
-  ends.
+- **The image knows when a task runs user code** (built:
+  `LPMachine>>userCode:`). The mark is the program object, kept per task.
+  The program's side sets it when it enters translated code and clears it
+  when it enters the kernel, in the method that passes a system call on. A
+  device looks at it for the current task: set, and interrupts enabled,
+  means put a call of the program's `interruptedInUserCode` on top;
+  otherwise the interrupt stays pending as today and is delivered where
+  the kernel enables interrupts. The device clears the mark when it puts
+  the call on top, so that a second device does not put another, and the
+  mark is set again when the call has ended. Setting the mark delivers
+  what became pending while it was clear.
+- **A process that waits gets no call** (built). Tried: a call put on top
+  of a process that waits on a `Delay` ends the wait, 491 times of 501. A
+  method of the program that waits in the image clears the mark before it
+  does. When a device finds the task waiting all the same, the clock
+  process tries again every 2 ms.
 - **The kernel gets an entry for it**, `pharo_user_interrupt(sp)`, next to
   `pharo_syscall()`: `irqentry_enter_from_user_mode()`, enable interrupts
   once so that the image delivers what is pending, and
@@ -365,18 +377,19 @@ What it takes:
 The check: a `/init` that sets an alarm for one second and then loops
 without a system call. With the interrupt it ends by the signal and the
 kernel says so; without it the boot runs into its timeout. In
-[checks/small-kernel](../../checks/small-kernel), a task that loops in
-"user code" is switched away from by the timer's handler.
+[checks/small-kernel](../../checks/small-kernel) this runs already: a task
+that loops in "user code" is switched away from by the timer's handler,
+also with a long primitive or a wait in every round of the loop.
 
 If putting a call on top fails in a way the experiment did not show, the
 fallback is way 1, the test at backward jumps.
 
 ### In which order
 
-1. Input for a terminal and for a pipe, with the `/init` that reads a
-   line; `expected-lines.txt` gets its answer.
+1. Input for a terminal and for a file. Done; an `/init` that reads a
+   line, and its answer in `expected-lines.txt`, are still to come.
 2. The call on top of a task in `LPMachine`, with the scenario of the
-   small kernel.
+   small kernel. Done.
 3. `pharo_user_interrupt()` and the program's side, with the `/init` that
    loops under an alarm.
 
@@ -558,7 +571,17 @@ Different from a linker script:
 - `/dev/console` opens the terminal behind the registered console, so
   with `CONFIG_TTY` the console has a tty driver (`ttyPharo`, one line)
   that writes to the image's standard output. Output is not processed
-  (`OPOST` is off). There is no input: a read waits for ever.
+  (`OPOST` is off).
+- What is typed comes with interrupt 1 (`PHARO_IRQ_CONSOLE`). The handler
+  moves characters from the image to the terminal's buffer with
+  `pharo_host_console_read()`, as many as the buffer has room for, and
+  only while the terminal is open and the line discipline has room; until
+  then they stay in the image, and opening the terminal and `unthrottle`
+  raise the interrupt themselves. In the image, `LPKernelMachine` queues
+  what `type:` is given, and a device process waits on the stream named
+  with `input:`. How [tools/boot](../../tools/boot) feeds it, and why a
+  pipe is not listened to, is in
+  [Input on the console](#input-on-the-console).
 - There is no block device.
 
 ### What differs from the design
@@ -580,19 +603,19 @@ Different from a linker script:
 | Halt and restart save the image and quit | Both stop the machine and hand a number to whoever started it | The kernel is translated into an image that is not saved ([tools/boot](../../tools/boot)) |
 | A panic raises an exception or quits the image | It raises an `LPKernelPanic` in the task that panicked | The C functions that were running can then be listed |
 | The initramfs is part of the kernel image | The image hands it over as an initrd | The object that would hold it is assembler |
-| Console input from a process that waits on standard input | No input | Not written yet |
+| Console input from a process that waits on standard input | That for a terminal; a file or a pipe is read to its end before the kernel starts | The VM reads a pipe with `fread()`, which stops the image or holds bytes back |
 
 ### Files
 
 | File | Holds |
 |---|---|
 | `Kconfig`, `Kconfig.debug`, `Makefile`, `Kbuild`, `configs/tiny.config` | The configuration and the bitcode build |
-| `include/asm/host.h` | Every function the kernel asks of the image, with what each promises: console, command line, memory size, initrd, tasks, interrupts, clock and timer, idle, loading and entering a program, halt and panic |
+| `include/asm/host.h` | Every function the kernel asks of the image, with what each promises: console output and input, command line, memory size, initrd, tasks, interrupts, clock and timer, idle, loading and entering a program, halt and panic |
 | `include/asm/current.h`, `irqflags.h` | The running task, a variable; the interrupt flag, three host calls |
 | `include/asm/page.h`, `pgtable.h`, `processor.h`, `ptrace.h`, `thread_info.h`, `elf.h`, `mmu_context.h`, `setup.h`, `unistd.h`, `vmalloc.h` | What asm-generic does not provide; the other headers are `generic-y` |
 | `include/uapi/asm/` | `byteorder.h`, `posix_types.h`, `ptrace.h`, `sigcontext.h`, `unistd.h` (the generic system call table) |
 | `kernel/setup.c` | `setup_arch`, memory, the initrd |
-| `kernel/console.c` | The console and its terminal |
+| `kernel/console.c` | The console, its terminal, and the terminal's input |
 | `kernel/process.c` | Tasks, idling |
 | `kernel/irq.c`, `time.c`, `lib/delay.c` | Interrupts; the clocksource and the clock event; delays |
 | `kernel/reboot.c` | Halt, restart, the panic notifier |
