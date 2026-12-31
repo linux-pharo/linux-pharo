@@ -1,0 +1,262 @@
+# Changes to the VM
+
+What the project adds to the Pharo VM so that it is a better machine for the
+kernel, where in the VM each addition goes, how translated code copes with a
+VM that lacks them, and how the fork stays close to upstream.
+
+State: one change exists locally (a higher JIT literal limit, measured) and
+nothing is published. Everything under "Proposed" is **not verified**. Statements
+under "Verified" were read in the sources of
+[pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm) on its
+default branch `pharo-12` (classes are files in
+[`smalltalksrc/VMMaker`](https://github.com/pharo-project/pharo-vm/tree/pharo-12/smalltalksrc/VMMaker)),
+at commit `bba6d0e`.
+
+Why the VM is changed at all:
+[decision 0006](../decisions/0006-change-the-vm-too.md).
+
+## Where something can be added
+
+| Layer | What it is | JIT support | Code to touch | Suited to |
+|---|---|---|---|---|
+| Inlined-primitive sets | The form of Sista V1 bytecode 248 with the top bit of its second byte set: an operation in the middle of an expression, without a send. Two bits select a set | Has to be written | Interpreter: `StackInterpreter>>callPrimitiveBytecode`. JIT: `StackToRegisterMappingCogit>>genCallPrimitiveBytecode` | Arithmetic and memory access: operations of a few machine instructions |
+| Numbered primitives | Attached to a method; costs one send | Exists when written | Tables in `StackInterpreter class>>initializePrimitiveTable` and `Cogit class>>initializePrimitiveTable`; bodies in `InterpreterPrimitives` or `StackInterpreterPrimitives`; JIT in the `CogObjectRepresentation` hierarchy | Operations where one send does not matter |
+| External plugins | Named primitives, written in C by hand | None | Under `plugins/` | Devices: disk, terminal |
+| JIT limits | Constants fixed when the VM is built | Not applicable | `Cogit class>>initializeMiscConstants`, `CogMethod class>>initialize`; options are passed by `PharoVMMaker>>generate:memoryManager:compilerClass:` | The literal limit, the machine-code size limit |
+
+Verified:
+
+- When the second byte of bytecode 248 is 128 or more, the instruction is an
+  inlined primitive, and `prim >> 13 bitAnd: 3` selects the set. Set 0 is
+  Sista's, set 1 is reserved for Lowcode, sets 2 and 3 are unused
+  (`StackInterpreter>>callPrimitiveBytecode`, and the class comment of
+  Pharo's
+  [`EncoderForSistaV1`](https://github.com/pharo-project/pharo/blob/Pharo14/src/Kernel-BytecodeEncoders/EncoderForSistaV1.class.st)).
+- A released VM executes none of them. The interpreter accepts set 0 only
+  when the build option `SistaVM` is on, and treats everything else as an
+  unknown bytecode; the options passed by `PharoVMMaker` are empty by
+  default, and the generated C of our build has `#define SistaVM 0`. The JIT
+  answers `EncounteredUnknownBytecode` for every set: that is the last line
+  of `StackToRegisterMappingCogit>>genCallPrimitiveBytecode`.
+- The table of numbered primitives ends at 660
+  (`MaxPrimitiveIndex := 660`; 660 itself always fails).
+
+Proposed: the core of the work is the inlined-primitive layer. Take the
+unused set 2 as the instruction set for kernel C. It cannot collide with
+ordinary Pharo methods, and the JIT can emit a few machine instructions in
+the middle of an expression.
+
+## Candidates
+
+In order of expected effect. The "today" column cites single rough
+measurements ([measurements](../measurements.md)); the "expected effect"
+column is not verified.
+
+| Candidate | Today | Layer | On a VM without it | Expected effect |
+|---|---|---|---|---|
+| Linear memory access | A send and five checks (receiver immediate? index a SmallInteger? byte object? size, bounds), about 10 ns | Inlined primitives | The `uint32AtOffset:` family of primitives | Several times faster. Kernel code is dense with loads and stores, so this is the largest effect overall |
+| 32-bit multiply and sign conversion | The product becomes a large integer, about 520 ns. Splitting into 16-bit halves avoids that at four times the instructions | Inlined primitives | The split multiplication | Close to 100 times for multiplication. Small for add-and-wrap, which is already fast |
+| 64-bit arithmetic | Large integers beyond 2^60 | Inlined primitives: pairs of 32-bit halves plus a multiply-high | Large integers | Depends on how often values exceed 2^60; to be measured first |
+| The JIT's literal limit | 60; a method beyond it is interpreted, [measured](../measurements.md#the-jit-literal-limit) at about five times slower on a simple loop | A limit constant | The interpreter | Measured for the loop: raising the limit to 255 removes the slowdown up to 255 literals. For the kernel it depends on how many functions exceed 60 |
+| The JIT's machine-code size limit | 65,535 bytes | A limit constant, and the width of a field in the method header structure | The interpreter | Depends on how many functions exceed it |
+| An interrupt entry | A high-priority process and a flag ([kernel-port.md](kernel-port.md#delivering-interrupts)) | A hook at the interpreter's event check that calls a fixed method | Poll the flag at fixed points | Not speed but shape: closer to a real machine's interrupt |
+| Task switching | A semaphore round trip, about 0.5 microseconds | No change | | Small; boot does not switch often |
+| The frame limit of 56 | Temporaries plus stack | No change; spill to a temp vector | | Not worth it: it reaches into the image's conventions and the size of contexts |
+
+Proposed order: a limit constant first (the smallest change, to settle how a
+change is built, tested and measured; this is the local change), then memory
+access, then multiplication. The order is an
+[open question](../decisions/0006-change-the-vm-too.md#open).
+
+## Proposed instruction set
+
+Not verified; numbering inside set 2 is not assigned. Following the Sista
+set, instruction numbers would be grouped in thousands by argument count.
+
+| Instruction | Operands | Effect |
+|---|---|---|
+| Load 8, 16, 32 bits, unsigned and signed | address | Read linear memory at the address into a SmallInteger; jump to a failure path when out of range |
+| Store 8, 16, 32 bits | address, value | Write to linear memory |
+| Multiply 32 x 32, low half | two values | The low 32 bits of the product |
+| Multiply 32 x 32, high half, unsigned and signed | two values | The high 32 bits; used for 64-bit multiplication and division by constants |
+| Wrap to 32 bits | one value | Same as `bitAnd: 16rFFFFFFFF`; placed after add and subtract |
+| To signed, to unsigned | one value | Map values at or above 2^31 to negative, and back |
+| Disable, enable, test interrupts | none | The machine's "interrupts enabled" state lives in a VM variable |
+
+Linear memory stays a pinned `ByteArray`, registered in a fixed slot known to
+the VM (an entry of the special objects array), so that saving the image
+still saves the kernel's memory. The address check becomes one comparison
+against the registered size.
+
+64-bit values: whether a pair of 32-bit halves or a single SmallInteger
+(while it fits) is faster will be measured. A raw 64-bit value cannot simply
+be kept in a temporary, because the garbage collector scans frame slots and
+expects tagged values.
+
+## What the JIT needs
+
+Verified:
+
+- The JIT emits machine-independent instructions (`CogRTLOpcodes`), which a
+  class per processor turns into machine code (`CogARMv8Compiler` for
+  aarch64, `CogX64Compiler` for x86_64).
+- Loads and stores with a base and an index register exist for 8, 32 and 64
+  bits in both back ends (`MoveXbrRR`, `MoveRXbrR`, `MoveX32rRR`,
+  `MoveRX32rR`, `MoveXwrRR`, `MoveRXwrR`). The 16-bit indexed forms
+  (`MoveX16rRR`, `MoveRX16rR`) are declared but implemented by neither back
+  end; the base-plus-offset forms (`MoveM16rR`, `MoveRM16r`) are implemented
+  by both.
+- `AndCqR` with a constant and three shifts by a constant exist in both.
+  Sign and zero extension from 32 bits fall back to shifts when the processor
+  class has no instruction (`Cogit>>SignExtend32R:R:`).
+- Multiplication exists as `MulR:R:` with `JumpMultiplyOverflow:`, used by
+  the SmallInteger multiplication primitive
+  (`CogObjectRepresentation>>genPrimitiveMultiply`).
+- A search of `CogRTLOpcodes` for a multiply-high instruction found none.
+  The aarch64 back end has a processor-specific `SMULH`.
+- The machine code of today's load primitives is generated by
+  `CogObjectRepresentationForSpur>>genPrimitiveLoad:fromBytesWith:needsToTrap:`;
+  the sequence of checks can be read there.
+
+Proposed:
+
+- The new instructions can probably be composed from existing
+  machine-independent ones, without touching the processor classes. What is
+  added is one generator method per instruction, called from
+  `genCallPrimitiveBytecode`, and the same instruction in the interpreter.
+- Multiply-high is the exception: it needs one addition to each processor
+  class.
+- Generators keep the expression stack in registers and emit a few
+  instructions, in the way
+  `StackToRegisterMappingCogit>>genSpecialSelectorArithmetic` does for `+`
+  and `bitAnd:`.
+
+## Choosing the encoding
+
+The kernel must run on a released VM too.
+
+- The assembling stage of the translator has two encodings: one that uses
+  the new instructions, and the one described in
+  [translation.md](translation.md#lowering-to-sista-v1).
+- When an image starts, it asks the VM whether it has the instructions (a VM
+  parameter, or one primitive that always succeeds). If not, methods are
+  created with the portable encoding.
+- The choice cannot be left to run time: on a VM without the instructions, a
+  method containing one stops with "unknown bytecode".
+
+## Measuring the effect
+
+- Per instruction: two methods assembled with `OCIRBuilder`, a loop that
+  uses the instruction and one that does not, 100,000,000 iterations each on
+  the same VM. The machine is shared, so take the minimum of five runs.
+- Limit constants: a loop in a method with more than 60 literals, on the VM
+  before and after.
+- As a whole: the kernel's boot time ([plan.md](plan.md#what-to-measure))
+  with each encoding.
+- That nothing broke: upstream's tests (`VMMakerTests`) and starting a Pharo
+  image.
+
+## Keeping up with upstream
+
+The rules are in
+[decision 0007](../decisions/0007-pharo-vm-fork-rebased-branch.md). This
+section is about why they fit this code base, and the procedure.
+
+Verified about the upstream sources:
+
+- They are Tonel files, one per class. Methods are ordered: class side
+  first, then instance side, each sorted by selector; extension files
+  (`*.extension.st`) sort all their methods by selector. Upstream checks the
+  order in its tests
+  ([scripts/checkTonelOrder.st](https://github.com/pharo-project/pharo-vm/blob/pharo-12/scripts/checkTonelOrder.st)).
+- The large classes are files of several hundred kilobytes
+  (`StackInterpreter`, `Cogit`, `SpurMemoryManager`).
+- The primitive tables are single literal arrays inside one class-side
+  method each, dense and ordered by number.
+- The repository has 83 extension files. The C generator (Slang) collects
+  every selector a class has (`CCodeGenerator>>addClass:`), so an extension
+  method kept in another package becomes C as long as the package is loaded.
+- The order of packages is in `BaselineOfVMMaker>>baseline:`.
+- The default branch is `pharo-12`, and pull requests target it.
+
+What conflicts, and how to stay out of it (not verified in practice yet):
+
+| Likely conflict | Avoidance |
+|---|---|
+| Adding or changing methods in the large class files | One package of our own (working name `VMMaker-LinuxPharo`) with new classes and extension methods. Upstream files are not touched |
+| The primitive table arrays and their end index | Do not add numbered primitives; use the inlined-primitive layer. If one is unavoidable, install it from a method of our own after the table is built |
+| Class definitions (instance and class variable lists) | New VM variables go into a class of our own |
+| A line inside an existing method (bytecode dispatch, build options, package list) | Add exactly one line that calls our code, in a commit of its own |
+
+The procedure for catching up, meant to become one script:
+
+| Step | Action | Passes when |
+|---|---|---|
+| Fetch | `git fetch upstream pharo-12` | The upstream head is known |
+| Tag | `git tag linux-pharo-<date> linux-pharo`, on the tip before the rebase | The tag points at the old tip |
+| Rebase | `git rebase upstream/pharo-12 linux-pharo` | No conflict; otherwise stop and report the commit |
+| Check order | Run upstream's Tonel order check in the generator image | No violation |
+| Build | See below | A VM is produced |
+| Boot | Start a Pharo image with it and evaluate an expression | An answer comes back |
+| Test | The tests of our package, and upstream's tests for what was touched | All pass |
+| Measure | The per-instruction and limit measurements above | Not slower than last time |
+| Record | Upstream head, branch head, checks passed, numbers | An entry in the [log](../log.md#pharo-vm) |
+
+Some of the maintainer's own open pull requests upstream touch the same
+areas (the checks in the byte-store primitives, a JIT primitive generator,
+context primitives, Slang, the CMake files). Changes kept in our own package
+do not conflict with them; the build files are the exception, so build
+options are passed as arguments rather than edited in.
+
+Candidates for upstream, found on the way (not sent; whether to send them is
+an [open question](../decisions/0007-pharo-vm-fork-rebased-branch.md#open)):
+
+- The download for the generator VM on Linux aarch64 is missing (below).
+- The JIT's literal limit can only be set when the VM is built. The VM has a
+  variable for it (`maxLiteralCountForCompile` in `CoInterpreter`), but
+  nothing outside the simulator sets it; a VM parameter would make it
+  adjustable at run time.
+
+## Building the VM
+
+Verified on Linux aarch64, and recorded as it happened in the
+[log](../log.md#pharo-vm).
+
+Upstream builds in two steps: a Pharo image loads the VM's Smalltalk sources
+and generates C (`cmake/vmmaker.cmake`), and the C is compiled. On Linux
+aarch64 the documented build fails, because the VM it downloads to run the
+generator is not on the server (HTTP 404), and the newest prebuilt VM that is
+there, 10.2.1, is too old for the generator image, which needs 10.3.9 to
+create UUIDs.
+
+The workaround: provide the 10.2.1 VM and a prepared generator image, in
+which `ByteArray>>generateUUIDInPlace` is replaced by a version that fills in
+random bytes before the VM sources are loaded.
+
+```sh
+# SRC: a clone of pharo-vm; BUILD: an empty build directory;
+# GENVM: the launcher of a prebuilt Pharo VM 10.2.1
+cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release \
+  -DGENERATE_PHARO_VM="$GENVM" -DGENERATE_VMMAKER=OFF -DBUILD_BUNDLE=OFF \
+  -DFEATURE_LIB_SDL2=OFF -DFEATURE_LIB_CAIRO=OFF -DFEATURE_LIB_FREETYPE2=OFF \
+  -DFEATURE_LIB_GIT2=OFF -DFEATURE_LIB_ARCHIVE=OFF \
+  -DFEATURE_PLUGIN_SSL=OFF -DFEATURE_PLUGIN_UUID=OFF
+make -C "$BUILD" -j1
+```
+
+Notes: no root access or extra packages were needed beyond cmake, gcc and
+libffi. With `-DBUILD_BUNDLE=OFF` the built VM finds its plugins only when
+its build directory is on `LD_LIBRARY_PATH`. Every `make` regenerates the C.
+The replaced UUID method lives only in the generator image and is not part
+of the VM that is built.
+
+## Not verified
+
+- Why the literal limit is 60, and what raising it does to the use of the
+  code zone and to garbage collection times.
+- Whether a fixed method can be called safely from the interpreter's event
+  check (the interrupt entry).
+- Whether the special objects array has a free slot, and whether using one
+  affects the image format.
+- Whether copying a context chain works for frames compiled by the JIT
+  (needed for `vfork`, see [machine.md](machine.md#exceptions-and-non-local-return)).
