@@ -9,7 +9,7 @@ designs, not to be quoted or compared across machines. Anything that a
 decision depends on will be measured again properly; what is still to be
 measured is listed in [design/plan.md](design/plan.md#what-to-measure).
 
-All of this is from 2026-12-31.
+All of this is from 2026-12-31, except the sections that name another day.
 
 ## Setup
 
@@ -458,6 +458,78 @@ inline with slots 4,820 to 4,866, checked inline with values on the stack
 and late wrap 2,319 to 2,356, instructions without checks with values on
 the stack 2,741, register temporaries 2,252; `mul64` as pairs 17.8 ns,
 native 2.5 ns.
+
+## The machine under the small kernel
+
+2027-01-01, on a rented machine with nothing else running: Linux aarch64, 4
+cores, Debian 13, the project's VM release `linux-pharo-20270101-884efbe`
+(CoInterpreter, heartbeat every 2 ms), Pharo 15 build 394. One run of
+[`checks/small-kernel/measure.sh`](../checks/small-kernel/measure.sh): the
+small kernel of [checks/small-kernel](../checks/small-kernel) on `LPMachine`
+([src/LinuxPharo-Machine](../src/LinuxPharo-Machine)). They were taken to
+choose how `arch/pharo` asks the image for tasks, interrupts and time.
+
+Tasks:
+
+| | ns |
+|---|---|
+| One switch between two processes through semaphores, nothing else | 123 |
+| The same with `resume` and `suspend` | 122 |
+| One switch through `schedule()` of the small kernel | 520 |
+| One process that swaps chains of contexts instead (not taken) | 1,638 |
+
+Interrupts, with the flag that enables them kept in the image (a receiver
+variable) and kept in the kernel's memory. The empty loop is 7.5 ns a round
+and is included:
+
+| | Flag in the image | Flag in memory |
+|---|---|---|
+| Save and restore the flag, interrupts disabled | 7.8 ns | 7.8 ns |
+| Save and restore the flag, interrupts enabled (looks for pending ones) | 7.7 ns | 9.6 ns |
+| Disable, raise, enable, run an empty handler | 120 ns | 366 ns |
+
+Kept in the image, the flag costs no more than a variable in memory, and
+how an interrupt is delivered can change without compiling the kernel
+again. That is what `arch/pharo` uses.
+
+Time:
+
+| | |
+|---|---|
+| Read the clock | 40 ns |
+| Arm the timer for later than it is armed for | 44 ns |
+| From raising an interrupt to its handler, idle kernel | median 1 µs, 99% 2 µs, max 13 µs |
+| The same, kernel in a loop that enables interrupts each round | median 0 µs, max 2 µs |
+| The same, kernel in a loop that only jumps back, `preemptive: true` | median 0 µs, max 3 µs |
+| From the timer's deadline to its handler, a timer every 1 ms | median 1.6 ms, 90% 2.0 ms, max 2.1 to 2.6 ms |
+| The same, a timer every 100 µs | median 2.1 ms, max 2.8 ms |
+
+**The timer is late by up to one heartbeat of the VM.** A process that
+waits on a `Delay` wakes only when the VM's heartbeat (2 ms, VM parameter
+26) next looks at the time, whatever the delay was. It is the same for the
+image alone, without `LPMachine`: `Delay forMilliseconds: 10`, 500 times,
+took 8.3 seconds instead of 5. Time itself does not drift, because the
+kernel reads the clock directly; a tick only arrives late. This is why
+`arch/pharo` is to run with `HZ=100` and without a periodic tick while
+idle.
+
+CPU time of the VM process, from `/proc/self/stat`:
+
+| | CPU used | In |
+|---|---|---|
+| The image alone, doing nothing | 320 ms | 5 s |
+| The image alone, `Delay forMilliseconds: 10`, 500 times | 1,250 ms | 8.3 s |
+| Three tasks of the small kernel that wake every 100 ms | 160 ms | 5 s |
+| The same, every 10 ms | 1,740 ms | 5 s |
+| The same, every 1 ms | 13,530 ms | 10.8 s |
+
+A kernel that sleeps for 100 ms at a time uses no more than the image does
+alone. Short sleeps are expensive: at 1 ms the VM uses more than one core. A reading of the
+VM's source that has not been checked by measurement:
+`ioRelinquishProcessorForMicroseconds` in `heartbeat.c` decides how long to
+sleep from a clock that only the heartbeat advances, and once the deadline
+has passed by that clock it returns at once until the heartbeat delivers
+the signal.
 
 ## What was read, and what was not
 

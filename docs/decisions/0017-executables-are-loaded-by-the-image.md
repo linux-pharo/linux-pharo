@@ -17,7 +17,7 @@ An executable file is therefore whatever the image can turn into methods.
 Three forms were on the table:
 
 1. **A method file**: the translator's output, produced at build time
-   (decision 0016, [images.md](../design/images.md)). The
+   ([decision 0016](0016-the-method-file.md), [images.md](../design/images.md)). The
    design so far named this one.
 2. **LLVM bitcode**: translated when the program is started. The image that
    runs the kernel must then hold the translator, the FFI and libLLVM.
@@ -34,7 +34,7 @@ What exists today decides part of it. The kernel is translated in the same
 image that runs it ([tools/boot](../../tools/boot)), so the translator is
 always there. The method file exists for whole programs with their own
 memory; the kind that is loaded at an address chosen at run time is
-reserved and not designed (decision 0016).
+reserved and not designed ([decision 0016](0016-the-method-file.md)).
 
 ## Decision
 
@@ -160,7 +160,7 @@ a class serves one process.
 ## Open
 
 - The executable kind of the method file: the name and layout of its
-  relocation section (decision 0016 reserves kind 1).
+  relocation section ([decision 0016](0016-the-method-file.md) reserves kind 1).
 - How the image identifies a file it has loaded before without reading all
   of it (a hash in the header of a method file would do; bitcode has none).
 - When a cached class is dropped.

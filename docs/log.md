@@ -509,6 +509,36 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
   entries were moved in.
 - No build script, no `versions.lock`, no code yet.
 
+### 2027-01-01
+
+- **`build.sh` and `versions.lock`**: one script fetches the kernel fork,
+  llvm2pharo, the VM and the image at the versions the file names, builds
+  and boots, and checks the boot log for the lines of
+  `tools/boot/expected-lines.txt`. On a rented machine that had nothing
+  (16 arm64 cores) the whole of it took 99 seconds, 51 of them the kernel's
+  build, and found every line up to "Run /sbin/init as init process".
+- **The machine under the kernel was written before the kernel needed
+  it.** `LPMachine` (`src/LinuxPharo-Machine`) gives tasks, interrupts, a
+  clock, a timer, idling and stopping, and
+  [checks/small-kernel](../checks/small-kernel) holds a kernel of 230 lines
+  that is not Linux and asks for the same things, with 17 tests. When
+  `arch/pharo` reached `rest_init`, Linux ran its kernel threads and its
+  timer on it at the first attempt. Numbers:
+  [measurements](measurements.md#the-machine-under-the-small-kernel).
+  Found on the way:
+  - The flag that enables interrupts costs the same kept in the image as
+    kept in the kernel's memory (7.8 ns to save and restore), so it lives
+    in the image, where the way interrupts are delivered can change
+    without compiling the kernel again.
+  - One process that swaps chains of contexts, instead of one process per
+    task, works and is 13 times slower per switch (1,638 ns against 123).
+  - A timer arrives up to 2 ms late: a process waiting on a `Delay` wakes
+    only at the VM's heartbeat. Not solved; the kernel is to run with
+    `HZ=100` and without a tick while idle.
+  - Saving the image while the kernel runs, closing it and opening it
+    again works: the kernel goes on, and its clock leaves out the time the
+    image was closed.
+
 ## linux
 
 Repository: <https://github.com/linux-pharo/linux>, a fork of
