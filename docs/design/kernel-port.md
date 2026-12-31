@@ -127,6 +127,10 @@ If measurements show interrupts arriving too late during long kernel loops,
 the same instructions go into the backward jumps of kernel code. If that is
 still not enough, switch to design 1.
 
+For a user loop the choice is a fourth way, which needs no inserted
+instructions:
+[An interrupt for a program that makes no system call](#an-interrupt-for-a-program-that-makes-no-system-call).
+
 ## Tasks and switching
 
 - One task is one `Process` and one `Semaphore`. `__switch_to` calls the
@@ -230,6 +234,151 @@ The kernel's linker script orders sections and defines their boundary
 symbols. Here the translator does that from the section order table above
 ([translation.md](translation.md#layout-the-translator-as-linker)), with
 wasm-ld as the fallback for layout.
+
+## What a shell needs next
+
+Design, with two experiments behind it; none of it is built. A shell reads
+from the terminal, waits there, and has to be stopped when a command it
+started computes without end. The kernel side lacks three things for that:
+input on the console, a reader that sleeps until input comes, and an
+interrupt that reaches a program between two system calls.
+
+### Input on the console
+
+- **In the image**, one more device: a process above the tasks' priority
+  that waits for standard input, takes what is there into a queue and
+  raises interrupt 1 (`PHARO_IRQ_CONSOLE`). It waits with
+  `Stdio stdin waitForData`, which gives the file descriptor to the VM's
+  event loop and blocks only this process.
+- **In the kernel**, the tty driver gets a handler for that interrupt. It
+  calls a new host function, `pharo_host_console_read(buf, size)`, which
+  copies up to `size` queued bytes and answers how many, hands them to the
+  terminal with `tty_insert_flip_string()` and `tty_flip_buffer_push()`,
+  and repeats until the queue is empty. It takes no more than the
+  terminal's buffer has room for; what is left stays in the image, and the
+  driver's `unthrottle` raises the interrupt again.
+- **Measured** (Pharo 15, the project's VM, Linux arm64), with a terminal
+  as standard input and another process of the image counting every 10 ms:
+  the counter went on during the wait, two bytes written after some
+  seconds were read at once as two bytes, and a Ctrl-D arrived as the
+  byte 4 ([experiments/stdin](../../experiments/stdin/stdin.st)). The VM reads a terminal with a `read()` that does not block and
+  without the C library's buffer (`sqFileReadIntoAt` in the file plugin).
+- **Standard input that is not a terminal** (a pipe, a file) is different
+  in the VM: it is read with `fread()`. Measured with a pipe: asking for
+  64 bytes stopped the whole image until the pipe was closed, and asking
+  for one byte at a time left the second byte in the C library's buffer,
+  where `waitForData` does not see it, until more input came two seconds
+  later. So for a pipe or a file the image reads all of standard input
+  before it starts the kernel, hands it over as if it had been typed
+  ahead, and ends it with the terminal's end-of-file character, so that a
+  shell that reads commands from a script runs them and ends. A pipe that
+  someone writes to while the kernel runs does not work this way; that
+  needs the VM to read a pipe as it reads a terminal, a candidate for
+  [vm-changes.md](vm-changes.md#candidates).
+- **The mode of the real terminal.** [tools/boot](../../tools/boot) takes
+  the terminal out of line mode and turns its echo off for the time of
+  the boot (`stty -icanon -echo`, put back at the end), so that each key
+  arrives at once and the kernel's line discipline does the editing and
+  the echo. The terminal's own output processing stays on, which is why
+  the kernel's stays off (`OPOST`), and so does its interrupt key: Ctrl-C
+  ends the VM. Handing Ctrl-C to the kernel instead comes after the next
+  part works.
+
+### Waiting for input
+
+Nothing new is needed in `arch/pharo`. A `read` on the terminal sleeps in
+the line discipline, the scheduler finds nothing to run, and the idle task
+waits in `pharo_host_idle()`, which any interrupt ends: the image's
+`raiseInterrupt:` signals the semaphore the idle task waits on, whichever
+device raised it. With input built as above, a reader wakes when a line is
+complete. The check is a `/init` that reads a line and prints it back.
+
+### An interrupt for a program that makes no system call
+
+Today an interrupt arrives only where the kernel enables interrupts
+([As built](#interrupts)), so a program that loops without a system call
+keeps the machine: no tick, no other task, and no signal reaches it. Four
+ways to end that:
+
+1. The translator puts a test of a flag at the backward jumps of user
+   code ([Delivering interrupts](#delivering-interrupts)). Every loop of
+   every program pays for the test, the programs have to be translated
+   for it, and the flag is in another object than the program.
+2. The device's process calls the handler itself
+   (`LPMachine>>preemptive:`). The handler then runs in the wrong
+   process and cannot switch tasks, which is the one thing wanted here.
+3. The VM calls a method at its own event checks. It needs a VM change.
+4. **The device's process puts a call on top of the task's process.**
+   When the device runs, the task's process is preempted: it stands at a
+   backward jump or at the entry of a method, the places where the VM
+   switches processes. The device suspends it, makes a new context whose
+   sender is the context the task stood in, and resumes it. The task then
+   runs the kernel's interrupt entry as an ordinary call on top of what it
+   was doing, in its own process, so the handler can switch tasks, and
+   afterwards goes on where it stood. Nothing is paid while no interrupt
+   comes, and neither the translator nor the VM changes.
+
+The choice is 4, for user code only. Pharo does the same to signal an
+exception in another process (`Process>>signalException:`). **Tried**: a
+process in a JIT-compiled loop that checks a sum it computes, and a
+process above it that put a call on top of it whenever a delay of 1 ms
+ended ([experiments/call-on-top](../../experiments/call-on-top/inject.st)).
+Two runs of 6 seconds: 2,039 and 2,417 calls, every one ran exactly once,
+and all 20,617 and 33,817 sums were right. In the second run one call
+landed on top of another that had not finished; the experiment does
+nothing against that, and the mark described below does. One detail decides whether it works: the new context must not
+return to the one below it, because a context that was preempted expects
+no value, and a return would push one. The call ends by putting the
+context it interrupted back as the process's suspended context, from a
+helper process, which is how `signalException:` ends too.
+
+What it takes:
+
+- **The image knows when a task runs user code.** `LPMachine` keeps that
+  per task. The program's side sets it when it enters translated code and
+  clears it when it enters the kernel, in the method that passes a system
+  call on. A device looks at it for the current task: set, and interrupts
+  enabled, means put the call on top; otherwise the interrupt stays
+  pending as today and is delivered where the kernel enables interrupts.
+  The device clears the mark when it puts the call on top, so that a
+  second device does not put another, and the call sets it again when it
+  ends.
+- **The kernel gets an entry for it**, `pharo_user_interrupt(sp)`, next to
+  `pharo_syscall()`: `irqentry_enter_from_user_mode()`, enable interrupts
+  once so that the image delivers what is pending, and
+  `irqentry_exit_to_user_mode()`, which reschedules and sets up signals
+  exactly as the way out of a system call does. `sp` is the program's
+  stack pointer at that moment, where a signal frame goes. The image then
+  runs the handlers of signal frames as it does after a system call.
+- **The stack.** The kernel side of the call runs on the task's kernel
+  stack, like a system call. A signal frame is written below the
+  program's stack pointer, and translated code keeps nothing there: an
+  `alloca` moves the pointer down before the space is used
+  (`L2PFunctionCompiler>>emitAlloca:` in llvm2pharo). It moves it with a
+  read, arithmetic on small integers and a store, and the VM switches
+  processes at none of these, so a program is never preempted with the
+  pointer half changed; the pending interrupts rely on the same property.
+- **In kernel code nothing changes.** The kernel is not preemptible, and
+  it enables interrupts often enough; putting a call on top of kernel
+  code is not planned.
+
+The check: a `/init` that sets an alarm for one second and then loops
+without a system call. With the interrupt it ends by the signal and the
+kernel says so; without it the boot runs into its timeout. In
+[checks/small-kernel](../../checks/small-kernel), a task that loops in
+"user code" is switched away from by the timer's handler.
+
+If putting a call on top fails in a way the experiment did not show, the
+fallback is way 1, the test at backward jumps.
+
+### In which order
+
+1. Input for a terminal and for a pipe, with the `/init` that reads a
+   line; `expected-lines.txt` gets its answer.
+2. The call on top of a task in `LPMachine`, with the scenario of the
+   small kernel.
+3. `pharo_user_interrupt()` and the program's side, with the `/init` that
+   loops under an alarm.
 
 ## As built
 

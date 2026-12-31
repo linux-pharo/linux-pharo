@@ -233,11 +233,11 @@ handler yet.
 - Linux/Wasm delivers signals the same way, from its host
   ([`signal.c`](https://github.com/joelseverin/linux/blob/wasm-7.0/arch/wasm/kernel/signal.c)).
 
-**Not designed in detail:** a signal for a program that loops without making
-a system call. The plan is the one for interrupts
-([kernel-port.md](kernel-port.md#delivering-interrupts)): the translator
-puts a test of a flag at the backward jumps of user code, and the test leads
-into the same path as the return from a system call.
+**Designed, not built:** a signal for a program that loops without making
+a system call. It comes with the interrupt for such a program
+([kernel-port.md](kernel-port.md#an-interrupt-for-a-program-that-makes-no-system-call)):
+a call put on top of the program's process enters the kernel, and its way
+out is the same path as the return from a system call.
 
 ## vfork, clone and execve
 
