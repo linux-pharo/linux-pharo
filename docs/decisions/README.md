@@ -30,6 +30,7 @@ here by [0010](0010-documentation-lives-here.md).
 | [0013 What spans repositories lives in the entry repository](0013-shared-tooling-lives-in-the-entry-repository.md) | Decided |
 | [0014 Where heavy work runs](0014-where-heavy-work-runs.md) | Decided |
 | [0015 arch/pharo starts from mainline, not from Linux/Wasm](0015-arch-pharo-starts-from-mainline.md) | Decided |
+| [0017 Executables: the kernel asks the image to load them](0017-executables-are-loaded-by-the-image.md) | Proposed |
 
 ## Not decided yet
 
