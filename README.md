@@ -71,10 +71,10 @@ Works today:
 
 Does not work yet:
 
-- Booting to the end. The kernel runs its initcalls and then finds no init
-  to run: it has no root file system yet, and user programs are not
-  connected to it. A small init runs so far only against a stand-in for
-  the kernel ([user space](docs/design/user-space.md)).
+- More user space than a small `/init` without a C library, which the
+  kernel starts from its initramfs and which prints and exits
+  ([user space](docs/design/user-space.md)). No C library, no shell, no
+  second process, no input from the console yet.
 - Speed. The translated test functions run 10 to 100 times slower than the
   WebAssembly reference.
 - Any VM instruction for the kernel. The VM changes so far are a limit

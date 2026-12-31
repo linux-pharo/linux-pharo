@@ -657,3 +657,18 @@ the tag `v7.4`.
   `LPMachine`. "0K kernel code" is right: code is not in memory.
 - [tools/boot](../tools/boot) holds the scripts: build a kernel, boot a
   built one, and do both on a machine that has nothing yet.
+- **A small init runs: reached**, on the first boot that had both halves.
+  Four commits on the kernel side: room for a user program's `pt_regs` in
+  every task, the system call entry (`pharo_syscall()`, the generic table
+  with `ARCH_HAS_SYSCALL_WRAPPER`, `GENERIC_ENTRY`), signal frames, and
+  the loader of executables, which has no parser and asks the image. On
+  the image side `LPProgramLoader` reads bitcode, translates it for the
+  address the kernel allocated, and `LPUserProgram` passes system calls
+  on. 6,878 functions, none stubbed, built in 53 s and booted in 22 s on
+  16 rented arm64 cores. The output is in
+  [user-space.md](design/user-space.md); it ends in "Attempted to kill
+  init!", because the program exits. Found on the way:
+  - A class method called `compiler` cannot be loaded: it replaces what
+    the system asks a class for when it compiles the class's methods.
+  - `tinyconfig` turns off the loader although it defaults to on, so
+    `arch/pharo/configs/tiny.config` names it.

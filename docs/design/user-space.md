@@ -4,13 +4,28 @@ The contract between a user program and the kernel on this machine: how a
 system call is made, where a program's memory is, how a program starts and
 ends, and how `vfork`, `execve` and signals are meant to work.
 
-**What has run** (2027-01-01): a small `/init` without a C library,
-translated and started against a stand-in for the kernel that answers
-`write` and `exit` ([tools/user](../../tools/user)). **Nothing on this page
-has run under the real kernel**, which does not yet reach its first user
-program; the kernel side described here is being written. Where a section
-is design only, it says so. The choice of executable format and its reasons
-are in [decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md).
+**What has run** (2027-01-01): a small `/init` without a C library
+([tools/user/init.c](../../tools/user/init.c)), as the first program of
+the real kernel. The kernel unpacks the initramfs, `execve` hands the file
+to the image, the image translates it and calls `_start`, and the program's
+`write` and `exit` system calls go through `pharo_syscall()`:
+
+```
+Run /init as init process
+init: hello from user space
+init: argument /init
+init: environment HOME=/
+init: environment TERM=linux
+init: lines printed 3
+Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
+```
+
+The same program runs without a kernel against a stand-in that answers a
+few system calls ([tools/user](../../tools/user)), which is how a program is
+tried quickly. **Signals, `vfork`, `clone` and a second `execve` have not
+run**; where a section is written but not run, or design only, it says so.
+The choice of executable format and its reasons are in
+[decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md).
 
 ## The picture
 
@@ -120,19 +135,28 @@ What `execve` does, in `arch/pharo/kernel/binfmt.c` and the image:
    (`pharo_host_exec_probe`). The image answers whether it can load a file
    that starts like this. If not, `execve` goes on to the next format.
 2. The loader reads the whole file and hands it over
-   (`pharo_host_exec_load`). The image finds or makes the class and answers
-   a handle, and the size and alignment of the program's variables.
+   (`pharo_host_exec_load`). The image reads the program, unless it has
+   read the same bytes before, and answers a handle, and the size and
+   alignment of the program's variables. The handle names this loading,
+   not the file: loading the same file again gives another one.
 3. The old program is given up (`begin_new_exec`). From here on a failure
    kills the process.
 4. The loader allocates the variables and the stack, and tells the image
-   where the variables are (`pharo_host_exec_place`). The image writes
-   their initial contents there.
+   where the variables are (`pharo_host_exec_place`). The image finds or
+   makes the class for that address (today the translated methods hold
+   absolute addresses, so a class serves one address) and writes the
+   variables' initial contents there.
 5. The loader writes the arguments to the top of the stack and records the
    handle and the stack pointer (`start_thread`).
 6. On the way out of the system call, the kernel asks the image to enter
-   the program (`pharo_host_enter_user`). The image drops everything the
-   task was running, makes an instance of the class with that stack
-   pointer, and calls `_start`.
+   the program (`pharo_host_enter_user`). The image forgets the handle,
+   drops everything the task was running, makes an instance of the class
+   with that stack pointer, and calls `_start`.
+
+In the image this is `LPProgramLoader` and an extension of
+`LPKernelMachine` ([src/LinuxPharo-User](../../src/LinuxPharo-User)). When
+`execve` fails between steps 2 and 6, the handle stays in the image; nothing
+tells the image to drop it yet.
 
 The first program, `/init`, is started by a kernel thread, not by a system
 call; the thread's function returns and the same step 6 follows.
@@ -170,7 +194,13 @@ here it is an argument. `_start` must not return.
 
 `exit` and `exit_group` end in the kernel's `do_exit`, which does not
 return; the task's process in the image is ended with the task. A `_start`
-that returns is an error of the program and the task is killed.
+that returns is an error of the program: the image tells the kernel
+(`pharo_user_returned`), and the process ends with `SIGILL`, as after a
+jump to an address that holds no code.
+
+A function of the program that could not be translated stops the whole
+machine when it is called, with the function's name. It should end only the
+process; that is not done yet.
 
 ## The thread pointer
 
@@ -185,7 +215,9 @@ void __pharo_set_tp(unsigned long tp);
 
 ## Signals
 
-Written, not run.
+Written on both sides (`arch/pharo/kernel/signal.c`,
+`LPUserProgram>>runSignalHandlers`), not run: no program has installed a
+handler yet.
 
 - The kernel cannot make user code continue somewhere else. When a handler
   has to run, the kernel writes a frame to the user stack (the handler's
@@ -245,8 +277,9 @@ Added to the services in
 | `pharo_host_enter_user(handle, sp)` | Drop what the task was running, make an instance, call `_start`. Does not return |
 
 And three C functions of the kernel that the image calls: `pharo_syscall`,
-`pharo_signal_frame`, and `pharo_ret_to_user` (the way to user code for a
-task that did not come through a system call).
+`pharo_signal_frame`, and `pharo_user_returned` (`_start` came back). A
+fourth, `pharo_ret_to_user`, is called inside the kernel: it is the way to
+user code for a task that did not come through a system call.
 
 ## Open
 
@@ -257,5 +290,8 @@ task that did not come through a system call).
   remembered context ([translation.md](translation.md#the-hard-parts-of-c)).
 - How much stack a program gets, and whether the limit follows
   `RLIMIT_STACK`.
-- A console that user programs can open (`/dev/console` needs a terminal
-  driver, not only the kernel's console).
+- Input from the console. `/dev/console` is a terminal that writes; a read
+  from it waits for ever.
+- Dropping a handle when `execve` fails after the image has loaded the
+  file, and ending only the process when a function that could not be
+  translated is called.

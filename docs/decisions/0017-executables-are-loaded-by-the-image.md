@@ -57,7 +57,8 @@ fails with `ENOEXEC` as for any unknown file.
 
 **The image keeps what it loaded**, keyed by the content of the file: one
 class per program. Starting the same program again makes a new instance,
-not new methods. A program whose class is already in the image when the
+not new methods. The handle the kernel gets names one loading, not the
+file, so that two tasks loading the same file do not share it. A program whose class is already in the image when the
 kernel boots is the same thing prepared earlier; form 3 above is this cache
 filled at build time, not a third format.
 
@@ -81,9 +82,12 @@ a class serves one process.
 - **The small init runs soonest this way.** Nothing new has to exist: a
   program compiled by clang for the borrowed triple
   ([0005](0005-borrow-the-wasm32-triple.md)) is already an executable.
-  Tried without a kernel: [tools/user](../../tools/user) translates a small
-  `/init` at a given address and runs it against a stand-in that answers
-  `write` and `exit`.
+  Built as proposed, with bitcode only, it ran: on 2027-01-01 the kernel
+  started a small `/init` from its initramfs
+  ([user-space.md](../design/user-space.md)). What was built differs from
+  the text above in one place: until code is independent of where the
+  variables are, the image keeps one class per file and address, and a
+  program started again at another address is translated again.
 - **busybox needs the shared class.** A shell starts the same binary again
   for almost every command. With addresses written into methods, every
   start would build some thousand methods again and run them cold; with
