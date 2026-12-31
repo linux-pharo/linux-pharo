@@ -1,0 +1,100 @@
+# Layout rules for the whole Linux/Wasm kernel as one module, for counting it with
+# llvm2pharo (scripts/report.sh linked.bc linux-wasm.sections). They stand in for the
+# port's linker script: the order of the sections and the symbols at their borders.
+# The format is L2PModuleCompiler>>layoutFile: in llvm2pharo.
+#
+# Code has no addresses on this machine (a function is a method), so the symbols
+# around text sections all get the same address and describe empty ranges.
+sym _stext
+sym __sched_text_start
+sym __sched_text_end
+sym __lock_text_start
+sym __lock_text_end
+sym __cpuidle_text_start
+sym __cpuidle_text_end
+sym _etext
+sym _sinittext
+sym _einittext
+
+align 4096
+sym __start_rodata
+sec .rodata*
+sec .data..ro_after_init
+sym __start___ex_table
+sec __ex_table
+sym __stop___ex_table
+sym __start_notes
+sec .note*
+sym __stop_notes
+sym __start___param
+sec __param
+sym __stop___param
+sym __start___modver
+sec __modver
+sym __stop___modver
+sec .modinfo
+sym __end_rodata
+
+align 4096
+sym __init_begin
+sec .init.data
+sec .init.rodata
+sym __setup_start
+sec .init.setup
+sym __setup_end
+sym __initcall_start
+sec .initcallearly.init
+sym __initcall0_start
+sec .initcall0*.init
+sym __initcall1_start
+sec .initcall1*.init
+sym __initcall2_start
+sec .initcall2*.init
+sym __initcall3_start
+sec .initcall3*.init
+sym __initcall4_start
+sec .initcall4*.init
+sym __initcall5_start
+sec .initcall5*.init
+sec .initcallrootfs.init
+sym __initcall6_start
+sec .initcall6*.init
+sym __initcall7_start
+sec .initcall7*.init
+sym __initcall_end
+sym __con_initcall_start
+sec .con_initcall.init
+sym __con_initcall_end
+sec .exitcall.exit
+sym __initramfs_start
+sym __initramfs_size
+align 4096
+sym __per_cpu_start
+sec .data..percpu*
+sym __per_cpu_end
+sym __init_end
+
+align 4096
+sym _sdata
+sym init_stack
+sec .data..cacheline_aligned
+sec .data..once
+sec .data..do_once
+sec .ref.data
+sym __sched_class_highest
+sec __stop_sched_class
+sec __dl_sched_class
+sec __rt_sched_class
+sec __fair_sched_class
+sec __idle_sched_class
+sym __sched_class_lowest
+sec .data*
+sym _edata
+
+align 4096
+sym __bss_start
+sec .bss*
+sym __bss_stop
+
+# jiffies is the low half of jiffies_64; the linker script says so.
+alias jiffies jiffies_64
