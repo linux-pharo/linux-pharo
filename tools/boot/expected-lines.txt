@@ -1,0 +1,6 @@
+# What the boot log has to contain, one text per line, compared as plain
+# text anywhere in a line. build.sh checks them after the boot, and so does
+# .github/workflows/boot.yml. When the kernel gets further, add the line
+# that shows it.
+Linux version
+Kernel command line:

@@ -1,4 +1,13 @@
 # The combination of versions that worked. Plain KEY=value lines.
+# build.sh fetches exactly these; .github/workflows/boot.yml checks that they
+# still boot together.
 # PHARO_VM_REF is what .github/workflows/vm.yml builds when this file changes.
 PHARO_VM_REF=884efbed9c128b12c2a3049cabce9710d9518b50
 PHARO_VM_RELEASE=linux-pharo-20270101-884efbe
+# linux-pharo/linux, branch pharo-7.4, on top of v7.4.
+LINUX_REF=e9fd34d50f08cb29ff6ede426ad91182aa01085c
+# linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
+# (scripts/pharo-version), which is the image the kernel boots in for now.
+LLVM2PHARO_REF=23ce058db79b3f956ddd9b66c235a7506719de17
+# The major version of clang and libLLVM.
+CLANG_VERSION=21
