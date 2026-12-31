@@ -6,4 +6,7 @@ Linux version
 Kernel command line:
 VFS: Finished mounting rootfs
 clocksource: Switched to clocksource pharo
-Run /sbin/init as init process
+Unpacking initramfs
+Run /init as init process
+init: hello from user space
+init: lines printed 3

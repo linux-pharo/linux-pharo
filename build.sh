@@ -7,8 +7,10 @@
 #   fetch   get what versions.lock names: the kernel fork and llvm2pharo at
 #           their commits, the Pharo VM release, the Pharo image
 #   build   compile the kernel to vmlinux.bc (tools/boot/build.sh)
-#   boot    translate it, call start_kernel (tools/boot/boot.sh), keep the
-#           console in WORK/boot.log and check it for the lines listed in
+#   boot    compile the small init and pack it into an initramfs
+#           (tools/user/build.sh), translate the kernel, call start_kernel
+#           with that initramfs (tools/boot/boot.sh), keep the console in
+#           WORK/boot.log and check it for the lines listed in
 #           tools/boot/expected-lines.txt
 #
 #   --local   do not fetch the sources: use the clones next to this
@@ -18,6 +20,7 @@
 #   LINUX_SRC     with --local, the kernel checkout     (default: ../linux)
 #   LLVM2PHARO    with --local, the llvm2pharo checkout (default: ../llvm2pharo)
 #   PHARO_VM      a Pharo VM launcher to use instead of the release
+#   INITRD        a cpio archive to boot with instead of the small init
 #   BOOT_TIMEOUT  seconds after which the boot is stopped (default: 600)
 #   JOBS          parallel jobs of the kernel's build (default: all CPUs)
 #
@@ -164,11 +167,29 @@ build() {
 	echo "built vmlinux.bc in $(( $(date +%s) - started )) s"
 }
 
+# The root file system the kernel unpacks: /dev/console and /init.
+make_initrd() {
+	[ -z "${INITRD:-}" ] || return 0
+	need gcc
+	find_clang
+	case "$LLVM" in
+		1) clang=clang ;;
+		-*) clang=clang$LLVM ;;
+		*) clang=${LLVM}clang ;;
+	esac
+	[ -e "$LINUX_SRC/scripts/gen_init_cpio.c" ] || stop "no kernel in $LINUX_SRC: run '$0 fetch' first"
+	CLANG=$clang HOSTCC=gcc LINUX=$LINUX_SRC "$HERE/tools/user/build.sh" "$WORK/user" > /dev/null ||
+		stop "the small init did not build"
+	INITRD=$WORK/user/initramfs.cpio
+}
+
 boot() {
 	need timeout
 	find_libllvm
 	[ -e "$WORK/build/vmlinux.bc" ] || stop "no kernel in $WORK/build: run '$0 build' first"
 	[ -x "$PHARO_VM" ] || stop "no Pharo VM at $PHARO_VM: run '$0 fetch' first"
+	make_initrd
+	export INITRD
 	# The boot's own exit status is not judged: until the
 	# kernel boots to the end it stops with an error at some point, and
 	# what counts is how far it got.
