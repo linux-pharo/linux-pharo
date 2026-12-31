@@ -1,14 +1,17 @@
 # 0018 fork without an MMU
 
 - Date: 2027-01-01
-- Status: Proposed
-- Decided by: not decided; proposed while the stages after the shell were
-  planned ([plan](../design/plan.md#after-the-shell))
+- Status: Working plan, option 3 (to be confirmed by its checks 2 to 4)
+- Decided by: two of three independent reviews; the third chose option 2
+  (the maintainer delegates choices of this kind to them)
 
-## What is to be decided
+## What was decided
 
-How this Linux gets `fork`. There are four options. The proposal is
+How this Linux gets `fork`. There are four options. The choice is
 option 3, "copy at fork, exchange at the switch", as a working plan.
+The review that disagreed chose option 2, because its cost at a switch does
+not grow with the memory of the process, which matters where a parent and a
+child take turns through a pipe.
 
 Choosing it accepts three things:
 
@@ -301,7 +304,7 @@ Mode Linux is the model for the kernel's side
   written for a kernel without an MMU
   ([plan](../design/plan.md#after-the-shell)).
 
-## Recommendation
+## Decision
 
 **Option 3**, as a working plan, to be confirmed by its checks 2 to 4.
 
@@ -320,15 +323,28 @@ Mode Linux is the model for the kernel's side
 - Option 4 is where to go if option 3 fails, and nothing built for
   option 3 on the image's side is lost by going there.
 
-Two smaller choices come with it, and are proposed the same way:
+Two smaller choices come with it:
 
-- **The child runs first.** It halves what a `fork` followed by `execve`
-  costs. The kernel at hand has no setting for it (no `child_runs_first`
-  was found under `kernel/` and `include/`). Whether the port can arrange
-  it is open; if not, the parent-first figures apply.
+- **The child runs first** (three of three reviews). It halves what a
+  `fork` followed by `execve` costs. The kernel at hand has no setting for
+  it (no `child_runs_first` was found under `kernel/` and `include/`). The
+  way to try first is the wait that `vfork` already has
+  (`wait_for_vfork_done()` in `kernel/fork.c`): the parent sleeps until the
+  child calls `execve`, exits, or is switched away from for the first time.
+  The last of the three is what keeps a child that waits for its parent
+  from hanging both. A boot parameter turns it off. If it cannot be done,
+  the parent-first figures apply, and nothing becomes wrong.
 - **The copy takes Arrays, blocks and exceptions along**, as the
   experiment's copier does, and does not rely on the Smalltalk side of a
   user program being written without blocks.
+
+## What comes first
+
+The half in the kernel has not been tried under any option, and it can
+still overturn the choice. So the next step is the smallest program without
+a C library that forks under the real kernel (check 2). Only then come the
+rest of the hook, `memcpy` for the copies, and a real shell. The first
+shell, `hush`, does not wait for any of this: it uses `vfork`.
 
 ## When to turn back
 
@@ -344,6 +360,11 @@ Two smaller choices come with it, and are proposed the same way:
 
 ## Open
 
+- Whether the exchange can be made without copying: with the linear memory
+  outside the image's heap and backed by a file in memory, a switch could
+  remap the host's pages (`mmap` with `MAP_FIXED`), and its cost would no
+  longer grow with the memory of the process. Not tried, and not known to
+  be possible: today the linear memory is a ByteArray in the heap.
 - Whether option 3 has been built for Linux before was not searched for.
   The idea is old: on the PDP-7, where processes "were swapped between
   main memory and the disk", the first `fork` was "a fork call that copied

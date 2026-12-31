@@ -132,6 +132,12 @@ yardstick explicitly: speed, certainty, interest, and worth to others.
   - Asking the VM whether a method has machine code (primitive 216)
     compiles the method, and asking about every method before anything
     had run stopped the VM.
+- **`fork` decided, as a working plan**: option 3 of
+  [0018](decisions/0018-fork-without-an-mmu.md), copy at `fork` and exchange
+  at the switch, with the child first. Two of three reviews chose it; the
+  third preferred addresses relative to a base, whose switches cost the same
+  whatever the size of the process. The half in the kernel comes next, and
+  it is the untested one.
 
   Numbers: [measurements](measurements.md#fork-on-a-stand-in-for-the-kernel).
 
