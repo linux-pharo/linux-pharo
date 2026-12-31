@@ -98,7 +98,8 @@ cd linux-pharo
 `build.sh` fetches the versions named in [`versions.lock`](versions.lock)
 (the kernel fork at one commit without its history, llvm2pharo, the Pharo VM
 and the Pharo image; about 2.3 GB on disk), compiles the kernel to LLVM
-bitcode, translates it to Pharo methods and calls `start_kernel`. On four
+bitcode, translates it to Pharo methods, packs a small init into an
+initramfs and calls `start_kernel`. On four
 cores it takes about four minutes, on sixteen under two. It installs
 nothing; it needs clang 21 with `llvm-link`, `ld.lld` and the shared
 libLLVM (from [apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21
@@ -106,12 +107,13 @@ llvm-21 libllvm21`), and `git make gcc flex bison bc curl unzip`, and names
 what is missing. `./build.sh --local` uses clones of the kernel and of llvm2pharo
 next to this directory instead of fetching them.
 
-What appears, from a run on arm64 (long lines cut):
+What appears, from a run on arm64:
 
 ```text
-[pharo] 6242 functions translated in 18 s; 0 could not be and stop when called
+[pharo] 6878 functions translated in 15 s; 0 could not be and stop when called
+[pharo] initrd: 5120 bytes
 [pharo] calling start_kernel
-Linux version 7.4.0+ (linux@pharo) (Debian clang version 21.1.8 (...), Debian LLD 21.1.8) #1 Thu Dec 31 16:18:45 UTC 2026
+Linux version 7.4.0+ (linux@pharo) (Ubuntu clang version 21.1.8 (...), Ubuntu LLD 21.1.8) #1 Thu Dec 31 17:20:14 UTC 2026
 printk: legacy console [pharo0] enabled
 Zone ranges:
   Normal   [mem 0x0000000000000000-0x0000000003bfffff]
@@ -127,45 +129,53 @@ Built 1 zonelists, mobility grouping on.  Total pages: 15360
 mem auto-init: stack:all(zero), heap alloc:off, heap free:off
 SLUB: HWalign=32, Order=0-1, MinObjects=0, CPUs=1, Nodes=1
 NR_IRQS: 64
-clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns
 clocksource: pharo: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns
 pid_max: default: 32768 minimum: 301
 Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
 Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
 VFS: Finished mounting rootfs on nullfs
-Memory: 59920K/61440K available (0K kernel code, 443K rwdata, 64K rodata, 12K init, 154K bss, 1308K reserved, 0K cma-reserved)
+Memory: 59896K/61440K available (0K kernel code, 447K rwdata, 72K rodata, 12K init, 159K bss, 1332K reserved, 0K cma-reserved)
 clocksource: Switched to clocksource pharo
 workingset: timestamp_bits=30 (anon: 25) max_order=14 bucket_order=0 (anon: 0)
-Warning: unable to open an initial console.
-VFS: Failed to pivot into new rootfs
+Unpacking initramfs...
+Freeing initrd memory: 4K
 Freeing unused kernel image (initmem) memory: 12K
 This architecture does not have kernel memory protection.
-Run /sbin/init as init process
-Run /etc/init as init process
-Run /bin/init as init process
-Run /bin/sh as init process
-Kernel panic - not syncing: No working init found.  Try passing init= option to kernel. ...
+Run /init as init process
+init: hello from user space
+init: argument /init
+init: environment HOME=/
+init: environment TERM=linux
+init: lines printed 3
+Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
-[pharo] stopped: LPMachineError: task 1: LPKernelPanic: No working init found. ...
+[pharo] stopped: LPMachineError: task 1: LPKernelPanic: Attempted to kill init! exitcode=0x00000000
 [pharo]   in pharo_host_panic
 [pharo]   in pharo_panic
 [pharo]   in atomic_notifier_call_chain
 [pharo]   in vpanic
 [pharo]   in panic
-[pharo]   in kernel_init
-[pharo]   in pharo_task_entry
-[pharo]   in pharo_host_task_create
+[pharo]   in do_exit
+[pharo]   in __pharo_sys_exit
+[pharo]   in pharo_syscall
+[pharo]   in pharo_host_enter_user
 
 found:   Linux version
 found:   Kernel command line:
 found:   VFS: Finished mounting rootfs
 found:   clocksource: Switched to clocksource pharo
-found:   Run /sbin/init as init process
+found:   Unpacking initramfs
+found:   Run /init as init process
+found:   init: hello from user space
+found:   init: lines printed 3
 ```
 
-The kernel stops there because it has no root file system and so no init
-to run; a panic is handed to the image, which ends the run. The script ends
-with success when the log contains the lines of
+The lines that start with `init:` are printed by a program: the small
+[`/init`](tools/user/init.c) that `build.sh` compiles and packs into the
+initramfs. It exits, and a kernel whose init exits panics; the panic is
+handed to the image, which ends the run. The script ends with success when
+the log contains the lines of
 [`tools/boot/expected-lines.txt`](tools/boot/expected-lines.txt), and the
 [boot workflow](.github/workflows/boot.yml) runs the same on x86_64 and
 arm64 for every change, so a change that stops the kernel earlier is
