@@ -55,11 +55,10 @@ is [0007](0007-pharo-vm-fork-rebased-branch.md).
 
 The order of the additions. The recommendation is: first a limit constant
 (the smallest change, to settle how a change is built, tested and measured),
-then inline arithmetic between two variables in the JIT, then memory access,
-then the 64-bit instructions and multiplication. Measurements moved
-arithmetic to the front: its sends are 60% of the time of a 32-bit loop, and
-it needs no new instruction
-([performance](../design/performance.md#steps)).
+then memory access ([0019](0019-the-vm-knows-the-linear-memory.md)), then
+the 64-bit instructions and multiplication. Inline arithmetic between two
+variables in the JIT stood second for a while; it was measured on a changed
+VM and not taken ([experiment](../../experiments/jit-inline-add.md)).
 
 ## When to turn back
 

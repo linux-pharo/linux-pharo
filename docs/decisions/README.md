@@ -44,7 +44,6 @@ record when it is made.
 
 | Question | Options | Current recommendation | Needed by |
 |---|---|---|---|
-| The first goal | The end of the initcalls / a small init runs / a busybox shell | The shell: it is the result that explains itself, and `vfork` by copying a stack of contexts is where this machine can do what WebAssembly cannot | Before kernel-side work starts |
 | The order of the VM additions | Memory access first / multiplication first / a limit constant first | A limit constant first, then memory access ([0006](0006-change-the-vm-too.md#open)) | Now |
 | The license of the Pharo side | MIT / GPL-2.0-only | MIT ([0008](0008-four-repositories.md)) | Repositories are created as MIT until decided |
 | Whether to add an LLVM backend | No / a thin one on top of the translator | Ask again when the kernel runs ([0002](0002-llvm-backend-later.md)) | After the kernel runs |

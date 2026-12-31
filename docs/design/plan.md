@@ -28,10 +28,6 @@ do not depend on which route produces the methods.
 | Kernel | A busybox shell | musl and busybox, `vfork`, signals, console input | `ls /proc` prints in the shell. **Reached** with busybox 1.38.0, unchanged, and its `hush` shell, from a script and from lines typed at the prompt; checked on every change by `build.sh` ([user-space.md](user-space.md)) | If `vfork` cannot be built, fall back to `clone` as Linux/Wasm does |
 | Kernel | A block device | A small synchronous driver | An ext4 image mounts and can be read. With the RAM disk of Linux as the device it does, and can be written ([kernel-features.md](kernel-features.md)); a disk that outlives the kernel is not there | Move towards virtio |
 
-Which kernel stage is the project's first goal has not been decided; the
-recommendation is the shell
-([open questions](../decisions/README.md#not-decided-yet)).
-
 The first week was planned as: the two VM stages, the first two translator
 stages, and the first five measurements below. No kernel-side code is
 written during the first weeks. If `arch/pharo` were
