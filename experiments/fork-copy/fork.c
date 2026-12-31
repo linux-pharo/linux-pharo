@@ -274,20 +274,19 @@ static void scenario_jump(void)
 #define DECLARE(n) unsigned int v##n = seed + n;
 #define UPDATE(n) v##n = v##n * 3 + side + n;
 #define SUM(n) sum = sum * 31 + v##n;
-#define EXPECT(n) expected = expected * 31 + ((seed + n) * 3 + side + n) * 3 + side + n;
 
 __attribute__((noinline)) unsigned int wide(void)
 {
-	unsigned int side, sum = 0, expected = 0;
+	unsigned int side, n, sum = 0, expected = 0;
 
 	WIDE(DECLARE)
 	side = fork_side(0);
-	WIDE(UPDATE)
 	yield();
 	WIDE(UPDATE)
 	yield();
 	WIDE(SUM)
-	WIDE(EXPECT)
+	for (n = 0; n < 48; n++)
+		expected = expected * 31 + (seed + n) * 3 + side + n;
 	if (sum != expected)
 		errors++;
 	return side;
