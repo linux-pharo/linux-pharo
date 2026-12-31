@@ -1,0 +1,19 @@
+{
+  "name": "linux-pharo-site",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check-links": "node scripts/check-links.mjs dist",
+    "test": "astro build && node scripts/check-links.mjs dist"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.4",
+    "astro": "7.5.5"
+  }
+}
