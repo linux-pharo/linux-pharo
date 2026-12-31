@@ -20,19 +20,25 @@ init: lines printed 3
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 ```
 
-A program with a C library ran the same day as `/init`: musl, built as
-bitcode with a port to this machine, and one `printf` with conversions
-([tools/user/hello.c](../../tools/user/hello.c)):
+A program with a C library ran the same day: musl, built as bitcode with
+a port to this machine, and one `printf` with conversions
+([tools/user/hello.c](../../tools/user/hello.c)). The small init starts it
+with `execve` when it is done, so one boot shows both, and a second
+`execve` in the same process:
 
 ```
 Run /init as init process
-hello from /init: printf works, 0 arguments, 40 + 2 = 42
+init: hello from user space
+init: argument /init
+init: environment HOME=/
+init: environment TERM=linux
+init: lines printed 3
+hello from /hello: printf works, 0 arguments, 40 + 2 = 42
 ```
 
 The same programs run without a kernel against a stand-in that answers a
 few system calls ([tools/user](../../tools/user)), which is how a program is
-tried quickly. **Signals, `vfork`, `clone` and a second `execve` have not
-run**; where a section is written but not run, or design only, it says so.
+tried quickly. **Signals, `vfork` and `clone` have not run**; where a section is written but not run, or design only, it says so.
 The choice of executable format and its reasons are in
 [decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md).
 
@@ -67,8 +73,8 @@ below are answered there.
 
 ## The C library
 
-musl, with a port that has no assembly (`arch/pharo` in the fork's `pharo`
-branch). It is built as bitcode: every object, `crt1.o` and `libc.a`
+musl, with a port that has no assembly (`arch/pharo` in the `pharo` branch
+of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitcode: every object, `crt1.o` and `libc.a`
 ([tools/user/musl.sh](../../tools/user/musl.sh)).
 
 - The three functions a program leaves to the machine are the port's whole

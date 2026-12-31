@@ -71,11 +71,11 @@ Works today:
 
 Does not work yet:
 
-- More user space than one program at a time, which the kernel starts as
-  `/init` from its initramfs: a small one without a C library, or one that
-  calls `printf` from musl ([user space](docs/design/user-space.md)). No
-  shell, no second process, no floating point, no input from the console
-  yet.
+- More user space than one program at a time: the kernel starts a small
+  `/init` without a C library from its initramfs, and that becomes a
+  program that calls `printf` from musl
+  ([user space](docs/design/user-space.md)). No shell, no second process,
+  no floating point, no input from the console yet.
 - Speed. The translated test functions run 10 to 100 times slower than the
   WebAssembly reference.
 - Any VM instruction for the kernel. The VM changes so far are a limit
@@ -97,22 +97,24 @@ cd linux-pharo
 ```
 
 `build.sh` fetches the versions named in [`versions.lock`](versions.lock)
-(the kernel fork at one commit without its history, llvm2pharo, the Pharo VM
-and the Pharo image; about 2.3 GB on disk), compiles the kernel to LLVM
-bitcode, translates it to Pharo methods, packs a small init into an
-initramfs and calls `start_kernel`. On four
-cores it takes about four minutes, on sixteen under two. It installs
+(the kernel fork at one commit without its history, llvm2pharo, the C
+library, the Pharo VM and the Pharo image; about 2.3 GB on disk), compiles
+the kernel to LLVM bitcode, translates it to Pharo methods, builds the C
+library, packs a small init and a program that uses the library into an
+initramfs and calls `start_kernel`. On sixteen cores it takes a little
+over two minutes. It installs
 nothing; it needs clang 21 with `llvm-link`, `ld.lld` and the shared
 libLLVM (from [apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21
-llvm-21 libllvm21`), and `git make gcc flex bison bc curl unzip`, and names
-what is missing. `./build.sh --local` uses clones of the kernel and of llvm2pharo
-next to this directory instead of fetching them.
+llvm-21 libllvm21`), and `git make gcc flex bison bc curl unzip python3`,
+and names what is missing. `./build.sh --local` uses clones of the kernel,
+of llvm2pharo and of musl-pharo next to this directory instead of fetching
+them.
 
 What appears, from a run on arm64:
 
 ```text
 [pharo] 6878 functions translated in 15 s; 0 stop at an instruction that could not be, 0 could not be at all and stop when called
-[pharo] initrd: 5120 bytes
+[pharo] initrd: 51200 bytes
 [pharo] calling start_kernel
 Linux version 7.4.0+ (linux@pharo) (Ubuntu clang version 21.1.8 (...), Ubuntu LLD 21.1.8) #1 Thu Dec 31 17:20:14 UTC 2026
 printk: legacy console [pharo0] enabled
@@ -140,7 +142,7 @@ Memory: 59896K/61440K available (0K kernel code, 447K rwdata, 72K rodata, 12K in
 clocksource: Switched to clocksource pharo
 workingset: timestamp_bits=30 (anon: 25) max_order=14 bucket_order=0 (anon: 0)
 Unpacking initramfs...
-Freeing initrd memory: 4K
+Freeing initrd memory: 48K
 Freeing unused kernel image (initmem) memory: 12K
 This architecture does not have kernel memory protection.
 Run /init as init process
@@ -149,6 +151,7 @@ init: argument /init
 init: environment HOME=/
 init: environment TERM=linux
 init: lines printed 3
+hello from /hello: printf works, 0 arguments, 40 + 2 = 42
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 [pharo] stopped: LPMachineError: task 1: LPKernelPanic: Attempted to kill init! exitcode=0x00000000
@@ -158,7 +161,8 @@ Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 [pharo]   in vpanic
 [pharo]   in panic
 [pharo]   in do_exit
-[pharo]   in __pharo_sys_exit
+[pharo]   in do_group_exit
+[pharo]   in __pharo_sys_exit_group
 [pharo]   in pharo_syscall
 [pharo]   in pharo_host_enter_user
 
@@ -170,11 +174,15 @@ found:   Unpacking initramfs
 found:   Run /init as init process
 found:   init: hello from user space
 found:   init: lines printed 3
+found:   hello from /hello: printf works, 0 arguments, 40 + 2 = 42
 ```
 
 The lines that start with `init:` are printed by a program: the small
 [`/init`](tools/user/init.c) that `build.sh` compiles and packs into the
-initramfs. It exits, and a kernel whose init exits panics; the panic is
+initramfs. When it is done it becomes [`/hello`](tools/user/hello.c) with
+`execve`, a program that calls `printf` from the C library
+([musl-pharo](https://github.com/linux-pharo/musl-pharo)). That one exits,
+and a kernel whose init exits panics; the panic is
 handed to the image, which ends the run. The script ends with success when
 the log contains the lines of
 [`tools/boot/expected-lines.txt`](tools/boot/expected-lines.txt), and the

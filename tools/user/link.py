@@ -16,7 +16,8 @@ Then everything but _start is made local and what nothing reaches is dropped.
 The machine has no linker of its own because it has no machine code: what this
 writes is LLVM bitcode, which the image translates when the program is started.
 
-    LLVM_BIN  directory of llvm-nm, llvm-link and opt (default: on PATH)
+    LLVM  where llvm-nm, llvm-link and opt are, as for the kernel's make: unset or 1 for
+          the names as they are, -21 for llvm-nm-21, a path ending in / for that directory
 """
 import argparse
 import os
@@ -27,7 +28,10 @@ import tempfile
 
 
 def tool(name):
-    return str(pathlib.Path(os.environ['LLVM_BIN']) / name) if os.environ.get('LLVM_BIN') else name
+    where = os.environ.get('LLVM', '1')
+    if where == '1':
+        return name
+    return name + where if where.startswith('-') else where + name
 
 
 def run(*command):

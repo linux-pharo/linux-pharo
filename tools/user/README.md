@@ -10,9 +10,9 @@ machine code, so "linking" is joining bitcode files.
 
 | File | What it is |
 |---|---|
-| `init.c` | The smallest `/init`: no C library, two system calls. Prints its arguments and its environment |
+| `init.c` | The smallest `/init`: no C library, three system calls. Prints its arguments and its environment, then becomes `/hello` when there is one |
 | `hello.c` | The first program with a C library: one `printf` with conversions |
-| `build.sh` | Compiles them, and packs one into an initramfs as `/init` |
+| `build.sh` | Compiles them, and packs them into an initramfs: one as `/init`, and `hello` as `/hello` next to the small init |
 | `musl.sh` | Builds the C library, musl with its port to this machine, as bitcode |
 | `link.py` | Joins a program's bitcode files with `crt1.o` and the members of `libc.a` it needs, and drops what nothing reaches |
 | `run.sh`, `run.st` | Run a program without a kernel, on a stand-in that answers a few system calls (`LPFakeKernel`) |
@@ -24,10 +24,10 @@ tools/user/build.sh out
 LLVM2PHARO=/path/to/llvm2pharo tools/user/run.sh out/init one two
 ```
 
-With the C library (musl from the `pharo` branch of the fork):
+With the C library ([musl-pharo](https://github.com/linux-pharo/musl-pharo), branch `pharo`):
 
 ```sh
-tools/user/musl.sh /path/to/musl out/musl
+tools/user/musl.sh /path/to/musl-pharo out/musl
 MUSL=out/musl tools/user/build.sh out
 LLVM2PHARO=/path/to/llvm2pharo tools/user/run.sh out/hello
 ```
@@ -36,12 +36,15 @@ LLVM2PHARO=/path/to/llvm2pharo tools/user/run.sh out/hello
 
 ## Under the kernel
 
-`build.sh` writes `out/initramfs.cpio` when `LINUX` names a kernel tree;
-`INIT=hello` makes the C program the `/init`. The boot scripts take the
+`build.sh` writes `out/initramfs.cpio` when `LINUX` names a kernel tree:
+the small init as `/init` and, when `MUSL` is set, the C program as
+`/hello`, which the small init starts when it is done. `INIT=hello` makes
+the C program the `/init` itself. The top-level `build.sh` does all of this
+for the versions in `versions.lock`. The boot scripts take the
 archive as `INITRD` ([tools/boot](../boot)).
 
 ```sh
-MUSL=out/musl LINUX=/path/to/linux INIT=hello tools/user/build.sh out
+MUSL=out/musl LINUX=/path/to/linux tools/user/build.sh out
 INITRD=out/initramfs.cpio LLVM2PHARO=/path/to/llvm2pharo tools/boot/boot.sh BUILD console=pharo
 ```
 

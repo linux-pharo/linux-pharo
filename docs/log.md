@@ -797,3 +797,9 @@ the tag `v7.4`.
   - clang refuses `-mlong-double-64` for the borrowed triple, so `long
     double` stays 128 bits wide and `double` alone will not be enough for
     `%f`.
+- **One boot shows both programs.** The small init ends by calling
+  `execve` for `/hello`, the first second `execve` in a process, and
+  `build.sh` builds the C library and packs both. `versions.lock` names the
+  commit of [musl-pharo](https://github.com/linux-pharo/musl-pharo), and
+  the boot workflow expects the line that `hello` prints. On 16 rented
+  arm64 cores `./build.sh` took 131 s from an empty directory.

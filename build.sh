@@ -4,23 +4,27 @@
 #
 #   ./build.sh [--local] [fetch|build|boot|all]      (default: all)
 #
-#   fetch   get what versions.lock names: the kernel fork and llvm2pharo at
-#           their commits, the Pharo VM release, the Pharo image
+#   fetch   get what versions.lock names: the kernel fork, llvm2pharo and
+#           the C library at their commits, the Pharo VM release, the Pharo
+#           image
 #   build   compile the kernel to vmlinux.bc (tools/boot/build.sh)
-#   boot    compile the small init and pack it into an initramfs
+#   boot    build the C library (tools/user/musl.sh), compile the small
+#           init and the hello it starts and pack them into an initramfs
 #           (tools/user/build.sh), translate the kernel, call start_kernel
 #           with that initramfs (tools/boot/boot.sh), keep the console in
 #           WORK/boot.log and check it for the lines listed in
 #           tools/boot/expected-lines.txt
 #
 #   --local   do not fetch the sources: use the clones next to this
-#             repository (../linux and ../llvm2pharo) as they are
+#             repository (../linux, ../llvm2pharo and ../musl-pharo) as
+#             they are
 #
 #   WORK          where everything goes (default: ./work)
 #   LINUX_SRC     with --local, the kernel checkout     (default: ../linux)
 #   LLVM2PHARO    with --local, the llvm2pharo checkout (default: ../llvm2pharo)
+#   MUSL_SRC      with --local, the C library checkout  (default: ../musl-pharo)
 #   PHARO_VM      a Pharo VM launcher to use instead of the release
-#   INITRD        a cpio archive to boot with instead of the small init
+#   INITRD        a cpio archive to boot with instead of the one built here
 #   BOOT_TIMEOUT  seconds after which the boot is stopped (default: 600)
 #   JOBS          parallel jobs of the kernel's build (default: all CPUs)
 #
@@ -49,9 +53,11 @@ WORK=$(cd "$WORK" && pwd)
 if [ -n "$local" ]; then
 	LINUX_SRC=${LINUX_SRC:-$HERE/../linux}
 	LLVM2PHARO=${LLVM2PHARO:-$HERE/../llvm2pharo}
+	MUSL_SRC=${MUSL_SRC:-$HERE/../musl-pharo}
 else
 	LINUX_SRC=$WORK/linux
 	LLVM2PHARO=$WORK/llvm2pharo
+	MUSL_SRC=$WORK/musl-pharo
 fi
 PHARO_VM=${PHARO_VM:-$WORK/vm/pharo}
 export LLVM2PHARO PHARO_VM
@@ -144,9 +150,11 @@ fetch() {
 	if [ -z "$local" ]; then
 		fetch_commit "$LINUX_SRC" https://github.com/linux-pharo/linux.git "$LINUX_REF"
 		fetch_commit "$LLVM2PHARO" https://github.com/linux-pharo/llvm2pharo.git "$LLVM2PHARO_REF"
+		fetch_commit "$MUSL_SRC" https://github.com/linux-pharo/musl-pharo.git "$MUSL_REF"
 	fi
 	[ -d "$LINUX_SRC/arch/pharo" ] || stop "no kernel with arch/pharo in $LINUX_SRC"
 	[ -e "$LLVM2PHARO/scripts/load.st" ] || stop "no llvm2pharo in $LLVM2PHARO"
+	[ -d "$MUSL_SRC/arch/pharo" ] || stop "no musl with arch/pharo in $MUSL_SRC"
 	[ "$PHARO_VM" != "$WORK/vm/pharo" ] || fetch_vm
 	# The image is the one llvm2pharo pins for itself (scripts/pharo-version).
 	[ -e "$LLVM2PHARO/build/image/Pharo.image" ] || "$LLVM2PHARO/scripts/get-image.sh" || stop "could not fetch the Pharo image"
@@ -167,19 +175,32 @@ build() {
 	echo "built vmlinux.bc in $(( $(date +%s) - started )) s"
 }
 
-# The root file system the kernel unpacks: /dev/console and /init.
+# A program of LLVM under the name the kernel's make would use for it.
+llvm_tool() {
+	case "$LLVM" in
+		1) echo "$1" ;;
+		-*) echo "$1$LLVM" ;;
+		*) echo "$LLVM$1" ;;
+	esac
+}
+
+# The root file system the kernel unpacks: /dev/console, /init (the small
+# init without a C library) and /hello (a program with the C library, which
+# the small init starts when it is done).
 make_initrd() {
 	[ -z "${INITRD:-}" ] || return 0
-	need gcc
+	need gcc make python3
 	find_clang
-	case "$LLVM" in
-		1) clang=clang ;;
-		-*) clang=clang$LLVM ;;
-		*) clang=${LLVM}clang ;;
-	esac
+	need "$(llvm_tool llvm-ar)" "$(llvm_tool llvm-ranlib)" "$(llvm_tool llvm-nm)" "$(llvm_tool opt)"
 	[ -e "$LINUX_SRC/scripts/gen_init_cpio.c" ] || stop "no kernel in $LINUX_SRC: run '$0 fetch' first"
-	CLANG=$clang HOSTCC=gcc LINUX=$LINUX_SRC "$HERE/tools/user/build.sh" "$WORK/user" > /dev/null ||
-		stop "the small init did not build"
+	[ -d "$MUSL_SRC/arch/pharo" ] || stop "no C library in $MUSL_SRC: run '$0 fetch' first"
+	echo "building the C library; the output is in $WORK/libc/build/make.log"
+	started=$(date +%s)
+	CLANG=$(llvm_tool clang) LLVM_AR=$(llvm_tool llvm-ar) LLVM_RANLIB=$(llvm_tool llvm-ranlib) \
+		"$HERE/tools/user/musl.sh" "$MUSL_SRC" "$WORK/libc" > /dev/null || stop "the C library did not build"
+	echo "built libc.a in $(( $(date +%s) - started )) s"
+	CLANG=$(llvm_tool clang) HOSTCC=gcc LINUX=$LINUX_SRC MUSL=$WORK/libc "$HERE/tools/user/build.sh" "$WORK/user" > /dev/null ||
+		stop "the programs of the initramfs did not build"
 	INITRD=$WORK/user/initramfs.cpio
 }
 

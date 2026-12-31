@@ -9,7 +9,9 @@
 #   MUSL    a C library built by musl.sh (its PREFIX). When set, OUT/hello
 #           is built too: hello.c, joined with the library by link.py.
 #   LINUX   a Linux source tree. When set, OUT/initramfs.cpio is written with
-#           the tree's own scripts/gen_init_cpio.c: /init and /dev/console.
+#           the tree's own scripts/gen_init_cpio.c: /dev/console, /init and,
+#           when it was built and is not the /init itself, /hello, which
+#           the small init starts when it is done.
 #   INIT    the program that becomes /init: init (default) or hello
 #
 # An executable is LLVM bitcode. That is what the machine executes when the
@@ -45,5 +47,8 @@ dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
 file /init $OUT/$INIT 0755 0 0
 LIST
+if [ "$INIT" != hello ] && [ -e "$OUT/hello" ]; then
+	echo "file /hello $OUT/hello 0755 0 0" >> "$OUT/initramfs.list"
+fi
 "$OUT/gen_init_cpio" "$OUT/initramfs.list" > "$OUT/initramfs.cpio"
 echo "$OUT/initramfs.cpio"

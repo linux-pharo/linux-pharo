@@ -10,3 +10,4 @@ Unpacking initramfs
 Run /init as init process
 init: hello from user space
 init: lines printed 3
+hello from /hello: printf works, 0 arguments, 40 + 2 = 42
