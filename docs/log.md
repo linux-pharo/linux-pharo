@@ -325,6 +325,23 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   `llvm.bitreverse`. 316 methods have more literals than a released VM's JIT
   takes; one has more than the 255 of the project's VM branch.
   Numbers: [tools/kernel-bitcode](../tools/kernel-bitcode).
+- **Every function of a whole kernel becomes a method.** 128-bit integers
+  pass through arithmetic, `llvm.bitreverse` is left to the machine, and
+  return addresses and label addresses read as zero. The linked Linux/Wasm
+  kernel: 9,751 of 9,751 functions. The mainline kernel with `arch/pharo`
+  that printed its first line this day: 6,193 of 6,193.
+- Translating was slow for a silly reason: the selector of the method that
+  emits an instruction was made into a Symbol for every instruction, a third
+  of the time. On a quiet machine (4 CPUs, arm64) the whole Linux/Wasm
+  kernel now reads in 6 s and translates in 31 s, the `arch/pharo` kernel in
+  3 s and 15 s. The same run on the shared machine, under a load of 16, took
+  five minutes; times from that machine say nothing.
+- `scripts/save.sh` translates on a copy of the image and lets Pharo save
+  it. The saved image starts in half a second with the program in it.
+- The tool now downloads the project's own VM release. On the quiet machine:
+  `mix_loop` 5,050 ns for 255 rounds, `struct_ptr` 250 ns with a positive
+  and 247 ns with a negative balance, `func_ptr` 122 ns, `mul64` 74 ns on
+  small values and 4,670 ns on values beyond 2^60.
 
 ## pharo-vm
 

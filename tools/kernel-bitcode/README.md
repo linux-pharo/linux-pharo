@@ -129,5 +129,11 @@ Second count, 2027-01-01, on two busy CPUs:
 | Reading the bitcode | 21 s |
 | Translating | 236 s |
 
-No function exceeds the frame any more. The stage "count the whole kernel"
-asks that every function becomes a method: three do not yet.
+No function exceeds the frame any more.
+
+Third count, the same day, on a quiet machine (4 CPUs, arm64) with llvm2pharo
+at "Return addresses and label addresses read as zero": all 9,751 functions
+become methods, in 6 s of reading and 31 s of translating. The stage "count
+the whole kernel" asks that every function becomes a method: it is reached
+for this kernel. 316 methods still have more than 60 literals, one more
+than 255.
