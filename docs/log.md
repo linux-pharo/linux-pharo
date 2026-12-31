@@ -342,6 +342,23 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   `mix_loop` 5,050 ns for 255 rounds, `struct_ptr` 250 ns with a positive
   and 247 ns with a negative balance, `func_ptr` 122 ns, `mul64` 74 ns on
   small values and 4,670 ns on values beyond 2^60.
+- **Values used once are computed where they are used.** A value with one
+  use in its own block never gets a temporary: its code is emitted at the
+  use and it stays on the expression stack, and a comparison used by a
+  branch sits right before the jump. On a quiet machine (4 CPUs, arm64, the
+  project's VM), before and after measured in turn, minimum of five runs,
+  two rounds: `mix_loop` with 255 rounds 4,950 to 5,050 ns before and 4,000
+  to 4,200 ns after; `struct_ptr` 250 to 253 ns before and 237 to 240 ns
+  after; `func_ptr` and `mul64` unchanged. Translating a whole kernel takes
+  the same time and its methods are a tenth smaller (4.80 to 4.24 MB). The
+  kernel-lib check, the tool's own tests and the boot of the `arch/pharo`
+  kernel give the same results as before.
+- One single run had shown `struct_ptr` 45% slower after the change. Five
+  runs each, in turn, showed it was noise. A single run decides nothing,
+  even on a quiet machine.
+- The first version of the plan put phis on the stack as well, because the
+  list of instructions that write no memory was also used as the list of
+  instructions that may move. The tests never finished.
 
 ## pharo-vm
 
