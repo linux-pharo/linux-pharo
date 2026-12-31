@@ -5,7 +5,7 @@
 PHARO_VM_REF=884efbed9c128b12c2a3049cabce9710d9518b50
 PHARO_VM_RELEASE=linux-pharo-20270101-884efbe
 # linux-pharo/linux, branch pharo-7.4, on top of v7.4.
-LINUX_REF=6ee973586d48d886516c922219bedb5dae7ebee6
+LINUX_REF=f882cc61b9d5b79dec36990af90504f286999334
 # linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
 # (scripts/pharo-version), which is the image the kernel boots in for now.
 LLVM2PHARO_REF=ec5a6ddd3f3ca1c2b6425d85a26f9556b66b571f
