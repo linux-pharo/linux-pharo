@@ -40,6 +40,7 @@ looked for. That is not a claim that it does not exist.
 | [performance.md](performance.md) | Where does the time go in translated code, what is the ceiling with and without VM changes, and in which order is it made faster? |
 | [kernel-port.md](kernel-port.md) | What does `arch/pharo` contain, and what does it ask Pharo to do? |
 | [user-space.md](user-space.md) | What do a user program and the kernel agree on: system calls, memory, starting a program, signals? |
+| [guest-systems.md](guest-systems.md) | Which other operating systems are run on this Linux as demonstrations, on which emulators, and why not rebuilt? |
 | [images.md](images.md) | Which Pharo image translates, which one runs the kernel, and what passes between them? |
 | [prior-art.md](prior-art.md) | Who has put a hosted kernel into `arch/`, or run C on another VM, and what do we take from them? |
 | [plan.md](plan.md) | In which order is this built, how is each stage checked, and what has to be measured? |
