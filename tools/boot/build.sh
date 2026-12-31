@@ -11,6 +11,8 @@
 #
 #   LLVM   as the kernel's make takes it: 1 for clang, -21 for clang-21,
 #          a directory ending in / (default: 1, or -21 when there is no clang)
+#   FRAGMENTS  files with options to put on top of a new configuration,
+#          separated by spaces (default: none)
 #   JOBS   parallel jobs (default: the number of CPUs)
 set -eu
 [ $# -eq 2 ] || { echo "usage: $0 KERNEL BUILD" >&2; exit 2; }
@@ -26,6 +28,13 @@ run() {
 	make -C "$KERNEL" ARCH=pharo LLVM="$LLVM" O="$BUILD" -j"${JOBS:-$(nproc)}" \
 		KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-linux}" KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-pharo}" "$@"
 }
-[ -e "$BUILD/.config" ] || run tinyconfig
+if [ ! -e "$BUILD/.config" ]; then
+	run tinyconfig
+	if [ -n "${FRAGMENTS:-}" ]; then
+		# The list is split at its spaces.
+		cat $FRAGMENTS >> "$BUILD/.config"
+		run olddefconfig
+	fi
+fi
 run vmlinux.bc
 ls -l "$BUILD/vmlinux.bc" "$BUILD/arch/pharo/kernel/vmlinux.sections"

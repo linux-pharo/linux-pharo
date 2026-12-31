@@ -32,14 +32,9 @@ questions are asked in order, each named before it is asked, so the last
 line of `boot.log` says where it stopped; `report.py` adds the C functions
 that were running.
 
-To check that the shell still works with another configuration, let
-`build.sh` boot the kernel that `run.sh` built:
+To run everything `build.sh` checks, the shell of busybox among it, on a
+kernel with more features:
 
 ```sh
-ln -s features/all/build work/build
-./build.sh boot
+KERNEL_FEATURES=all ./build.sh
 ```
-
-With a RAM disk in the kernel one expected line is worded differently
-("Trying to unpack rootfs image as initramfs" for "Unpacking initramfs")
-and is reported missing.

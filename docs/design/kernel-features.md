@@ -69,10 +69,9 @@ kind differ by a third in seconds. "To init" is from the call of
 the block layer in the initramfs (3.5 MB). "Run image" is the minimal image
 with the kernel in it ([images.md](images.md)).
 
-The shell works on `all` too. `build.sh` with that kernel and its usual
-64 MiB runs its eight programs, busybox among them, and ends with
-"tests: 8 programs, 0 failed". One expected line is worded differently
-when there is a RAM disk ("Trying to unpack rootfs image as initramfs").
+The shell works on `all` too: `KERNEL_FEATURES=all ./build.sh` boots that
+kernel with the usual 64 MiB, runs the eight programs, busybox among them,
+and finds every expected line.
 
 To repeat a row:
 
@@ -143,10 +142,8 @@ translator takes has not been measured yet.
 
 ## In which order to turn things on
 
-A recommendation, not a decision.
-
-1. **Take `all` as the second configuration at once**, instead of one
-   feature after the other. It was expected that each step would bring its
+1. **`all` is the second configuration** (`KERNEL_FEATURES=all`), instead
+   of one feature after the other. It was expected that each step would bring its
    own gaps; it did not. What `all` costs over `base` is 1 minute of
    building, 40 seconds of translating, 7 MB of image and 0.4 seconds of
    boot. `base` stays the kernel for quick checks.

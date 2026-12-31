@@ -30,6 +30,10 @@
 #   INPUT         a file whose bytes are typed on the kernel's console
 #                 (default, with the initramfs built here: what /echo
 #                 and the shell read, tools/user/typed.txt)
+#   KERNEL_FEATURES  build and boot a kernel with more turned on: "all", or
+#                 names of experiments/kernel-features/fragments joined by
+#                 "+" (default: none). It gets a directory of its own,
+#                 WORK/build-KERNEL_FEATURES
 #   BOOT_TIMEOUT  seconds after which the boot is stopped (default: 600)
 #   JOBS          parallel jobs of the kernel's build (default: all CPUs)
 #
@@ -66,6 +70,7 @@ else
 	MUSL_SRC=$WORK/musl-pharo
 	BUSYBOX_SRC=$WORK/busybox-src
 fi
+BUILD=$WORK/build${KERNEL_FEATURES:+-$KERNEL_FEATURES}
 PHARO_VM=${PHARO_VM:-$WORK/vm/pharo}
 export LLVM2PHARO PHARO_VM
 
@@ -199,8 +204,18 @@ build() {
 	need llvm-link ld.lld
 	[ -d "$LINUX_SRC/arch/pharo" ] || stop "no kernel in $LINUX_SRC: run '$0 fetch' first"
 	echo "building the kernel with clang $CLANG_VERSION; the output is in $WORK/build.log"
+	fragments=
+	case "${KERNEL_FEATURES:-}" in
+		'') ;;
+		all) fragments=$(echo "$HERE"/experiments/kernel-features/fragments/*.config) ;;
+		*) for name in $(echo "$KERNEL_FEATURES" | tr '+' ' '); do
+			fragment=$HERE/experiments/kernel-features/fragments/$name.config
+			[ -e "$fragment" ] || stop "no such kernel feature: $name"
+			fragments="$fragments $fragment"
+		done ;;
+	esac
 	started=$(date +%s)
-	if ! "$HERE/tools/boot/build.sh" "$LINUX_SRC" "$WORK/build" > "$WORK/build.log" 2>&1; then
+	if ! FRAGMENTS=$fragments "$HERE/tools/boot/build.sh" "$LINUX_SRC" "$BUILD" > "$WORK/build.log" 2>&1; then
 		echo "the kernel did not build:" >&2
 		grep -e 'error' -e '\*\*\*' "$WORK/build.log" | head -20 >&2
 		exit 4
@@ -249,7 +264,7 @@ make_initrd() {
 boot() {
 	need timeout
 	find_libllvm
-	[ -e "$WORK/build/vmlinux.bc" ] || stop "no kernel in $WORK/build: run '$0 build' first"
+	[ -e "$BUILD/vmlinux.bc" ] || stop "no kernel in $BUILD: run '$0 build' first"
 	[ -x "$PHARO_VM" ] || stop "no Pharo VM at $PHARO_VM: run '$0 fetch' first"
 	make_initrd
 	export INITRD
@@ -257,7 +272,7 @@ boot() {
 	# The boot's own exit status is not judged: until the
 	# kernel boots to the end it stops with an error at some point, and
 	# what counts is how far it got.
-	timeout "${BOOT_TIMEOUT:-600}" "$HERE/tools/boot/boot.sh" "$WORK/build" 2>&1 | tee "$WORK/boot.log" || true
+	timeout "${BOOT_TIMEOUT:-600}" "$HERE/tools/boot/boot.sh" "$BUILD" 2>&1 | tee "$WORK/boot.log" || true
 	echo
 	failed=0
 	while IFS= read -r line; do
