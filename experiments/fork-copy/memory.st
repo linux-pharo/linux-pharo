@@ -1,21 +1,23 @@
 "Time copies of 64 KiB, 1 MiB, 8 MiB and 16 MiB inside the kernel's memory: by the
 primitive that a ByteArray has, by the C library's memcpy, and by translated C (fork.c).
 Each figure is the least of nine runs, of three for the loops. See run.sh."
-| out environment kernel programClass program memory methods from to least scratch megabyte base |
+| out environment kernel programClass program memory from to least scratch megabyte base |
 out := Stdio stdout.
 environment := OSEnvironment current.
 kernel := LPForkKernel newWithMemory: (environment at: 'FORK_MEMORY') asInteger.
 programClass := kernel load: (L2PBitcodeReader readFile: (environment at: 'FORK_PROGRAM')).
 memory := kernel memory.
 program := programClass on: kernel memory: memory stackPointer: memory size - 4096.
-methods := programClass methods.
-methods do: [ :each | each tryPrimitive: 216 withArgs: #(  ) ].
 megabyte := 1024 * 1024.
 from := 8 * megabyte.
 to := 40 * megabyte.
 "Every page is touched once before anything is timed."
 1 to: memory size by: 4096 do: [ :index | memory at: index put: index \\ 251 ].
 scratch := ByteArray new: 16 * megabyte.
+"The JIT compiles a method when it is called again."
+Smalltalk garbageCollect.
+#( 'copy_builtin' 'copy_words' 'exchange_words' ) do: [ :name |
+	3 timesRepeat: [ program perform: (programClass selectorOf: name) with: to with: from with: 4096 ] ].
 "For the C library's memcpy, called through the FFI: the address of the first byte of
 the memory, which must then not be moved by the garbage collector."
 memory pinInMemory.

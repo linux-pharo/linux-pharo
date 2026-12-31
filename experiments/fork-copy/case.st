@@ -9,6 +9,7 @@ and print what it printed, how its tasks ended and what the kernel counted. See 
 	FORK_REPEATS   how often a fork copies the chain again, to time the copy
 	FORK_MEMORY    the bytes of the kernel's memory (default 4 MiB)
 	FORK_WARM      how often the case runs before the run that counts (default 2)
+	FORK_XRAY      1: say which methods of the copied chain have machine code
 
 Lines that start with note: or time: differ from run to run or from compiler to compiler."
 | out environment setting words newKernel kernel programClass hasMachineCode finished started elapsed wide leastRun leastMemory |
@@ -26,9 +27,11 @@ kernel := newKernel value.
 kernel chainRepeats: (setting value: 'FORK_REPEATS' value: '0') asInteger.
 programClass := kernel load: (L2PBitcodeReader readFile: (environment at: 'FORK_PROGRAM')).
 
-"Run the case before it is run for the record, without its output, so that the JIT has
-compiled the methods and the frames a fork copies are frames of machine code. Primitive
-216 answers the state of a method (and compiles it); bit 1 says that it has machine code."
+"Run the case before it is run for the record, without its output: the JIT compiles a
+method when it is called again, so the frames a fork copies in the run that counts are
+frames of machine code. A method made a moment ago is still among the young objects;
+the collection moves the translated ones out of there first."
+Smalltalk garbageCollect.
 leastRun := leastMemory := nil.
 (setting value: 'FORK_WARM' value: '2') asInteger timesRepeat: [
 	| warm |
@@ -43,8 +46,11 @@ leastRun := leastMemory := nil.
 		leastRun := leastRun min: elapsed.
 		leastMemory := leastMemory min: warm memoryMicroseconds ].
 	leastRun ifNil: [ leastRun := leastMemory := SmallInteger maxVal ] ].
+"Primitive 216 answers the state of a method's machine code; bit 1 says that it has
+some. It is made for the tests of the VM and compiles a method that has none, which
+stopped the VM when it was asked about every method before anything had run. So it is
+asked only on request, after the run, and about the methods of the copied chain."
 hasMachineCode := [ :method | ((method tryPrimitive: 216 withArgs: #(  )) bitAnd: 2) ~= 0 ].
-programClass methods do: [ :each | hasMachineCode value: each ].
 wide := ((programClass >> (programClass selectorOf: 'wide')) symbolic includesSubstring: 'inVectorAt').
 
 out
@@ -104,16 +110,18 @@ kernel forks > 0 ifTrue: [
 		print: kernel chainContexts;
 		nextPutAll: ', of ';
 		print: kernel chainMethods size;
-		nextPutAll: ' methods and blocks, ';
-		print: (kernel chainMethods count: [ :each | hasMachineCode value: each ]);
-		nextPutAll: ' with machine code'.
-	(kernel chainMethods reject: [ :each | hasMachineCode value: each ]) do: [ :each |
+		nextPutAll: ' methods and blocks'.
+	(setting value: 'FORK_XRAY' value: '0') = '1' ifTrue: [
+		| with |
+		with := kernel chainMethods select: [ :each | hasMachineCode value: each ].
 		out
-			nextPutAll: ', without: ';
-			nextPutAll: each selector;
-			nextPutAll: ' (state ';
-			print: (each tryPrimitive: 216 withArgs: #(  ));
-			nextPutAll: ')' ].
+			nextPutAll: ', ';
+			print: with size;
+			nextPutAll: ' with machine code'.
+		(kernel chainMethods reject: [ :each | with includes: each ]) do: [ :each |
+			out
+				nextPutAll: ', without: ';
+				nextPutAll: each selector ] ].
 	out
 		nextPutAll: ', bytes copied ';
 		print: kernel copiedBytes;

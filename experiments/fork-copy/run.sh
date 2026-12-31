@@ -5,6 +5,7 @@
 #   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh check     # about a minute
 #   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh broken    # what a copy of contexts alone gets wrong
 #   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh measure   # the numbers, on a quiet machine
+#   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh jit       # which methods of a copied chain have machine code
 #   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh case chain 100 3
 #
 #   PHARO_VM     the Pharo VM launcher (default: llvm2pharo's build/vm/pharo)
@@ -18,7 +19,7 @@
 # that start with note: or time:. Exit status: 0 when they are the same.
 set -eu
 : "${LLVM2PHARO:?set LLVM2PHARO to a checkout of llvm2pharo}"
-[ $# -ge 1 ] || { echo "usage: $0 check|broken|measure|case ARGUMENT..." >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 check|broken|measure|jit|case ARGUMENT..." >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 LLVM2PHARO=$(realpath "$LLVM2PHARO")
 BUILD=${BUILD:-$HERE/build}
@@ -118,14 +119,20 @@ broken)
 	broken_cases
 	;;
 measure)
-	measure_cases | grep -v -e '^parent:' -e '^child:'
+	measure_cases > "$BUILD/measure.out"
+	grep -v -e '^parent:' -e '^child:' -e '^note: wide' "$BUILD/measure.out"
+	;;
+jit)
+	for arguments in "chain 10 1" "chain 1000 3" unwind handler block jump wide; do
+		run FORK_XRAY=1 -- $arguments | grep -e '^==' -e '^note: contexts'
+	done
 	;;
 case)
 	shift
 	run -- "$@"
 	;;
 *)
-	echo "usage: $0 check|broken|measure|case ARGUMENT..." >&2
+	echo "usage: $0 check|broken|measure|jit|case ARGUMENT..." >&2
 	exit 2
 	;;
 esac
