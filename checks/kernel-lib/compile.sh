@@ -71,7 +71,12 @@ fi
 
 # lib/crc/crc32-main.c includes a table that a host program of the kernel prints.
 if [ ! -s "$GEN/crc32table.h" ]; then
-	${HOSTCC:-cc} -O1 -o "$GEN/gen_crc32table" "$KERNEL_SRC/lib/crc/gen_crc32table.c"
+	# The program includes ../../include/generated/autoconf.h, which a clean tree
+	# does not have. Give it the configuration used here through an include
+	# directory two levels below a copy.
+	mkdir -p "$GEN/host/include/generated" "$GEN/host/lib/crc"
+	cp "$HERE/shim/generated/autoconf.h" "$GEN/host/include/generated/autoconf.h"
+	${HOSTCC:-cc} -O1 -I "$GEN/host/lib/crc" -o "$GEN/gen_crc32table" "$KERNEL_SRC/lib/crc/gen_crc32table.c"
 	"$GEN/gen_crc32table" > "$GEN/crc32table.h"
 fi
 

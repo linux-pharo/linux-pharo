@@ -47,4 +47,9 @@ Found on the way:
   wasm assembler rejects.
 - The kernel needs `-fms-extensions` (it embeds tagged structs anonymously).
 - A `generated/` directory left in the kernel tree by another build is picked
-  up silently; the generated headers must come from the build directory.
+  up silently; the generated headers must come from the build directory. One
+  of them, `rq-offsets.h`, is an offset into the scheduler's run queue; it is
+  a placeholder in `shim/`, because nothing compiled here runs the code that
+  uses it.
+- From a clean tree the check needs `include/`, `lib/`, `mm/`, `kernel/` and
+  the top `Makefile` (about 100 MB of the kernel's source).
