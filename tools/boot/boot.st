@@ -28,6 +28,9 @@ machineClass := [ compiler compile: (L2PBitcodeReader readFile: (environment at:
 note value: machineClass selectors size printString , ' functions translated in '
 	, (Time millisecondClockValue - started // 1000) printString , ' s; '
 	, compiler stubbedFunctions size printString , ' could not be and stop when called'.
+machineClass missingSelectors ifNotEmpty: [ :missing |
+	note value: missing size printString , ' things the kernel needs are defined nowhere and stop it when called: '
+		, (', ' join: (missing collect: [ :each | machineClass requiredSelectors at: each ])) ].
 machine := machineClass new.
 machine commandLine: (environment at: 'LINUX_PHARO_COMMAND_LINE' ifAbsent: [ '' ]).
 (environment at: 'LINUX_PHARO_INITRD' ifAbsent: [ '' ]) ifNotEmpty: [ :path |

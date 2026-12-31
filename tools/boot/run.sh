@@ -1,0 +1,39 @@
+#!/bin/sh
+# Call start_kernel on the kernel kept in a run image (run-image.sh). Nothing
+# is translated and nothing of LLVM is needed: only a Pharo VM and the image.
+#
+#   tools/boot/run.sh RUN.image [COMMAND LINE]
+#
+#   PHARO_VM  the Pharo VM launcher (default: pharo on PATH, or llvm2pharo's
+#             build/vm/pharo when LLVM2PHARO is set)
+#   INITRD    a cpio archive, not compressed, that the kernel unpacks as
+#             its root file system (default: none)
+#
+# The image is not saved. The console, the errors and the exit status are
+# those of boot.sh.
+set -eu
+[ $# -ge 1 ] || { echo "usage: $0 RUN.image [COMMAND LINE]" >&2; exit 2; }
+HERE=$(cd "$(dirname "$0")" && pwd)
+image=$(realpath "$1")
+shift
+if [ -z "${PHARO_VM:-}" ]; then
+	PHARO_VM=pharo
+	[ -z "${LLVM2PHARO:-}" ] || PHARO_VM=$LLVM2PHARO/build/vm/pharo
+fi
+initrd=
+[ -z "${INITRD:-}" ] || initrd=$(realpath "$INITRD")
+case "$*$initrd" in *"'"* | *'!'*) echo "run.sh: a command line or a path with ' or ! cannot be handed over yet" >&2; exit 2 ;; esac
+
+# A minimal image cannot read environment variables and its st command
+# takes one file, so the command line and the path of the initrd travel
+# inside a script written here.
+script=$(mktemp "${TMPDIR:-/tmp}/linux-pharo-run.XXXXXX")
+trap 'rm -f "$script" "$script.st"' EXIT
+{
+	echo "Smalltalk at: #LPCommandLine put: '$*'."
+	echo "Smalltalk at: #LPInitrd put: '$initrd'."
+	echo "!"
+	echo "'$HERE/run.st' asFileReference fileIn."
+	echo "!"
+} > "$script.st"
+"$PHARO_VM" --headless "$image" --no-default-preferences st "$script.st"
