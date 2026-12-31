@@ -1,0 +1,238 @@
+# From LLVM IR to Pharo methods
+
+How the kernel's C becomes Sista V1 methods. The translator is
+[llvm2pharo](https://github.com/linux-pharo/llvm2pharo); its README says what
+it covers today. This page is the design it is growing towards. The
+properties of the target machine are in [machine.md](machine.md).
+
+Most of this page is design and **not verified**: the translator handles four
+small functions so far. Statements that were checked say so and carry a link
+or point to [measurements](../measurements.md).
+
+## The routes that were considered
+
+| Route | Standing | In its favour | First running function | Largest risk |
+|---|---|---|---|---|
+| Read LLVM IR in Pharo and translate it | **Main line** | Nothing but the program sits between C and Pharo. Types and debug information survive, which leaves a path to stepping through C lines in the Pharo debugger. The tool works for any input that stays inside the kernel's subset of IR | Days (done); weeks for the kernel | The translator must also do a linker's work |
+| Add a Pharo target to LLVM and clang | Decide after the kernel runs | Pharo becomes a real compilation target (`--target=pharo`) | Weeks | Time runs out inside LLVM's plumbing; a fork of LLVM to carry; the result is close to a copy of the WebAssembly backend |
+| Compile to WebAssembly, translate wasm | Reference and fallback only | The kernel-to-wasm half exists (Linux/Wasm) | Two or three days | Depends on a patched wasm-ld; translates another machine's code; types and ranges are gone, and control flow that clang nested for wasm has to be un-nested again |
+
+Not taken at all: translating RISC-V machine code (that is emulation:
+privilege state and indirect jumps must be imitated), and translating C
+source to Smalltalk source (needs our own GNU C front end, and Smalltalk
+source has no `goto`).
+
+Decisions: [0001](../decisions/0001-read-llvm-ir-not-wasm.md),
+[0002](../decisions/0002-llvm-backend-later.md),
+[0005](../decisions/0005-borrow-the-wasm32-triple.md).
+
+## Verified starting points
+
+About LLVM:
+
+- Textual IR has no compatibility promise. Bitcode does: the current LLVM
+  loads any bitcode since 3.0. The C API is "best effort" stable
+  ([DeveloperPolicy.md](https://github.com/llvm/llvm-project/blob/main/llvm/docs/DeveloperPolicy.md),
+  "IR Backwards Compatibility" and "C API Changes"). The reverse does not
+  hold: an older libLLVM does not read newer bitcode, so the reader must be
+  at least as new as the compiler that wrote the file.
+- The C API can parse bitcode, walk functions, blocks and instructions, give
+  opcodes and operands, list the incoming edges of a phi, give initializers
+  and section names of globals, and answer layout questions such as
+  `LLVMOffsetOfElement` and `LLVMABISizeOfType`
+  ([Core.h](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm-c/Core.h),
+  [BitReader.h](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm-c/BitReader.h),
+  [Target.h](https://github.com/llvm/llvm-project/blob/main/llvm/include/llvm-c/Target.h)).
+- LLVM has passes that remove phi nodes (`reg2mem`) and turn `switch` into
+  branches (`lower-switch`)
+  ([Passes.md](https://github.com/llvm/llvm-project/blob/main/llvm/docs/Passes.md)).
+- Tried: libLLVM can be called from Pharo over the FFI; clang's wasm32 IR at
+  `-O2` consists of blocks and branches, phi nodes, opaque pointers and
+  `getelementptr` already reduced to byte offsets; `reg2mem` and `llvm-link`
+  work as expected on it.
+
+About the kernel:
+
+- The kernel is built with `-fno-strict-overflow`, `-fno-strict-aliasing`
+  and `-fno-delete-null-pointer-checks`
+  ([Makefile](https://github.com/torvalds/linux/blob/master/Makefile)). The
+  translator's test inputs are compiled the same way, so that the tests see
+  the C dialect the kernel is written in.
+- The clang target comes from a per-architecture table, and an architecture
+  missing from the table is an error
+  ([scripts/Makefile.clang](https://github.com/torvalds/linux/blob/master/scripts/Makefile.clang)).
+  `arch/pharo` needs a line there.
+- `EXPORT_SYMBOL` creates a `.export_symbol` section with a file-scope
+  assembler statement
+  ([export.h](https://github.com/torvalds/linux/blob/master/include/linux/export.h)).
+  In IR this appears as module-level inline assembly.
+- **Not tried:** whether an unmodified clang can compile the whole kernel to
+  bitcode for the borrowed triple.
+
+Existing tools that run LLVM bitcode on another VM, or use LLVM from Pharo,
+are listed in [prior-art.md](prior-art.md#c-on-another-vm).
+
+## Shape of the tool
+
+The tool is written in Pharo, so that a method can be created and run in the
+same image while developing. It has a front and a back.
+
+1. **Read.** libLLVM, through the FFI, into plain Pharo objects: per
+   function, a table of blocks and values. (Exists.) Another reader, for
+   example for wasm or for the output of an LLVM backend, would produce the
+   same objects.
+2. **Analyze.** Per function: live ranges of values, depth of the expression
+   stack, the set of callees; choose how to deal with the method limits.
+3. **Assemble.** One method per function, with `OCIRBuilder`, added to a
+   class. Where `OCIRBuilder` cannot emit what is needed, bytes are assembled
+   directly. (Exists for a small instruction subset.)
+4. **Lay out.** Place globals in linear memory, fill in initial values that
+   are addresses, number the functions.
+5. **Write** a method file for the run image ([images.md](images.md)), or
+   save the image.
+
+Two things learned from the first working version:
+
+- `OCIRBuilder` jump labels are single-use; a block with several
+  predecessors announces its label once per incoming branch. That is still
+  enough for arbitrary control flow.
+- `OCIRBuilder>>pushLiteral:` puts almost every integer into the literal
+  frame. The design below wants constants pushed with the push-integer
+  bytecode, to stay under the JIT's limit of 60 literals. Until the tool
+  emits those bytecodes itself, a function with many distinct constants will
+  fall out of the JIT.
+
+## Lowering to Sista V1
+
+This is the encoding for a released VM. On a VM with the project's
+instructions, arithmetic and memory access use those instead
+([vm-changes.md](vm-changes.md#choosing-the-encoding)).
+
+All functions are instance methods of one class (working name
+`LinuxKernel`). The instance holds linear memory and the top of the in-memory
+stack in instance variables, which are pushed with one-byte instructions.
+
+| C-level thing | Encoding |
+|---|---|
+| A value | A temporary. Values whose live ranges do not overlap share one |
+| A constant | The push-integer bytecode, widened with Extend B; not a literal |
+| 32-bit add, subtract | `+` or `-`, then `bitAnd: 16rFFFFFFFF` |
+| 32-bit multiply | Multiply 16-bit halves, so that no large integer appears |
+| Bit operations, shifts | `bitAnd:`, `bitOr:`, `bitXor:`, `bitShift:`; a left shift is masked before or wrapped after |
+| Signed compare, divide, right shift | Convert values at or above 2^31 to negative first. Whether values are kept unsigned or signed between operations is decided by counting instructions |
+| 64-bit operations | Operate on SmallIntegers and wrap only when the result left the range; beyond 2^60, large integers take over. (Wrapping every result with a 64-bit mask was measured to be slow even for small values) |
+| Memory access | `mem uint32AtOffset:` and its siblings. Constant offsets, and the 64 KiB shift that makes NULL fail, are folded in at translation time |
+| Branches | Labels and jumps. A conditional jump is forward only, so a conditional backward branch is a conditional forward jump over an unconditional backward one. The expression stack is empty at labels |
+| `switch` | A tree of comparisons |
+| A call | A send to self; one selector per function |
+| A call through a function pointer | Index a table (an `Array`) with the function's number, then `perform:` |
+| Block copy, fill | `replaceFrom:to:with:startingAt:` and similar primitives |
+| "Cannot happen" | Raise a Pharo exception (the counterpart of the kernel's `BUG`) |
+| A service asked of the host | A send to a method of the Pharo side ([kernel-port.md](kernel-port.md#what-the-kernel-asks-of-pharo)) |
+
+### LLVM IR instructions
+
+| LLVM IR | Encoding |
+|---|---|
+| Blocks and `br` | Labels and jumps, in the order of the control-flow graph. No restructuring |
+| `phi` | Copy the value on each incoming edge before the jump. To begin with, `reg2mem` can remove phi nodes before reading, for correctness first |
+| SSA values | Temporaries, shared by graph colouring of live ranges |
+| `add`, `sub`, `mul` | Wrap at the type's width. Operations flagged `nsw` or `nuw` can skip the wrap |
+| `icmp`, signed divide and shift | Signed forms convert the upper half of the range to negative first |
+| `zext`, `sext`, `trunc` | Nothing, convert to negative, `bitAnd:` |
+| `load`, `store` | The memory primitive of the type's width |
+| `getelementptr` | Constant offsets are added by the tool (libLLVM answers the layout questions); variable indices are multiplied and added |
+| `alloca` | A temporary when the address does not escape. Otherwise a slot on a stack inside linear memory, whose top is a receiver variable |
+| `call` | A send to self |
+| `switch` | A compare tree (or `lower-switch` first) |
+| `select` | A conditional jump |
+| Intrinsics (`llvm.memcpy`, `llvm.memset`, `llvm.ctlz`, `llvm.bswap`, overflow-checking arithmetic) | A block-copy primitive or a small method |
+| `atomicrmw`, `cmpxchg` | Plain reads and writes; there is one CPU |
+| `unreachable` | Raise a Pharo exception |
+| A declared external function | A method of the Pharo side |
+| Globals | Placed in linear memory with their initial values; values that are addresses are filled in after placement |
+| Module-level inline assembly | Skipped when it only creates a section; read when it carries something needed |
+
+### The hard parts of C
+
+| C feature | Approach | Status |
+|---|---|---|
+| Function pointers | In IR a function's name is the value. The tool numbers functions and writes the numbers wherever data holds a function's address | Works in the first test functions |
+| `goto`, loops | Blocks and branches, emitted as they are | Tried with a two-entry loop |
+| Computed `goto` | IR's `indirectbr`: number the blocks and jump with a compare tree | Not verified |
+| Struct layout, bit-fields | clang reduces them to offsets; the rest is asked of libLLVM | The IR shape was checked |
+| Variable arguments | The caller places the extra arguments on the in-memory stack and passes their address; `llvm.va_start` answers it. For wasm32, clang lowers `va_arg` to pointer arithmetic before emitting IR ([`EmitVAArg`](https://github.com/llvm/llvm-project/blob/main/clang/lib/CodeGen/Targets/WebAssembly.cpp)) | The lowering of `va_arg` is verified; the placement is not |
+| Inline assembly | The borrowed triple accepts no machine code, so the headers of `arch/pharo` use asm-generic and C only | Not verified |
+| `volatile` | `load volatile` and `store volatile` are already one primitive call each | Not verified |
+| Atomics | One CPU: the asm-generic implementation that masks interrupts around a read and a write | Not verified |
+| `setjmp`, `longjmp` | Not used by generic kernel code. For user space: exceptions, or return to a context | Not verified |
+
+## Staying inside the method limits
+
+The limits are listed in [machine.md](machine.md#method-limits).
+
+| Limit | What the tool does beyond it |
+|---|---|
+| 63 temporaries, frame of 56 | Spill values into a temp vector: one instruction per access, index up to 255 |
+| 15 arguments | Pass the remaining arguments in one array |
+| 60 literals for the JIT | Push constants directly to save literals. A function still over the limit is left to the interpreter (works, slowly), unless the VM's limit is raised ([vm-changes.md](vm-changes.md#candidates)) |
+| Machine-code size for the JIT | Leave the function to the interpreter; if there are many, split functions at block boundaries |
+
+Today every value gets its own temporary, so a function with more than 63
+values cannot be translated yet. The largest test function uses 43.
+
+## Layout: the translator as linker
+
+The kernel relies on its linker script: it places the initcall tables, the
+exception table and the init-only sections, and defines symbols for where
+each begins and ends. On this route no linker runs, so the translator does
+that work: it reads the section name of every global, places the globals in
+linear memory in the order given by a table kept in `arch/pharo`, creates the
+boundary symbols, and fills in initial values that are addresses.
+
+This is the riskiest part of the route, and is expected to take weeks. The
+check is to link the same kernel with wasm-ld and compare section sizes and
+symbol order. The ways out are fixed in advance
+([decision 0001](../decisions/0001-read-llvm-ir-not-wasm.md)):
+
+1. If the layout does not match within two weeks of starting on it, let
+   wasm-ld do the layout only: link the kernel to wasm, take the data
+   sections and symbol addresses from the result, and keep translating code
+   from IR.
+2. If that fails as well, translate the kernel from wasm (the back half of
+   the tool stays; a wasm reader is added in front) and keep the IR route for
+   small programs.
+
+Not verified, and relevant to way out 1: whether wasm-ld's `--save-temps`
+([Options.td](https://github.com/llvm/llvm-project/blob/main/lld/wasm/Options.td))
+writes out the merged bitcode, which would give layout and code from one
+link; and whether an unmodified wasm-ld can link the kernel at all.
+Linux/Wasm uses a wasm-ld patched to read linker scripts.
+
+Other known work, each item small, the list long: more intrinsics, structs
+passed by value, 128-bit integers, vector types (not supported; the tool
+reports them), module-level assembly.
+
+## Checking the translation
+
+- The reference is the same C compiled for the same triple to a wasm binary
+  and run by node. Pointer and `long` sizes and struct layout match exactly,
+  which a native build would not give.
+- Compared: return values, for 1,000 generated inputs per function (random
+  values mixed with boundary values). Planned and not done yet: comparing
+  the contents of linear memory after the call.
+- The inputs must stay within defined behaviour, or be compiled with the
+  kernel's flags that define it. A first set of inputs caused a signed
+  overflow; reference and translation agreed with each other but not with a
+  native build ([log](../log.md#llvm2pharo)).
+- If a second route is ever implemented, the same function translated both
+  ways is compared method against method.
+- For the kernel as a whole: compare the boot log line by line, without the
+  timestamps, against the log of Linux/Wasm or User Mode Linux.
+
+## If the kernel is never reached
+
+What remains useful: the binding that reads bitcode from Pharo; the back half
+that turns blocks and values into Sista V1, which any other reader can feed;
+a way to call small freestanding C functions as Pharo methods; and the
+measurements.
