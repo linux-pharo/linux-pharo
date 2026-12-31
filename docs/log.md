@@ -97,6 +97,20 @@ the quickest and safest option, and three times the maintainer chose the
 option with the more valuable result. The decision records now state the
 yardstick explicitly: speed, certainty, interest, and worth to others.
 
+### 2027-01-01
+
+- **Other operating systems.** The maintainer asked whether Ubuntu, Arch,
+  Fedora, FreeBSD and FreeDOS could run, and then set the frame: the
+  result that is of use is the Linux. They went into the
+  [plan](design/plan.md#after-the-shell) as demonstrations, each an
+  emulator written by others running on this Linux, apart from the main
+  road (the shell, `fork`, a small musl distribution). Candidates and
+  guesses are in [guest-systems.md](design/guest-systems.md). What they
+  all turned out to need is `fork`, which a kernel without an MMU does not
+  have; four ways to provide it are laid out in
+  [0018](decisions/0018-fork-without-an-mmu.md), proposed and not decided.
+  Nothing of this has been tried.
+
 ## llvm2pharo
 
 Repository: <https://github.com/linux-pharo/llvm2pharo>
