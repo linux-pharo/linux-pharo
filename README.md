@@ -42,9 +42,14 @@ Works today:
   same C compiled to WebAssembly and run by node, for 1,000 inputs each. Only
   the instructions those four functions need are covered. Its README has the
   current details.
-- The Pharo VM builds from upstream source on Linux aarch64 with a
-  workaround, and the result starts a Pharo 14 image
-  ([log](docs/log.md#pharo-vm)).
+- The Pharo VM builds from source on Linux aarch64 with a workaround, and
+  the result starts a Pharo 14 image ([log](docs/log.md#pharo-vm)).
+- The first VM change is on the `linux-pharo` branch of
+  [the fork](https://github.com/linux-pharo/pharo-vm): the JIT compiles
+  methods with up to 255 literals instead of 60. A loop in a method with 61
+  to 253 literals ran in about 48 ms instead of about 220 ms
+  ([measurements](docs/measurements.md#the-jit-literal-limit)). Upstream's
+  test suite has not been run against it yet.
 - Small experiments that the design rests on: a loop with two entry points
   written with raw bytecode jumps runs correctly under the JIT, libLLVM can
   be called from Pharo over the FFI, and a 256 MiB `ByteArray` can be
@@ -55,9 +60,8 @@ Does not work yet:
 - Anything kernel-sized. The translated test functions run 10 to 100 times
   slower than the WebAssembly reference, most of the LLVM instruction set is
   not covered, and nobody has tried to compile the kernel to bitcode.
-- Any VM instruction for the kernel. One change exists locally: a higher
-  JIT literal limit, measured to keep methods with up to 255 literals out of
-  the interpreter. It is not published.
+- Any VM instruction for the kernel. The only VM change so far is a limit
+  constant.
 - Laying out kernel globals in linear memory, the file format for translated
   methods, the image that runs the kernel, `arch/pharo`, user space.
 
@@ -69,7 +73,7 @@ The order of the work and the check that ends each stage are in
 | Repository | What it holds | State |
 |---|---|---|
 | [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates four small test functions |
-| `linux-pharo/pharo-vm` | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on a branch named `linux-pharo`, rebased onto upstream. MIT | Planned. Created when the first change works and its effect is measured |
+| [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Public. One change so far: the JIT's literal limit, 60 to 255 |
 | linux-pharo/linux-pharo (this one) | Documentation now. Later: the script that fetches and builds everything, the record of version combinations that worked, the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. Documentation only |
 | `linux-pharo/linux` | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Planned. Created when work on the first `printk` starts |
 

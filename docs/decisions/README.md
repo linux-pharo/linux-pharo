@@ -36,7 +36,7 @@ record when it is made.
 |---|---|---|---|
 | The first goal | The end of the initcalls / a small init runs / a busybox shell | The shell: it is the result that explains itself, and `vfork` by copying a stack of contexts is where this machine can do what WebAssembly cannot | Before kernel-side work starts |
 | The order of the VM additions | Memory access first / multiplication first / a limit constant first | A limit constant first, then memory access ([0006](0006-change-the-vm-too.md#open)) | Now |
-| Sending VM fixes upstream; AI co-author lines on the VM branch | See [0007](0007-pharo-vm-fork-rebased-branch.md#open) | Send them; ask before the first push | Before the VM fork is pushed |
+| Sending VM fixes upstream; AI co-author lines on the VM branch | See [0007](0007-pharo-vm-fork-rebased-branch.md#open) | Send them. The first pushed commit carries the line | When the first fix worth sending exists |
 | The license of the Pharo side | MIT / GPL-2.0-only | MIT ([0008](0008-four-repositories.md)) | Repositories are created as MIT until decided |
 | Whether to add an LLVM backend | No / a thin one on top of the translator | Ask again when the kernel runs ([0002](0002-llvm-backend-later.md)) | After the kernel runs |
 | Whether to propose any of this upstream (LKML, Pharo) | No, it stays a fork / show it eventually | Ask again when the kernel runs | After the kernel runs |

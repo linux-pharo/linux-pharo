@@ -4,8 +4,10 @@ What the project adds to the Pharo VM so that it is a better machine for the
 kernel, where in the VM each addition goes, how translated code copes with a
 VM that lacks them, and how the fork stays close to upstream.
 
-State: one change exists locally (a higher JIT literal limit, measured) and
-nothing is published. Everything under "Proposed" is **not verified**. Statements
+State: one change is published on the
+[`linux-pharo` branch](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo)
+of the fork: a higher JIT literal limit, with its effect measured. No
+instruction has been added. Everything under "Proposed" is **not verified**. Statements
 under "Verified" were read in the sources of
 [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm) on its
 default branch `pharo-12` (classes are files in
@@ -64,7 +66,7 @@ column is not verified.
 | The frame limit of 56 | Temporaries plus stack | No change; spill to a temp vector | | Not worth it: it reaches into the image's conventions and the size of contexts |
 
 Proposed order: a limit constant first (the smallest change, to settle how a
-change is built, tested and measured; this is the local change), then memory
+change is built, tested and measured; this is the change that exists), then memory
 access, then multiplication. The order is an
 [open question](../decisions/0006-change-the-vm-too.md#open).
 

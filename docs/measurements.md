@@ -110,42 +110,39 @@ that cannot be written as nested loops without rewriting it.
 
 ## The JIT literal limit
 
-Measured on a VM built from upstream source (pharo-vm `pharo-12` at commit
-`bba6d0e`) with a Pharo 14 image. The method is the loop from "A loop built
-from raw bytecode", preceded by pushes of extra literals that are stored and
-popped once. 10,000,000 iterations; the minimum of five runs.
+The method is the loop from "A loop built from raw bytecode", preceded by
+pushes of extra literals that are stored and popped once, which only raises
+the number of literals. 10,000,000 iterations; each figure is the minimum of
+five runs. Two VMs were built from source and timed alternately, twice
+(load average about 5):
 
-| Literals in the method | ms |
-|---|---|
-| 13 | 82 |
-| 60 | 47 |
-| 61 | 465 |
-| 103 | 330 |
-| 253 | 273 |
-| 303 | 247 |
+- upstream: pharo-vm `pharo-12` at commit `bba6d0e`, where the JIT compiles
+  methods with at most 60 literals;
+- the same with the one commit of the
+  [`linux-pharo` branch](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo),
+  which raises that limit to 255.
 
-The step is between 60 and 61: beyond the limit the method is not compiled
-by the JIT and runs five to ten times slower. The 13-literal figure being
-slower than the 60-literal one is noise from the shared machine.
-
-The same methods were then timed on the upstream VM and on a VM rebuilt from
-C with the limit raised to 255 (the first commit of the local `linux-pharo`
-branch), alternating between the two, twice. Same loop, 10,000,000
-iterations, the minimum of five runs:
-
-| Literals in the method | Limit 60 (upstream) | Limit 255 |
+| Literals in the method | Upstream, ms (run 1, run 2) | Limit 255, ms (run 1, run 2) |
 |---|---|---|
-| 60 or fewer | 48 ms | 48 ms |
-| 61 | 223 ms | 48 ms |
-| 103 | 227 ms | 48 ms |
-| 253 | 220 ms | 47 ms |
-| 303 | 225 ms | 225 ms |
+| 13 | 48, 48 | 47, 48 |
+| 60 | 48, 49 | 47, 50 |
+| 61 | 223, 227 | 48, 49 |
+| 103 | 227, 219 | 48, 49 |
+| 253 | 220, 221 | 47, 48 |
+| 303 | 225, 270 | 224, 236 |
 
-Methods between the old and the new limit run as fast as methods below the
-old one; a method above the new limit is unchanged. The generated C of the
-two VMs differs in two lines, both constants. The interpreted figures are
-lower here than in the first table (about 220 ms against 250 to 465 ms);
-that difference is the load on the machine at the time, not the VM.
+- On upstream, a method with more than 60 literals is not compiled and runs
+  in the interpreter, about 4.6 times slower for this loop (4.8 ns per
+  iteration against 22 ns).
+- With the limit at 255, methods with up to 253 literals are compiled. The
+  one with 303 is beyond the new limit and unchanged.
+- The generated C of the two VMs differs in two lines: the constant and a
+  comment that repeats it.
+- The changed VM starts an image and evaluates `1000 factorial printString
+  size` (2568) and a sum over `1 to: 100000` (5000050000) correctly.
+  Upstream's test suite (`VMMakerTests`) has **not** been run against it.
+- The released VM 10.0.5 showed the same step between 60 and 61 literals in
+  an earlier run on a busier machine (248 ms and 763 ms).
 
 ## Image weight
 

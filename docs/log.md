@@ -186,9 +186,9 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
 
 ## pharo-vm
 
-Repository: planned (`linux-pharo/pharo-vm`, a fork of
-[pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm)). The
-work so far is local.
+Repository: <https://github.com/linux-pharo/pharo-vm>, a fork of
+[pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The
+changes are on its branch `linux-pharo`.
 
 ### 2026-12-31
 
@@ -215,18 +215,22 @@ work so far is local.
   a released VM, and the JIT rejects it in every configuration. The unused
   instruction sets the design wants to use are therefore really unused.
 - **Measured the JIT literal limit** on the self-built upstream VM: the same
-  loop takes 47 ms in a method with 60 literals and 465 ms with 61. Past the
-  limit a method is interpreted and runs five to ten times slower
+  loop takes about 48 ms in a method with 60 literals and about 225 ms with
+  61. Past the limit a method is interpreted and runs about 4.6 times slower
   ([measurements](measurements.md#the-jit-literal-limit)).
-- First change on the local `linux-pharo` branch: raise the JIT literal
-  limit from 60 to 255 through the build options. It is one line, and the
-  generated C differs in two constants.
+- First change on the `linux-pharo` branch: raise the JIT literal limit from
+  60 to 255 through the build options. It is one line, and the generated C
+  differs in two lines.
 - **Measured the change:** on the rebuilt VM, methods with 61, 103 and 253
-  literals run the test loop in 48 ms instead of about 220 ms, the same as
-  methods under the old limit. A method with 303 literals is still
-  interpreted. The image starts and evaluates expressions as before
-  ([measurements](measurements.md#the-jit-literal-limit)). Upstream's tests
-  have not been run against it yet. Nothing has been pushed.
+  literals run the test loop in 47 to 49 ms instead of about 220 ms, the
+  same as methods under the old limit. A method with 303 literals is still
+  interpreted. The image starts and evaluates expressions as before.
+  Upstream's tests (`VMMakerTests`) have not been run against it yet.
+- **Published.** [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm)
+  was created as a fork of upstream, and the branch `linux-pharo` was pushed:
+  one commit (`2892a77b8`) on top of upstream's head `bba6d0e`. The commit
+  carries a `Co-Authored-By:` line, which upstream's own commits do not
+  ([0007](decisions/0007-pharo-vm-fork-rebased-branch.md#open)).
 
 ## linux-pharo
 

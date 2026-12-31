@@ -1,7 +1,8 @@
 # 0007 The VM changes live on a rebased branch of a fork
 
 - Date: 2026-12-31
-- Status: Decided (the fork does not exist yet; two questions are open)
+- Status: Decided (the fork was created and the branch first pushed on
+  2026-12-31; two questions are open)
 - Decided by: maintainer
 
 ## Context
@@ -61,8 +62,8 @@ boot an image, test, measure, record) is in
 - Whether fixes that upstream also needs are sent upstream. Recommended: yes.
 - Whether commits on the `linux-pharo` branch carry a `Co-Authored-By:` line
   for AI-written changes. Upstream's style is a single imperative line with
-  nothing after it. To be settled before the first push; the local commits
-  carry the line.
+  nothing after it. The first commit pushed carries the line. The question
+  comes back if a change from this branch is ever proposed upstream.
 
 ## When to turn back
 
