@@ -2,7 +2,7 @@
 
 - Date: 2026-12-31
 - Status: Decided (the fork was created and the branch first pushed on
-  2026-12-31; two questions are open)
+  2026-12-31; the questions under "Open" have since been answered)
 - Decided by: maintainer
 
 ## Context
@@ -59,14 +59,17 @@ boot an image, test, measure, record) is in
 
 ## Open
 
-- Decided since: fixes that upstream also needs are sent upstream, prepared
-  and checked with a Pharo 14 image ([0012](0012-build-on-pharo-15.md)).
-  Before sending one, look for an existing upstream report of the same
-  problem.
-- Whether commits on the `linux-pharo` branch carry a `Co-Authored-By:` line
-  for AI-written changes. Upstream's style is a single imperative line with
-  nothing after it. The first commit pushed carries the line. The question
-  comes back if a change from this branch is ever proposed upstream.
+Both questions that were open when this record was written are answered.
+
+- Whatever this work finds that is useful to upstream's own users is sent
+  upstream actively: fixes, reports and comments, not only what the branch
+  itself needs. A contribution has a reproduction, does one thing, comes
+  with a test, is checked against existing reports first, and says what was
+  not verified. It is prepared and checked with a Pharo 14 image
+  ([0012](0012-build-on-pharo-15.md)). What only this port needs, such as
+  instructions for the kernel, stays on the branch.
+- Commits written with an AI model carry a `Co-Authored-By:` line on the
+  `linux-pharo` branch and in pull requests to upstream alike.
 
 ## When to turn back
 

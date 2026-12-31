@@ -258,8 +258,9 @@ A change meant for upstream is prepared and checked with a Pharo 14 image,
 because upstream's build generates the C code with one
 ([decision 0012](../decisions/0012-build-on-pharo-15.md)).
 
-Candidates for upstream, found on the way (not sent; whether to send them is
-an [open question](../decisions/0007-pharo-vm-fork-rebased-branch.md#open)):
+What this work finds that is useful upstream is sent there
+([decision 0007](../decisions/0007-pharo-vm-fork-rebased-branch.md#open)).
+Found so far; what was sent is in the [log](../log.md#pharo-vm):
 
 - The download for the generator VM on Linux aarch64 is missing (below).
   This is already reported upstream as

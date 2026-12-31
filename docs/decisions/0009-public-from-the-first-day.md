@@ -35,8 +35,8 @@ Rules that follow from being read while unfinished:
 - Decisions are recorded with their date and the options not taken
   ([0010](0010-documentation-lives-here.md) says where).
 - Failed attempts are not deleted. History is not squashed to hide them.
-- Commits written with an AI model say so with a `Co-Authored-By:` line. The
-  `pharo-vm` branch may be an exception
+- Commits written with an AI model say so with a `Co-Authored-By:` line, in
+  every repository and in pull requests to upstream projects
   ([0007](0007-pharo-vm-fork-rebased-branch.md#open)).
 - Before every push: check for credentials and for paths of the machine the
   work was done on. No private conversation, personal address or local path
