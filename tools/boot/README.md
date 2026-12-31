@@ -35,3 +35,8 @@ its name when it is called; that is how the next thing to write is found.
 
 It needs what llvm2pharo needs (a Pharo VM, the Pharo 15 image, libLLVM),
 and clang 21 with `llvm-link` for the kernel's build.
+
+[`build.sh`](../../build.sh) at the root of the repository does all of it
+with the versions of `versions.lock` and then checks the boot log:
+`expected-lines.txt` lists texts that the log has to contain. When the
+kernel gets further, add the line that shows it there.

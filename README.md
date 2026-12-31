@@ -69,16 +69,83 @@ Works today:
 
 Does not work yet:
 
-- Anything kernel-sized. The translated test functions run 10 to 100 times
-  slower than the WebAssembly reference, most of the LLVM instruction set is
-  not covered, and nobody has tried to compile the kernel to bitcode.
-- Any VM instruction for the kernel. The only VM change so far is a limit
-  constant.
-- Laying out kernel globals in linear memory, the file format for translated
-  methods, the image that runs the kernel, `arch/pharo`, user space.
+- Booting to the end. The kernel stops in `rest_init`: tasks, interrupts
+  and the clock are not connected to Pharo yet, and there is no user space.
+- Speed. The translated test functions run 10 to 100 times slower than the
+  WebAssembly reference.
+- Any VM instruction for the kernel. The VM changes so far are a limit
+  constant and a fix in the JIT.
+- The file format for translated methods and the image that runs the kernel:
+  today the kernel is translated again at every boot.
 
 The order of the work and the check that ends each stage are in
 [docs/design/plan.md](docs/design/plan.md).
+
+## Try it
+
+On Linux, x86_64 or arm64:
+
+```sh
+git clone https://github.com/linux-pharo/linux-pharo.git
+cd linux-pharo
+./build.sh
+```
+
+`build.sh` fetches the versions named in [`versions.lock`](versions.lock)
+(the kernel fork at one commit without its history, llvm2pharo, the Pharo VM
+and the Pharo image; about 2.3 GB on disk), compiles the kernel to LLVM
+bitcode, translates it to Pharo methods and calls `start_kernel`. On four
+cores it takes about four minutes. It installs nothing; it needs clang 21
+with `llvm-link`, `ld.lld` and the shared libLLVM (from
+[apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21 llvm-21
+libllvm21`), and `git make gcc flex bison bc curl unzip`, and names what is
+missing. `./build.sh --local` uses clones of the kernel and of llvm2pharo
+next to this directory instead of fetching them.
+
+What appears, from a run on x86_64 (long lines cut):
+
+```text
+[pharo] 6193 functions translated in 10 s; 0 could not be and stop when called
+[pharo] calling start_kernel
+Linux version 7.4.0+ (linux@pharo) (Debian clang version 21.1.8 (...), Debian LLD 21.1.8) #1 Thu Dec 31 16:08:53 UTC 2026
+printk: legacy console [pharo0] enabled
+Zone ranges:
+  Normal   [mem 0x0000000000000000-0x0000000003bfffff]
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000000000-0x0000000003bfffff]
+Initmem setup node 0 [mem 0x0000000000000000-0x0000000003bfffff]
+Kernel command line: 
+printk: log buffer data + meta data: 131072 + 409600 = 540672 bytes
+Dentry cache hash table entries: 8192 (order: 3, 32768 bytes, linear)
+Inode-cache hash table entries: 4096 (order: 2, 16384 bytes, linear)
+Built 1 zonelists, mobility grouping on.  Total pages: 15360
+mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+SLUB: HWalign=32, Order=0-1, MinObjects=0, CPUs=1, Nodes=1
+NR_IRQS: 64
+clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+pid_max: default: 32768 minimum: 301
+Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+VFS: Finished mounting rootfs on nullfs
+
+[pharo] stopped: SubscriptOutOfBounds: 0 in #(#fn_warn_bootconfig: ...
+[pharo]   in __set_cpus_allowed_ptr_locked
+[pharo]   in __set_cpus_allowed_ptr
+[pharo]   in set_cpus_allowed_ptr
+[pharo]   in rest_init
+[pharo]   in start_kernel
+
+found:   Linux version
+found:   Kernel command line:
+```
+
+The kernel stops there because it has no tasks yet. The script ends with
+success when the log contains the lines of
+[`tools/boot/expected-lines.txt`](tools/boot/expected-lines.txt), and the
+[boot workflow](.github/workflows/boot.yml) runs the same on x86_64 and
+arm64 for every change, so a change that stops the kernel earlier is
+noticed.
 
 ## Repositories
 
