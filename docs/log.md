@@ -218,8 +218,7 @@ changes are on its branch `linux-pharo`.
 - With that, upstream's default branch at commit `bba6d0e` built, and the
   resulting VM started a Pharo 14 image and evaluated expressions. Built with
   `-DBUILD_BUNDLE=OFF`, the VM does not find its plugins until the build
-  directory is added to `LD_LIBRARY_PATH`. Each `make` regenerates the C
-  code, even when nothing changed.
+  directory is added to `LD_LIBRARY_PATH`.
 - Confirmed in the sources: the generated C has `#define SistaVM 0`, so the
   "inlined primitive" form of bytecode 248 is rejected by the interpreter of
   a released VM, and the JIT rejects it in every configuration. The unused
@@ -241,6 +240,26 @@ changes are on its branch `linux-pharo`.
   one commit (`2892a77b8`) on top of upstream's head `bba6d0e`. The commit
   carries a `Co-Authored-By:` line, which upstream's own commits do not
   ([0007](decisions/0007-pharo-vm-fork-rebased-branch.md#open)).
+- **Correction: `make` does not regenerate the C every time.** A second
+  `make` on an untouched build finishes in two seconds. The generator runs
+  again only when the generator image is newer than the generated C, for
+  example after saving the image. It then stalls: the generator asks
+  whether to regenerate files that are newer than the interpreter classes,
+  and the headless image waits on a dialog. Reproduced on unmodified
+  upstream by touching the image and running `make`: after 150 seconds the
+  generator had used 7 seconds of CPU. The cause is that in Pharo 14
+  `confirm:` signals a `ConfirmationRequest`, which the old
+  `valueSupplyingAnswer:` wrapper in `PharoVMMaker` no longer answers.
+- **Prepared a fix for upstream:** `PharoVMMaker` answers the confirmation
+  itself, and `VMMaker` is unchanged. With the fix loaded into the same
+  image, the same `make` regenerated and built in 7 minutes 47 seconds, and
+  the VM started. A new test passes and upstream's Tonel order check passes
+  (606 files). The branch is `fix/answer-confirmations-when-regenerating`,
+  one commit on upstream's head; the pull request is not open yet. Not run:
+  other platforms, the StackVM flavour, the full `VMMakerTests` suite.
+- **The self-built VM starts the Pharo 15 images.** The VM built from the
+  `linux-pharo` branch started both the full Pharo 15 image (build 394) and
+  the minimal one, and evaluated expressions in each.
 
 ## linux-pharo
 

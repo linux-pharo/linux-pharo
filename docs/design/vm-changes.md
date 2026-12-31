@@ -261,9 +261,14 @@ Notes:
 - No root access or extra packages were needed beyond cmake, gcc and libffi.
 - With `-DBUILD_BUNDLE=OFF` the built VM finds its plugins only when the
   `vm` directory of the build is on `LD_LIBRARY_PATH`.
-- Every `make` tries to regenerate the C. If generated C from an earlier run
-  is still there, it waits at a confirmation prompt; remove the `generated`
-  directory of the build first.
+- `make` regenerates the C when the generator image is newer than the
+  generated files, for example after the image was saved. If the interpreter
+  classes did not change, the generator then waits at a confirmation prompt
+  that a headless image cannot answer. Until the fix prepared for upstream
+  is merged, remove the `generated` directory of the build first. A second
+  `make` on an untouched build does not regenerate.
+- The VM built this way also starts the Pharo 15 images the project uses,
+  the full one and the minimal one.
 - A change to the VM lives on the Smalltalk side, in the generator image.
   Either load the sources into the image again or compile only the changed
   methods into it, then generate.
