@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="A lighthouse with a penguin at its foot">
+  <rect width="64" height="64" rx="12" fill="#0b3a44"/>
+  <path d="M27 17 62 6v20z" fill="#f5b83d" opacity=".55"/>
+  <path d="M15 54 19.5 26h9L33 54z" fill="#f4f7f8"/>
+  <path d="M17.6 38h12.8l.9 6H16.7z" fill="#0e8296"/>
+  <path d="M17 23h14v3H17z" fill="#f4f7f8"/>
+  <path d="M20 14h8v9h-8z" fill="#f5b83d"/>
+  <path d="M18 14 24 7l6 7z" fill="#f4f7f8"/>
+  <ellipse cx="45" cy="44" rx="7" ry="10.5" fill="#10171a"/>
+  <ellipse cx="46.2" cy="46.5" rx="4.2" ry="7" fill="#f4f7f8"/>
+  <path d="m50.5 37.2 5 1.8-5 1.8z" fill="#f5b83d"/>
+  <circle cx="47.6" cy="37.6" r="1" fill="#f4f7f8"/>
+  <path d="M8 54h48v2.5H8z" fill="#0e8296"/>
+</svg>
