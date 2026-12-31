@@ -283,6 +283,14 @@ changes are on its branch `linux-pharo`.
   comment. Until the pull request is merged, the same commit is stacked on
   the `linux-pharo` branch so that rebuilding does not stall; it is dropped
   from the branch once upstream has it.
+- **Added a workflow that builds the VM** (`.github/workflows/vm.yml` in
+  this repository; the fork carries none). It builds a given revision of
+  `linux-pharo/pharo-vm` on x86_64 and aarch64, starts an image with the
+  result, runs upstream's Tonel order check and the tests named for the
+  branch, and keeps the VM as an artifact. The aarch64 job uses the
+  workaround above. Its steps were run locally on Linux aarch64 from an
+  empty directory and passed in eight minutes; the x86_64 job and the
+  workflow itself have not run on GitHub yet.
 - **The self-built VM starts the Pharo 15 images.** The VM built from the
   `linux-pharo` branch started both the full Pharo 15 image (build 394) and
   the minimal one, and evaluated expressions in each.

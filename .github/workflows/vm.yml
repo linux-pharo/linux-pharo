@@ -1,0 +1,196 @@
+# Builds the Pharo VM from linux-pharo/pharo-vm on x86_64 and aarch64, starts
+# an image with it, runs the checks for what the linux-pharo branch touches,
+# and keeps the VM as an artifact.
+#
+# The fork itself carries no workflow of ours (decision 0013), so that it
+# stays close to upstream. Which revision to build:
+#   - run by hand: the "pharo_vm_ref" input;
+#   - on a push that changes versions.lock: the PHARO_VM_REF line of that file.
+name: VM
+
+on:
+  workflow_dispatch:
+    inputs:
+      pharo_vm_ref:
+        description: Branch, tag or commit of linux-pharo/pharo-vm to build
+        type: string
+        default: linux-pharo
+      tests:
+        description: Test classes to run in the generator image, separated by spaces
+        type: string
+        default: PharoVMMakerTest
+  push:
+    branches: [main]
+    paths:
+      - versions.lock
+      - .github/workflows/vm.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-${{ github.ref }}-${{ inputs.pharo_vm_ref || 'lock' }}
+  cancel-in-progress: true
+
+env:
+  # Features that need libraries the VM does not need to run a headless image.
+  # Without the bundle, the VM finds its plugins through LD_LIBRARY_PATH.
+  VM_CMAKE_OPTIONS: >-
+    -DCMAKE_BUILD_TYPE=Release
+    -DBUILD_BUNDLE=OFF
+    -DFEATURE_LIB_SDL2=OFF
+    -DFEATURE_LIB_CAIRO=OFF
+    -DFEATURE_LIB_FREETYPE2=OFF
+    -DFEATURE_LIB_GIT2=OFF
+    -DFEATURE_LIB_ARCHIVE=OFF
+    -DFEATURE_PLUGIN_SSL=OFF
+    -DFEATURE_PLUGIN_UUID=OFF
+  # The newest prebuilt Linux aarch64 VM on files.pharo.org. It runs the
+  # generator image only after the UUID method of that image is replaced.
+  AARCH64_GENERATOR_VM_URL: https://files.pharo.org/vm/pharo-spur64-headless/Linux-aarch64/PharoVM-10.2.1-d417aebd-Linux-aarch64-bin.zip
+  AARCH64_GENERATOR_VM_SHA256: 5674071d3f041967d9d821ef9e588e385ba78c463c41884665eda3cd12c8d6a6
+
+jobs:
+  build:
+    name: ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Choose the pharo-vm revision
+        id: revision
+        env:
+          INPUT_REF: ${{ inputs.pharo_vm_ref }}
+          INPUT_TESTS: ${{ inputs.tests }}
+        run: |
+          ref="$INPUT_REF"
+          if [ -z "$ref" ] && [ -f versions.lock ]; then
+            ref="$(sed -n 's/^PHARO_VM_REF=//p' versions.lock | head -n 1)"
+          fi
+          echo "ref=${ref:-linux-pharo}" >> "$GITHUB_OUTPUT"
+          echo "tests=${INPUT_TESTS:-PharoVMMakerTest}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: linux-pharo/pharo-vm
+          ref: ${{ steps.revision.outputs.ref }}
+          path: pharo-vm
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake gcc g++ make unzip curl libffi-dev
+
+      # Upstream's own procedure: CMake downloads a VM and an image, loads the
+      # VM sources into the image and generates the C.
+      - name: Configure (x86_64)
+        if: matrix.arch == 'x86_64'
+        run: |
+          cmake -S pharo-vm -B build $VM_CMAKE_OPTIONS
+          echo "GENERATOR_VM=$PWD/build/build/vmmaker/vm/pharo" >> "$GITHUB_ENV"
+
+      # On Linux aarch64 the VM that upstream's CMake wants to download does
+      # not exist (pharo-vm issue 1094), and the newest one that does is too
+      # old for the generator image, which needs VM 10.3.9 to create UUIDs.
+      # So: fetch that VM, build the generator image by hand, replace the UUID
+      # method in it, and load the VM sources as the CMake step would. The
+      # replacement lives in the generator image only, not in the built VM.
+      - name: Prepare the generator image (aarch64)
+        if: matrix.arch == 'aarch64'
+        run: |
+          curl -fsSL -o generator-vm.zip "$AARCH64_GENERATOR_VM_URL"
+          echo "$AARCH64_GENERATOR_VM_SHA256  generator-vm.zip" | sha256sum -c -
+          unzip -q generator-vm.zip -d generator-vm
+          generator_vm="$PWD/generator-vm/pharo"
+
+          image_url="$(grep -o 'https://files.pharo.org/image/[^ ]*\.zip' pharo-vm/cmake/vmmaker.cmake | head -n 1)"
+          test -n "$image_url"
+          mkdir -p build/build/vmmaker/image
+          curl -fsSL -o generator-image.zip "$image_url"
+          unzip -q generator-image.zip -d build/build/vmmaker/image
+
+          cat > replace-uuid.st <<'EOF'
+          ByteArray
+            compile: 'generateUUIDInPlace
+            | random |
+            self size = 16 ifFalse: [ self error: ''The byte array size has to be 16 bytes.'' ].
+            random := Random new.
+            1 to: 16 do: [ :index | self at: index put: (random nextInteger: 256) - 1 ].
+            self at: 7 put: (((self at: 7) bitAnd: 16r0F) bitOr: 16r40).
+            self at: 9 put: (((self at: 9) bitAnd: 16r3F) bitOr: 16r80)'
+            classified: 'linux-pharo build workaround'.
+          UUID new printString
+          EOF
+
+          cd build/build/vmmaker/image
+          base_image="$(ls Pharo*.image | head -n 1)"
+          "$generator_vm" --headless "$base_image" save --no-default-preferences VMMaker
+          "$generator_vm" --headless VMMaker.image eval --save "$(cat "$GITHUB_WORKSPACE/replace-uuid.st")"
+          "$generator_vm" --headless VMMaker.image st --no-default-preferences --save --quit \
+            "$GITHUB_WORKSPACE/pharo-vm/scripts/installVMMaker.st" "$GITHUB_WORKSPACE/pharo-vm" httpsUrl
+          echo "GENERATOR_VM=$generator_vm" >> "$GITHUB_ENV"
+
+      - name: Configure (aarch64)
+        if: matrix.arch == 'aarch64'
+        run: |
+          cmake -S pharo-vm -B build $VM_CMAKE_OPTIONS \
+            -DGENERATE_PHARO_VM="$GENERATOR_VM" -DGENERATE_VMMAKER=OFF
+
+      - name: Build
+        run: make -C build -j"$(nproc)"
+
+      - name: Start an image with the built VM
+        run: |
+          mkdir boot
+          cp build/build/vmmaker/image/Pharo*-SNAPSHOT-*.image build/build/vmmaker/image/Pharo*-SNAPSHOT-*.changes \
+            build/build/vmmaker/image/Pharo*.sources boot/
+          cd boot
+          image="$(ls Pharo*.image | head -n 1)"
+          export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/build/build/vm"
+          "$GITHUB_WORKSPACE/build/build/vm/pharo" --version
+          answer="$("$GITHUB_WORKSPACE/build/build/vm/pharo" --headless "$image" eval '3 + 4')"
+          echo "3 + 4 = $answer"
+          test "$answer" = 7
+
+      - name: Check the Tonel method order
+        run: |
+          cd boot
+          image="$(ls Pharo*.image | head -n 1)"
+          "$GENERATOR_VM" --headless "$image" st --quit \
+            "$GITHUB_WORKSPACE/pharo-vm/scripts/checkTonelOrder.st" "$GITHUB_WORKSPACE/pharo-vm/smalltalksrc"
+
+      - name: Run the tests for what the branch touches
+        env:
+          TESTS: ${{ steps.revision.outputs.tests }}
+        run: |
+          cp build/build/vmmaker/image/VMMaker.image build/build/vmmaker/image/VMMaker.changes boot/
+          cd boot
+          cat > run-tests.st <<EOF
+          | failed |
+          failed := OrderedCollection new.
+          ('$TESTS' substrings: ' ') do: [ :name |
+            | result |
+            result := (Smalltalk globals at: name asSymbol) suite run.
+            Stdio stdout nextPutAll: name; nextPutAll: ': '; nextPutAll: result printString; lf; flush.
+            result hasPassed ifFalse: [ failed add: name ] ].
+          failed isEmpty ifFalse: [ Smalltalk exitFailure ]
+          EOF
+          "$GENERATOR_VM" --headless VMMaker.image st --quit run-tests.st
+
+      - name: Pack the VM
+        run: tar -czf "pharo-vm-linux-${{ matrix.arch }}.tar.gz" -C build/build vm
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: pharo-vm-linux-${{ matrix.arch }}
+          path: pharo-vm-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
