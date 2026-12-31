@@ -26,6 +26,7 @@ here by [0010](0010-documentation-lives-here.md).
 | [0009 Public from the first day, and in English](0009-public-from-the-first-day.md) | Decided |
 | [0010 Documentation lives in the entry repository](0010-documentation-lives-here.md) | Decided |
 | [0011 The name is linux-pharo](0011-the-name-is-linux-pharo.md) | Decided |
+| [0012 Build on Pharo 15; send upstream VM changes from Pharo 14](0012-build-on-pharo-15.md) | Decided |
 
 ## Not decided yet
 

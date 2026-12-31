@@ -85,6 +85,13 @@ The whole first day, in order.
   everything public is written in English
   ([0009](decisions/0009-public-from-the-first-day.md)).
 
+- **Base version.** The first day's work ran on Pharo 14, the stable
+  release, because that is what the download script hands out. The
+  maintainer moved the project to Pharo 15, the version under development,
+  with a pinned image; changes for upstream pharo-vm stay on Pharo 14, which
+  upstream's build uses. llvm2pharo's 20 tests pass on Pharo 15.0 build 394
+  ([0012](decisions/0012-build-on-pharo-15.md)).
+
 A pattern worth noting from this day: three times the working proposal was
 the quickest and safest option, and three times the maintainer chose the
 option with the more valuable result. The decision records now state the
@@ -198,7 +205,10 @@ changes are on its branch `linux-pharo`.
   in `cmake/vmmaker.cmake`) is not on the download server (HTTP 404). The
   newest prebuilt VM that is there is 10.2.1, and the image that generates
   the C code (a Pharo 14 snapshot) needs VM 10.3.9 or newer to create UUIDs;
-  loading the sources stopped with "Cannot generate UUID".
+  loading the sources stopped with "Cannot generate UUID". The missing
+  download turned out to be known upstream already:
+  [issue 1094](https://github.com/pharo-project/pharo-vm/issues/1094), open
+  since August 2026.
 - **Workaround:** pass the 10.2.1 VM with `-DGENERATE_PHARO_VM=`, prepare
   the generator image by hand (`-DGENERATE_VMMAKER=OFF`), and replace
   `ByteArray>>generateUUIDInPlace` in that image with one that fills in

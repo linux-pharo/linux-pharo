@@ -18,6 +18,12 @@ Each page separates two kinds of statement.
   reasoning say so at the top. Treat them as plans that measurements may
   overturn.
 
+Statements checked "in the image" were checked in a Pharo 14 image, and
+links into Pharo's sources point at its `Pharo14` branch. The project has
+since moved its base to Pharo 15
+([decision 0012](../decisions/0012-build-on-pharo-15.md)); the statements
+are expected to hold there but have not been re-checked one by one.
+
 Where something was looked for and not found, the page says how it was
 looked for. That is not a claim that it does not exist.
 

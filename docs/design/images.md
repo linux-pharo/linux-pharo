@@ -21,7 +21,13 @@ Measured, roughly ([measurements](../measurements.md#image-weight)):
 | Full image | 60 MB, plus 46 MB of sources | 11,026 | 3.5 to 4.4 s | 96 to 98 MB |
 | Minimal image published by Pharo (the stage with Metacello) | 8.4 MB | 1,112 | 0.17 to 0.36 s | 22 to 24 MB |
 
-Checked in the minimal image: it has the compiler, `OCIRBuilder`,
+These are Pharo 14 images. The project's base is now Pharo 15
+([decision 0012](../decisions/0012-build-on-pharo-15.md)), for which a
+minimal image is published in the same way
+(<https://files.pharo.org/image/150/>); it has not been measured or
+inspected yet.
+
+Checked in the minimal image (Pharo 14): it has the compiler, `OCIRBuilder`,
 `EncoderForSistaV1`, `Process`, `Semaphore` and `Stdio`. It has no FFI
 (UnifiedFFI) and no Iceberg.
 

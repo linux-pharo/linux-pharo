@@ -210,10 +210,18 @@ context primitives, Slang, the CMake files). Changes kept in our own package
 do not conflict with them; the build files are the exception, so build
 options are passed as arguments rather than edited in.
 
+A change meant for upstream is prepared and checked with a Pharo 14 image,
+because upstream's build generates the C code with one
+([decision 0012](../decisions/0012-build-on-pharo-15.md)).
+
 Candidates for upstream, found on the way (not sent; whether to send them is
 an [open question](../decisions/0007-pharo-vm-fork-rebased-branch.md#open)):
 
 - The download for the generator VM on Linux aarch64 is missing (below).
+  This is already reported upstream as
+  [issue 1094](https://github.com/pharo-project/pharo-vm/issues/1094), which
+  is open; what can be added is that the generator image is now Pharo 14 and
+  needs a newer VM than the one the issue names.
 - The JIT's literal limit can only be set when the VM is built. The VM has a
   variable for it (`maxLiteralCountForCompile` in `CoInterpreter`), but
   nothing outside the simulator sets it; a VM parameter would make it

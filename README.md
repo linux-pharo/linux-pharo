@@ -80,6 +80,11 @@ The order of the work and the check that ends each stage are in
 Why four, and how they are tied together, is in
 [decision 0008](docs/decisions/0008-four-repositories.md).
 
+The project is developed on Pharo 15, the version under development, with a
+pinned image build ([decision 0012](docs/decisions/0012-build-on-pharo-15.md)).
+The first day's work and all numbers in the measurements were done on
+Pharo 14 and say so.
+
 ## Map of the documentation
 
 | Where | What |
