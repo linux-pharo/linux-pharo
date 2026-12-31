@@ -27,7 +27,12 @@ machineClass := [ compiler compile: (L2PBitcodeReader readFile: (environment at:
 		                Smalltalk exit: 2 ].
 note value: machineClass selectors size printString , ' functions translated in '
 	, (Time millisecondClockValue - started // 1000) printString , ' s; '
-	, compiler stubbedFunctions size printString , ' could not be and stop when called'.
+	, compiler partlyTranslatedFunctions size printString , ' stop at an instruction that could not be, '
+	, compiler stubbedFunctions size printString , ' could not be at all and stop when called'.
+compiler partlyTranslatedFunctions do: [ :each |
+	note value: '  stops at an instruction: ' , each name , ' (' , (', ' join: (compiler reasonsFor: each)) , ')' ].
+compiler stubbedFunctions do: [ :each |
+	note value: '  stops when called: ' , each name , ' (' , (', ' join: (compiler reasonsFor: each)) , ')' ].
 machineClass missingSelectors ifNotEmpty: [ :missing |
 	note value: missing size printString , ' things the kernel needs are defined nowhere and stop it when called: '
 		, (', ' join: (missing collect: [ :each | machineClass requiredSelectors at: each ])) ].

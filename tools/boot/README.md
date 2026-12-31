@@ -30,8 +30,12 @@ body, such as `pharo_host_console_write`, is the method
 
 When the kernel stops with an error, the script prints the error and the C
 functions that were running, innermost first. A function that nothing
-defines, or one the translator could not translate, stops the kernel with
-its name when it is called; that is how the next thing to write is found.
+defines stops the kernel with its name when it is called, and an
+instruction the translator could not translate stops it when the function
+gets there; that is how the next thing to write is found. The line that
+says how many functions were translated counts both kinds of function that
+are not whole, those that stop at such an instruction and those that could
+not be translated at all, and names each with what it lacks.
 
 It needs what llvm2pharo needs (a Pharo VM, the Pharo 15 image, libLLVM),
 and clang 21 with `llvm-link` for the kernel's build.

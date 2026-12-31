@@ -110,7 +110,7 @@ next to this directory instead of fetching them.
 What appears, from a run on arm64:
 
 ```text
-[pharo] 6878 functions translated in 15 s; 0 could not be and stop when called
+[pharo] 6878 functions translated in 15 s; 0 stop at an instruction that could not be, 0 could not be at all and stop when called
 [pharo] initrd: 5120 bytes
 [pharo] calling start_kernel
 Linux version 7.4.0+ (linux@pharo) (Ubuntu clang version 21.1.8 (...), Ubuntu LLD 21.1.8) #1 Thu Dec 31 17:20:14 UTC 2026
