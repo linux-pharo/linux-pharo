@@ -14,7 +14,7 @@ Interrupts. interruptFlag is 1 while they are enabled; pending is a bit mask. A 
 
 User code. A task that runs a program tells me so with userCode:, and that it is back in the kernel with userCode: nil. A program does not enable interrupts, so for such a task a device does more than mark the interrupt: it puts a call on top of the task's process, which the VM has stopped at a backward jump or where a method starts. The task then sends interruptedInUserCode to the program, in its own process and on top of whatever the program was doing, and goes on afterwards as if nothing had happened. That method enters the kernel, which takes the interrupt and may switch tasks. A process that waits is never given such a call; a wait would end early. When the call cannot be put, the clock process tries again every two milliseconds.
 
-Changing pending is a read and a write. Both happen in one method with only primitive sends between them, and the VM switches processes only where a method is entered or at a backward jump, so neither side can lose the other's change.
+Changing pending is a read and a write. Both happen in one method with only primitive sends between them, and the VM switches processes only where a method is entered or at a backward jump, so neither side can lose the other's change. There are two such methods and nothing else writes pending while the machine runs: raisePending: adds interrupts, takePending: takes some away and answers which of them there were. Whoever needs something between the read and the write, a question to somebody else or a wait, asks first and then sends one of the two. On a machine with more than one processor these two are where an indivisible instruction goes.
 
 Time. The clock counts from start, never goes back, and leaves out the time during which the image was saved and closed. The timer is one process, the clock process, that sleeps until the deadline and raises interrupt 0.
 "
@@ -129,7 +129,7 @@ LPMachine >> deliverInterrupts [
 		interruptFlag := 0.
 		irq := pending lowBit - 1.
 		mask := 1 bitShift: irq.
-		pending := pending - mask.
+		self takePending: mask.
 		latencies ifNotNil: [ latencies add: self primMicroseconds - (raisedAt at: irq + 1) ].
 		self fn_pharo_do_irq: irq ].
 	interruptFlag := 1.
@@ -204,10 +204,7 @@ LPMachine >> fn_pharo_host_irq_save [
 LPMachine >> fn_pharo_host_irq_take [
 	"unsigned long pharo_host_irq_take(void), for a kernel that keeps the flag itself"
 
-	| taken |
-	taken := pending.
-	pending := 0.
-	^ taken
+	^ self takePending: -1
 ]
 
 { #category : 'host - stopping' }
@@ -390,9 +387,30 @@ LPMachine >> interruptedUserCode: aProgram in: aTask [
 ]
 
 { #category : 'interrupts' }
+LPMachine >> raisePending: aMask [
+	"The interrupts of aMask are pending from now on. One of the two places where pending
+	is written while the machine runs: the read and the write have only a primitive
+	between them, so no other process runs in between."
+
+	pending := pending bitOr: aMask
+]
+
+{ #category : 'interrupts' }
+LPMachine >> takePending: aMask [
+	"The interrupts of aMask are no longer pending; answer those of them that were. The
+	other of the two places where pending is written while the machine runs; -1 takes
+	all. Nothing but primitives between the read and the write."
+
+	| taken |
+	taken := pending bitAnd: aMask.
+	pending := pending - taken.
+	^ taken
+]
+
+{ #category : 'interrupts' }
 LPMachine >> markPending: anInterrupt [
 
-	pending := pending bitOr: (1 bitShift: anInterrupt).
+	self raisePending: (1 bitShift: anInterrupt).
 	latencies ifNotNil: [ raisedAt at: anInterrupt + 1 put: self primMicroseconds ]
 ]
 
