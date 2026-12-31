@@ -4,7 +4,8 @@
 #
 # The fork itself carries no workflow of ours (decision 0013), so that it
 # stays close to upstream. Which revision to build:
-#   - run by hand: the "pharo_vm_ref" input;
+#   - run by hand: the "pharo_vm_ref" input (a branch, a tag or a full commit
+#     hash; a shortened hash cannot be checked out);
 #   - on a push that changes versions.lock: the PHARO_VM_REF line of that file.
 #
 # Publishing a built VM is done by hand, so that this workflow needs no token

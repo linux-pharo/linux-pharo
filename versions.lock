@@ -1,4 +1,4 @@
 # The combination of versions that worked. Plain KEY=value lines.
 # PHARO_VM_REF is what .github/workflows/vm.yml builds when this file changes.
-PHARO_VM_REF=b383497b91031f663fa9d823fe01f5b05813e4a2
-PHARO_VM_RELEASE=linux-pharo-20270101-b383497
+PHARO_VM_REF=884efbed9c128b12c2a3049cabce9710d9518b50
+PHARO_VM_RELEASE=linux-pharo-20270101-884efbe

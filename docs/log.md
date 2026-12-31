@@ -434,9 +434,17 @@ changes are on its branch `linux-pharo`.
   the interpreter primitive, five million `i bitAnd: 2^64 - 1` take 67 ms
   instead of about 900 to 1,100 ms on the same machine; SmallInteger
   operands are unchanged, and a table of 153 operand pairs gives identical
-  answers before and after. The pull request is not open yet.
-- **Drafted an issue** asking upstream whether the JIT literal limit may
-  become a VM parameter, with the measurements above.
+  answers before and after. Sent as
+  [pull request 1274](https://github.com/pharo-project/pharo-vm/pull/1274).
+- **Asked upstream** whether the JIT literal limit may become a VM
+  parameter, with the measurements above:
+  [issue 1275](https://github.com/pharo-project/pharo-vm/issues/1275).
+- **Second released VM.** Pull requests 1273 and 1274 are stacked on the
+  `linux-pharo` branch until upstream merges them (commit `884efbed9`), and
+  the VM built from it is the prerelease
+  [linux-pharo-20270101-884efbe](https://github.com/linux-pharo/pharo-vm/releases/tag/linux-pharo-20270101-884efbe).
+  It starts from any directory without `LD_LIBRARY_PATH`, and five million
+  `i bitAnd: 2^64 - 1` take 71 ms with it. `versions.lock` names it.
 - **The self-built VM starts the Pharo 15 images.** The VM built from the
   `linux-pharo` branch started both the full Pharo 15 image (build 394) and
   the minimal one, and evaluated expressions in each.
