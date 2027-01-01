@@ -7,6 +7,8 @@
 #   PHARO_VM           the Pharo VM launcher  (default: llvm2pharo's build/vm/pharo)
 #   PHARO_IMAGE        the Pharo image, never modified
 #                      (default: llvm2pharo's build/image/Pharo.image)
+#   CODE_SIZE          the room for the JIT's machine code (default: 8m;
+#                      tools/boot/run.sh says why)
 #   LINUX_PHARO_TRACE  when set to 1, print every system call to the standard error
 #
 # The program's file descriptors 1 and 2 are this script's standard output.
@@ -26,6 +28,6 @@ export LINUX_PHARO_PROGRAM="$(realpath "$1")"
 LINUX_PHARO_ARGUMENTS=$(printf '%s\n' "$@")
 export LINUX_PHARO_ARGUMENTS
 
-exec "${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --headless \
+exec "${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --codeSize="${CODE_SIZE:-8m}" --headless \
 	"${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
 	"$LLVM2PHARO/scripts/load.st" "$HERE/run.st"

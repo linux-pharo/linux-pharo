@@ -12,7 +12,7 @@
 # variables are would read the other place in one of the two memories, which
 # holds zeros.
 #
-#   PHARO_VM, PHARO_IMAGE   as in run.sh
+#   PHARO_VM, PHARO_IMAGE, CODE_SIZE   as in run.sh
 #
 # Prints the output of the first, and one line that says how the two
 # compare. Exit status: 0 when both printed the same and ended with the same
@@ -30,6 +30,6 @@ export LINUX_PHARO_PROGRAM="$(realpath "$1")"
 LINUX_PHARO_ARGUMENTS=$(printf '%s\n' "$@")
 export LINUX_PHARO_ARGUMENTS
 
-exec "${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --headless \
+exec "${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --codeSize="${CODE_SIZE:-8m}" --headless \
 	"${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
 	"$LLVM2PHARO/scripts/load.st" "$HERE/pair.st"
