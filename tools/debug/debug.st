@@ -28,7 +28,7 @@ machine start: 'start_kernel' withArguments: #(  ).
 [ (environment at: 'LINUX_PHARO_SCRIPT') asFileReference fileIn ]
 	on: Error
 	do: [ :error |
-		Stdio stdout nextPutAll: error description; lf; nextPutAll: error signalerContext shortStack; lf.
+		Stdio stdout nextPutAll: error description; lf; nextPutAll: error signalerContext stackTraceString; lf.
 		Smalltalk exit: 1 ].
 Smalltalk exit: 0 ] forkAt: 75.
 Semaphore new wait

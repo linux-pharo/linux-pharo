@@ -42,6 +42,9 @@ probe := LPKernelProbe on: machine.
 (Delay forSeconds: 20) wait.	"or until (Smalltalk at: #LPConsoleText) contents shows something"
 ```
 
+Print with `nextPutAll: x printString`: `Stdio stdout` does not understand all
+that `print:` sends for a collection.
+
 Booting takes a second or two. Translating the kernel before it takes 40
 seconds to a minute on a quiet machine. A complete script is
 [experiments/network/debug.st](../../experiments/network/debug.st).
@@ -113,7 +116,7 @@ open
 ```smalltalk
 probe count: #( 'tcp_recvmsg' 'schedule' 'tcp_gso_segment' '__skb_checksum_complete' ).
 (Delay forSeconds: 10) wait.
-Stdio stdout print: probe counts; lf.
+Stdio stdout nextPutAll: probe counts printString; lf.
 ```
 
 In the example, 10 seconds gave 8,908 calls of `tcp_recvmsg`, 15,309 of
@@ -131,8 +134,8 @@ In the example, 10 seconds gave 8,908 calls of `tcp_recvmsg`, 15,309 of
 ```smalltalk
 probe stopAt: 'tcp_gso_segment'.
 (probe waitForStop: 60 seconds) ifTrue: [
-	Stdio stdout print: probe arguments; lf; print: probe stack; lf.
-	Stdio stdout print: (probe uint32At: probe arguments first + 68); lf.
+	Stdio stdout nextPutAll: probe arguments printString; lf; nextPutAll: probe stack printString; lf.
+	Stdio stdout nextPutAll: (probe uint32At: probe arguments first + 68) printString; lf.
 	probe proceed ].
 ```
 
@@ -163,7 +166,7 @@ While the kernel stands at a stop, or when it hangs:
 ```smalltalk
 ((machine instVarNamed: 'tasks') select: [ :task | task notNil ]) do: [ :task |
 	task process suspendedContext ifNotNil: [ :context |
-		Stdio stdout print: task; nextPutAll: ': '; print: (machine cStackFrom: context); lf ] ]
+		Stdio stdout nextPutAll: task printString; nextPutAll: ': '; nextPutAll: (machine cStackFrom: context) printString; lf ] ]
 ```
 
 ```
@@ -179,7 +182,7 @@ task 16: tcp_gso_segment < tcp4_gso_segment < inet_gso_segment < ...
 watched := probe watchFrom: address to: address + 1024.
 (Delay forSeconds: 2) wait.
 watched remove.
-watched writes do: [ :each | Stdio stdout print: each key; space; print: each value; lf ]
+watched writes do: [ :each | Stdio stdout nextPutAll: each printString; lf ]
 ```
 
 Each write comes with the C functions that were open. For the first 1,024
