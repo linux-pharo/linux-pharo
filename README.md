@@ -38,8 +38,11 @@ the initcalls with kernel threads, interrupts and a timer provided by the
 image, unpacks an initramfs and runs its `/init`. Programs run as child
 processes, among them the shell of an unchanged busybox, which runs a
 script and takes commands typed at its prompt: `ls /proc` lists the
-kernel's files ([log](docs/log.md#linux)). There is no `fork`, no
-floating point and no disk yet, and it is slow. The project started on
+kernel's files ([log](docs/log.md#linux)). TinyCC, unchanged, runs there
+too and compiles a whole Linux 2.4.26 in half a minute, the same bytes as
+outside; the result starts on an emulated PC
+([tools/tinycc](tools/tinycc)). There is no `fork`, no
+computing with floating point and no disk yet, and it is slow. The project started on
 2026-12-31.
 
 Works today:
@@ -90,10 +93,10 @@ Works today:
 
 Does not work yet:
 
-- In user space: `fork`, threads and floating point. What runs is in
-  [user space](docs/design/user-space.md): programs with musl, signals,
-  `setjmp`, `vfork` and `execve`, and the shell of busybox, which lists
-  `/proc`.
+- In user space: `fork`, threads and computing with floating point. What
+  runs is in [user space](docs/design/user-space.md): programs with musl,
+  signals, `setjmp`, `vfork` and `execve`, the shell of busybox, which lists
+  `/proc`, and a compiler.
 - Speed. The translated test functions run 10 to 100 times slower than the
   WebAssembly reference.
 - Any VM instruction for the kernel. The VM changes so far are a limit

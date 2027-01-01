@@ -82,6 +82,15 @@ error lists everything it met.
   every instruction, and falls back to the stub for a function where it
   does not hold.
 
+## Since then
+
+2027-01-01: values of `float` and `double` are carried, as the integers their
+bits make: loaded, stored, passed, returned, in constants and in the initial
+memory. TinyCC needed that and no more
+([tools/tinycc](../../tools/tinycc)): it reads the numbers of a source and
+writes their bits. Arithmetic, comparisons and conversions stop as above, and
+so does everything about `long double`.
+
 ## When to turn back
 
 - If programs that are wanted keep ending in such stops, the missing

@@ -1,0 +1,725 @@
+What TinyCC 0.9.27 needs changed in Linux 2.4.26, on top of the patch of
+TCCBOOT. Part of a work under the GNU General Public License, version 2.
+
+- "fastcall" on the definitions of the functions that are declared with
+  FASTCALL. TinyCC refuses a definition that does not repeat the
+  attribute. Linux 2.4 got the same change later, for gcc 4.
+- A space in "0x0e - 256": without it, "0x0e-256" is one token.
+
+--- a/arch/i386/kernel/process.c
++++ b/arch/i386/kernel/process.c
+@@ -644,7 +644,7 @@
+  * More important, however, is the fact that this allows us much
+  * more flexibility.
+  */
+-void __switch_to(struct task_struct *prev_p, struct task_struct *next_p)
++void fastcall __switch_to(struct task_struct *prev_p, struct task_struct *next_p)
+ {
+ 	struct thread_struct *prev = &prev_p->thread,
+ 				 *next = &next_p->thread;
+@@ -716,7 +716,7 @@
+ {
+ 	unsigned long clone_flags;
+ 	unsigned long newsp;
+-
++        
+ 	clone_flags = regs.ebx;
+ 	newsp = regs.ecx;
+ 	if (!newsp)
+--- a/arch/i386/kernel/signal.c
++++ b/arch/i386/kernel/signal.c
+@@ -581,7 +581,7 @@
+  * want to handle. Thus you cannot kill init even with a SIGKILL even by
+  * mistake.
+  */
+-int do_signal(struct pt_regs *regs, sigset_t *oldset)
++int fastcall do_signal(struct pt_regs *regs, sigset_t *oldset)
+ {
+ 	siginfo_t info;
+ 	struct k_sigaction *ka;
+--- a/arch/i386/kernel/vm86.c
++++ b/arch/i386/kernel/vm86.c
+@@ -91,7 +91,7 @@
+ #define VM86_REGS_SIZE2 (sizeof(struct kernel_vm86_regs) - VM86_REGS_SIZE1)
+ 
+ struct pt_regs * FASTCALL(save_v86_state(struct kernel_vm86_regs * regs));
+-struct pt_regs * save_v86_state(struct kernel_vm86_regs * regs)
++struct pt_regs * fastcall save_v86_state(struct kernel_vm86_regs * regs)
+ {
+ 	struct tss_struct *tss;
+ 	struct pt_regs *ret;
+--- a/fs/buffer.c
++++ b/fs/buffer.c
+@@ -160,7 +160,7 @@
+ 	ll_rw_block(WRITE, 1, &bh);
+ }
+ 
+-void unlock_buffer(struct buffer_head *bh)
++void fastcall unlock_buffer(struct buffer_head *bh)
+ {
+ 	clear_bit(BH_Wait_IO, &bh->b_state);
+ 	clear_bit(BH_Launder, &bh->b_state);
+@@ -649,7 +649,7 @@
+ 	return bh;
+ }
+ 
+-void buffer_insert_list(struct buffer_head *bh, struct list_head *list)
++void fastcall buffer_insert_list(struct buffer_head *bh, struct list_head *list)
+ {
+ 	spin_lock(&lru_list_lock);
+ 	if (buffer_attached(bh))
+@@ -1092,7 +1092,7 @@
+ }
+ EXPORT_SYMBOL(balance_dirty);
+ 
+-inline void __mark_dirty(struct buffer_head *bh)
++inline void fastcall __mark_dirty(struct buffer_head *bh)
+ {
+ 	bh->b_flushtime = jiffies + bdf_prm.b_un.age_buffer;
+ 	refile_buffer(bh);
+@@ -1100,13 +1100,13 @@
+ 
+ /* atomic version, the user must call balance_dirty() by hand
+    as soon as it become possible to block */
+-void __mark_buffer_dirty(struct buffer_head *bh)
++void fastcall __mark_buffer_dirty(struct buffer_head *bh)
+ {
+ 	if (!atomic_set_buffer_dirty(bh))
+ 		__mark_dirty(bh);
+ }
+ 
+-void mark_buffer_dirty(struct buffer_head *bh)
++void fastcall mark_buffer_dirty(struct buffer_head *bh)
+ {
+ 	if (!atomic_set_buffer_dirty(bh)) {
+ 		if (block_dump)
+@@ -2730,7 +2730,7 @@
+  *       obtain a reference to a buffer head within a page.  So we must
+  *	 lock out all of these paths to cleanly toss the page.
+  */
+-int try_to_free_buffers(struct page * page, unsigned int gfp_mask)
++int fastcall try_to_free_buffers(struct page * page, unsigned int gfp_mask)
+ {
+ 	struct buffer_head * tmp, * bh = page->buffers;
+ 
+--- a/fs/file_table.c
++++ b/fs/file_table.c
+@@ -97,7 +97,7 @@
+ 		return 0;
+ }
+ 
+-void fput(struct file * file)
++void fastcall fput(struct file * file)
+ {
+ 	struct dentry * dentry = file->f_dentry;
+ 	struct vfsmount * mnt = file->f_vfsmnt;
+@@ -126,7 +126,7 @@
+ 	}
+ }
+ 
+-struct file * fget(unsigned int fd)
++struct file * fastcall fget(unsigned int fd)
+ {
+ 	struct file * file;
+ 	struct files_struct *files = current->files;
+--- a/fs/namei.c
++++ b/fs/namei.c
+@@ -447,7 +447,7 @@
+  *
+  * We expect 'base' to be positive and a directory.
+  */
+-int link_path_walk(const char * name, struct nameidata *nd)
++int fastcall link_path_walk(const char * name, struct nameidata *nd)
+ {
+ 	struct dentry *dentry;
+ 	struct inode *inode;
+@@ -653,7 +653,7 @@
+ 	return err;
+ }
+ 
+-int path_walk(const char * name, struct nameidata *nd)
++int fastcall path_walk(const char * name, struct nameidata *nd)
+ {
+ 	current->total_link_count = 0;
+ 	return link_path_walk(name, nd);
+@@ -741,7 +741,7 @@
+ }
+ 
+ /* SMP-safe */
+-int path_lookup(const char *path, unsigned flags, struct nameidata *nd)
++int fastcall path_lookup(const char *path, unsigned flags, struct nameidata *nd)
+ {
+ 	int error = 0;
+ 	if (path_init(path, flags, nd))
+@@ -751,7 +751,7 @@
+ 
+ 
+ /* SMP-safe */
+-int path_init(const char *name, unsigned int flags, struct nameidata *nd)
++int fastcall path_init(const char *name, unsigned int flags, struct nameidata *nd)
+ {
+ 	nd->last_type = LAST_ROOT; /* if there are only slashes... */
+ 	nd->flags = flags;
+@@ -847,7 +847,7 @@
+  * that namei follows links, while lnamei does not.
+  * SMP-safe
+  */
+-int __user_walk(const char *name, unsigned flags, struct nameidata *nd)
++int fastcall __user_walk(const char *name, unsigned flags, struct nameidata *nd)
+ {
+ 	char *tmp;
+ 	int err;
+--- a/include/asm-i386/hw_irq.h
++++ b/include/asm-i386/hw_irq.h
+@@ -179,7 +179,7 @@
+ "\n"__ALIGN_STR"\n" \
+ ".globl " SYMBOL_NAME_STR(IRQ) #nr "_interrupt\n\t"\
+ SYMBOL_NAME_STR(IRQ) #nr "_interrupt:\n\t" \
+-	"pushl $"#nr"-256\n\t" \
++	"pushl $"#nr" - 256\n\t" \
+ 	"jmp common_interrupt");
+ 
+ extern unsigned long prof_cpu_mask;
+--- a/include/linux/kernel.h
++++ b/include/linux/kernel.h
+@@ -51,6 +51,7 @@
+ 
+ #ifdef __i386__
+ #define FASTCALL(x)	x __attribute__((regparm(3)))
++#define fastcall	__attribute__((regparm(3)))
+ #else
+ #define FASTCALL(x)	x
+ #endif
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -39,7 +39,7 @@
+ 
+ struct task_struct *pidhash[PIDHASH_SZ];
+ 
+-void add_wait_queue(wait_queue_head_t *q, wait_queue_t * wait)
++void fastcall add_wait_queue(wait_queue_head_t *q, wait_queue_t * wait)
+ {
+ 	unsigned long flags;
+ 
+@@ -49,7 +49,7 @@
+ 	wq_write_unlock_irqrestore(&q->lock, flags);
+ }
+ 
+-void add_wait_queue_exclusive(wait_queue_head_t *q, wait_queue_t * wait)
++void fastcall add_wait_queue_exclusive(wait_queue_head_t *q, wait_queue_t * wait)
+ {
+ 	unsigned long flags;
+ 
+@@ -59,7 +59,7 @@
+ 	wq_write_unlock_irqrestore(&q->lock, flags);
+ }
+ 
+-void remove_wait_queue(wait_queue_head_t *q, wait_queue_t * wait)
++void fastcall remove_wait_queue(wait_queue_head_t *q, wait_queue_t * wait)
+ {
+ 	unsigned long flags;
+ 
+@@ -264,7 +264,7 @@
+  * is dropped: either by a lazy thread or by
+  * mmput. Free the page directory and the mm.
+  */
+-inline void __mmdrop(struct mm_struct *mm)
++inline void fastcall __mmdrop(struct mm_struct *mm)
+ {
+ 	BUG_ON(mm == &init_mm);
+ 	pgd_free(mm->pgd);
+--- a/kernel/sched.c
++++ b/kernel/sched.c
+@@ -209,7 +209,7 @@
+  */
+ static FASTCALL(void reschedule_idle(struct task_struct * p));
+ 
+-static void reschedule_idle(struct task_struct * p)
++static void fastcall reschedule_idle(struct task_struct * p)
+ {
+ #ifdef CONFIG_SMP
+ 	int this_cpu = smp_processor_id();
+@@ -367,7 +367,7 @@
+ 	return success;
+ }
+ 
+-inline int wake_up_process(struct task_struct * p)
++inline int fastcall wake_up_process(struct task_struct * p)
+ {
+ 	return try_to_wake_up(p, 0);
+ }
+@@ -405,7 +405,7 @@
+  *
+  * In all cases the return value is guaranteed to be non-negative.
+  */
+-signed long schedule_timeout(signed long timeout)
++signed long fastcall schedule_timeout(signed long timeout)
+ {
+ 	struct timer_list timer;
+ 	unsigned long expire;
+@@ -735,7 +735,7 @@
+ 	}
+ }
+ 
+-void __wake_up(wait_queue_head_t *q, unsigned int mode, int nr)
++void fastcall __wake_up(wait_queue_head_t *q, unsigned int mode, int nr)
+ {
+ 	if (q) {
+ 		unsigned long flags;
+@@ -745,7 +745,7 @@
+ 	}
+ }
+ 
+-void __wake_up_sync(wait_queue_head_t *q, unsigned int mode, int nr)
++void fastcall __wake_up_sync(wait_queue_head_t *q, unsigned int mode, int nr)
+ {
+ 	if (q) {
+ 		unsigned long flags;
+@@ -755,7 +755,7 @@
+ 	}
+ }
+ 
+-void complete(struct completion *x)
++void fastcall complete(struct completion *x)
+ {
+ 	unsigned long flags;
+ 
+@@ -765,7 +765,7 @@
+ 	spin_unlock_irqrestore(&x->wait.lock, flags);
+ }
+ 
+-void wait_for_completion(struct completion *x)
++void fastcall wait_for_completion(struct completion *x)
+ {
+ 	spin_lock_irq(&x->wait.lock);
+ 	if (!x->done) {
+@@ -800,7 +800,7 @@
+ 	__remove_wait_queue(q, &wait);				\
+ 	wq_write_unlock_irqrestore(&q->lock,flags);
+ 
+-void interruptible_sleep_on(wait_queue_head_t *q)
++void fastcall interruptible_sleep_on(wait_queue_head_t *q)
+ {
+ 	SLEEP_ON_VAR
+ 
+@@ -811,7 +811,7 @@
+ 	SLEEP_ON_TAIL
+ }
+ 
+-long interruptible_sleep_on_timeout(wait_queue_head_t *q, long timeout)
++long fastcall interruptible_sleep_on_timeout(wait_queue_head_t *q, long timeout)
+ {
+ 	SLEEP_ON_VAR
+ 
+@@ -824,7 +824,7 @@
+ 	return timeout;
+ }
+ 
+-void sleep_on(wait_queue_head_t *q)
++void fastcall sleep_on(wait_queue_head_t *q)
+ {
+ 	SLEEP_ON_VAR
+ 	
+@@ -835,7 +835,7 @@
+ 	SLEEP_ON_TAIL
+ }
+ 
+-long sleep_on_timeout(wait_queue_head_t *q, long timeout)
++long fastcall sleep_on_timeout(wait_queue_head_t *q, long timeout)
+ {
+ 	SLEEP_ON_VAR
+ 	
+--- a/kernel/softirq.c
++++ b/kernel/softirq.c
+@@ -111,7 +111,7 @@
+ /*
+  * This function must run with irq disabled!
+  */
+-inline void cpu_raise_softirq(unsigned int cpu, unsigned int nr)
++inline void fastcall cpu_raise_softirq(unsigned int cpu, unsigned int nr)
+ {
+ 	__cpu_raise_softirq(cpu, nr);
+ 
+@@ -128,7 +128,7 @@
+ 		wakeup_softirqd(cpu);
+ }
+ 
+-void raise_softirq(unsigned int nr)
++void fastcall raise_softirq(unsigned int nr)
+ {
+ 	unsigned long flags;
+ 
+@@ -149,7 +149,7 @@
+ struct tasklet_head tasklet_vec[NR_CPUS] __cacheline_aligned;
+ struct tasklet_head tasklet_hi_vec[NR_CPUS] __cacheline_aligned;
+ 
+-void __tasklet_schedule(struct tasklet_struct *t)
++void fastcall __tasklet_schedule(struct tasklet_struct *t)
+ {
+ 	int cpu = smp_processor_id();
+ 	unsigned long flags;
+@@ -161,7 +161,7 @@
+ 	local_irq_restore(flags);
+ }
+ 
+-void __tasklet_hi_schedule(struct tasklet_struct *t)
++void fastcall __tasklet_hi_schedule(struct tasklet_struct *t)
+ {
+ 	int cpu = smp_processor_id();
+ 	unsigned long flags;
+--- a/lib/rwsem.c
++++ b/lib/rwsem.c
+@@ -152,7 +152,7 @@
+ /*
+  * wait for the read lock to be granted
+  */
+-struct rw_semaphore *rwsem_down_read_failed(struct rw_semaphore *sem)
++struct rw_semaphore *fastcall rwsem_down_read_failed(struct rw_semaphore *sem)
+ {
+ 	struct rwsem_waiter waiter;
+ 
+@@ -168,7 +168,7 @@
+ /*
+  * wait for the write lock to be granted
+  */
+-struct rw_semaphore *rwsem_down_write_failed(struct rw_semaphore *sem)
++struct rw_semaphore *fastcall rwsem_down_write_failed(struct rw_semaphore *sem)
+ {
+ 	struct rwsem_waiter waiter;
+ 
+@@ -185,7 +185,7 @@
+  * handle waking up a waiter on the semaphore
+  * - up_read has decremented the active part of the count if we come here
+  */
+-struct rw_semaphore *rwsem_wake(struct rw_semaphore *sem)
++struct rw_semaphore *fastcall rwsem_wake(struct rw_semaphore *sem)
+ {
+ 	rwsemtrace(sem,"Entering rwsem_wake");
+ 
+--- a/mm/filemap.c
++++ b/mm/filemap.c
+@@ -68,7 +68,7 @@
+ #define CLUSTER_OFFSET(x)	(((x) >> page_cluster) << page_cluster)
+ 
+ static void FASTCALL(add_page_to_hash_queue(struct page * page, struct page **p));
+-static void add_page_to_hash_queue(struct page * page, struct page **p)
++static void fastcall add_page_to_hash_queue(struct page * page, struct page **p)
+ {
+ 	struct page *next = *p;
+ 
+@@ -151,7 +151,7 @@
+ /*
+  * Add a page to the dirty page list.
+  */
+-void set_page_dirty(struct page *page)
++void fastcall set_page_dirty(struct page *page)
+ {
+ 	if (!test_and_set_bit(PG_dirty, &page->flags)) {
+ 		struct address_space *mapping = page->mapping;
+@@ -260,7 +260,7 @@
+ }
+ 
+ static int FASTCALL(truncate_list_pages(struct list_head *, unsigned long, unsigned *));
+-static int truncate_list_pages(struct list_head *head, unsigned long start, unsigned *partial)
++static int fastcall truncate_list_pages(struct list_head *head, unsigned long start, unsigned *partial)
+ {
+ 	struct list_head *curr;
+ 	struct page * page;
+@@ -382,7 +382,7 @@
+ }
+ 
+ static int FASTCALL(invalidate_list_pages2(struct list_head *));
+-static int invalidate_list_pages2(struct list_head *head)
++static int fastcall invalidate_list_pages2(struct list_head *head)
+ {
+ 	struct list_head *curr;
+ 	struct page * page;
+@@ -755,7 +755,7 @@
+  * and schedules an I/O to read in its contents from disk.
+  */
+ static int FASTCALL(page_cache_read(struct file * file, unsigned long offset));
+-static int page_cache_read(struct file * file, unsigned long offset)
++static int fastcall page_cache_read(struct file * file, unsigned long offset)
+ {
+ 	struct address_space *mapping = file->f_dentry->d_inode->i_mapping;
+ 	struct page **hash = page_hash(mapping, offset);
+@@ -790,7 +790,7 @@
+  */
+ static int FASTCALL(read_cluster_nonblocking(struct file * file, unsigned long offset,
+ 					     unsigned long filesize));
+-static int read_cluster_nonblocking(struct file * file, unsigned long offset,
++static int fastcall read_cluster_nonblocking(struct file * file, unsigned long offset,
+ 	unsigned long filesize)
+ {
+ 	unsigned long pages = CLUSTER_PAGES;
+@@ -871,7 +871,7 @@
+  * callbacks that would result into the blkdev layer waking
+  * up the page after a queue unplug.
+  */
+-void wakeup_page_waiters(struct page * page)
++void fastcall wakeup_page_waiters(struct page * page)
+ {
+ 	wait_queue_head_t * head;
+ 
+@@ -927,7 +927,7 @@
+  * of the waiters for all of the pages in the appropriate
+  * wait queue are woken.
+  */
+-void unlock_page(struct page *page)
++void fastcall unlock_page(struct page *page)
+ {
+ 	wait_queue_head_t *waitqueue = page_waitqueue(page);
+ 	ClearPageLaunder(page);
+@@ -974,7 +974,7 @@
+  * Get an exclusive lock on the page, optimistically
+  * assuming it's not locked..
+  */
+-void lock_page(struct page *page)
++void fastcall lock_page(struct page *page)
+ {
+ 	if (TryLockPage(page))
+ 		__lock_page(page);
+@@ -1025,7 +1025,7 @@
+  * during blocking operations..
+  */
+ static struct page * FASTCALL(__find_lock_page_helper(struct address_space *, unsigned long, struct page *));
+-static struct page * __find_lock_page_helper(struct address_space *mapping,
++static struct page * fastcall __find_lock_page_helper(struct address_space *mapping,
+ 					unsigned long offset, struct page *hash)
+ {
+ 	struct page *page;
+@@ -1388,7 +1388,7 @@
+  * If it was already so marked, move it to the active queue and drop
+  * the referenced bit.  Otherwise, just mark it for future action..
+  */
+-void mark_page_accessed(struct page *page)
++void fastcall mark_page_accessed(struct page *page)
+ {
+ 	if (!PageActive(page) && PageReferenced(page)) {
+ 		activate_page(page);
+--- a/mm/memory.c
++++ b/mm/memory.c
+@@ -1396,7 +1396,7 @@
+  * On a two-level page table, this ends up actually being entirely
+  * optimized away.
+  */
+-pmd_t *__pmd_alloc(struct mm_struct *mm, pgd_t *pgd, unsigned long address)
++pmd_t *fastcall __pmd_alloc(struct mm_struct *mm, pgd_t *pgd, unsigned long address)
+ {
+ 	pmd_t *new;
+ 
+@@ -1430,7 +1430,7 @@
+  * We've already handled the fast-path in-line, and we own the
+  * page table lock.
+  */
+-pte_t *pte_alloc(struct mm_struct *mm, pmd_t *pmd, unsigned long address)
++pte_t *fastcall pte_alloc(struct mm_struct *mm, pmd_t *pmd, unsigned long address)
+ {
+ 	if (pmd_none(*pmd)) {
+ 		pte_t *new;
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -82,7 +82,7 @@
+  */
+ 
+ static void FASTCALL(__free_pages_ok (struct page *page, unsigned int order));
+-static void __free_pages_ok (struct page *page, unsigned int order)
++static void fastcall __free_pages_ok (struct page *page, unsigned int order)
+ {
+ 	unsigned long index, page_idx, mask, flags;
+ 	free_area_t *area;
+@@ -200,7 +200,7 @@
+ }
+ 
+ static FASTCALL(struct page * rmqueue(zone_t *zone, unsigned int order));
+-static struct page * rmqueue(zone_t *zone, unsigned int order)
++static struct page * fastcall rmqueue(zone_t *zone, unsigned int order)
+ {
+ 	free_area_t * area = zone->free_area + order;
+ 	unsigned int curr_order = order;
+@@ -246,7 +246,7 @@
+ }
+ 
+ #ifndef CONFIG_DISCONTIGMEM
+-struct page *_alloc_pages(unsigned int gfp_mask, unsigned int order)
++struct page *fastcall _alloc_pages(unsigned int gfp_mask, unsigned int order)
+ {
+ 	return __alloc_pages(gfp_mask, order,
+ 		contig_page_data.node_zonelists+(gfp_mask & GFP_ZONEMASK));
+@@ -254,7 +254,7 @@
+ #endif
+ 
+ static struct page * FASTCALL(balance_classzone(zone_t *, unsigned int, unsigned int, int *));
+-static struct page * balance_classzone(zone_t * classzone, unsigned int gfp_mask, unsigned int order, int * freed)
++static struct page * fastcall balance_classzone(zone_t * classzone, unsigned int gfp_mask, unsigned int order, int * freed)
+ {
+ 	struct page * page = NULL;
+ 	int __freed;
+@@ -332,7 +332,7 @@
+ /*
+  * This is the 'heart' of the zoned buddy allocator:
+  */
+-struct page * __alloc_pages(unsigned int gfp_mask, unsigned int order, zonelist_t *zonelist)
++struct page * fastcall __alloc_pages(unsigned int gfp_mask, unsigned int order, zonelist_t *zonelist)
+ {
+ 	zone_t **zone, * classzone;
+ 	struct page * page;
+@@ -445,7 +445,7 @@
+ /*
+  * Common helper functions.
+  */
+-unsigned long __get_free_pages(unsigned int gfp_mask, unsigned int order)
++unsigned long fastcall __get_free_pages(unsigned int gfp_mask, unsigned int order)
+ {
+ 	struct page * page;
+ 
+@@ -455,7 +455,7 @@
+ 	return (unsigned long) page_address(page);
+ }
+ 
+-unsigned long get_zeroed_page(unsigned int gfp_mask)
++unsigned long fastcall get_zeroed_page(unsigned int gfp_mask)
+ {
+ 	struct page * page;
+ 
+@@ -468,13 +468,13 @@
+ 	return 0;
+ }
+ 
+-void __free_pages(struct page *page, unsigned int order)
++void fastcall __free_pages(struct page *page, unsigned int order)
+ {
+ 	if (!PageReserved(page) && put_page_testzero(page))
+ 		__free_pages_ok(page, order);
+ }
+ 
+-void free_pages(unsigned long addr, unsigned int order)
++void fastcall free_pages(unsigned long addr, unsigned int order)
+ {
+ 	if (addr != 0)
+ 		__free_pages(virt_to_page(addr), order);
+--- a/mm/slab.c
++++ b/mm/slab.c
+@@ -1735,7 +1735,7 @@
+  *
+  * Called from do_try_to_free_pages() and __alloc_pages()
+  */
+-int kmem_cache_reap (int gfp_mask)
++int fastcall kmem_cache_reap (int gfp_mask)
+ {
+ 	slab_t *slabp;
+ 	kmem_cache_t *searchp;
+--- a/mm/swap.c
++++ b/mm/swap.c
+@@ -44,7 +44,7 @@
+ 	}
+ }
+ 
+-void activate_page(struct page * page)
++void fastcall activate_page(struct page * page)
+ {
+ 	spin_lock(&pagemap_lru_lock);
+ 	activate_page_nolock(page);
+@@ -55,7 +55,7 @@
+  * lru_cache_add: add a page to the page lists
+  * @page: the page to add
+  */
+-void lru_cache_add(struct page * page)
++void fastcall lru_cache_add(struct page * page)
+ {
+ 	if (!PageLRU(page)) {
+ 		spin_lock(&pagemap_lru_lock);
+@@ -72,7 +72,7 @@
+  * This function is for when the caller already holds
+  * the pagemap_lru_lock.
+  */
+-void __lru_cache_del(struct page * page)
++void fastcall __lru_cache_del(struct page * page)
+ {
+ 	if (TestClearPageLRU(page)) {
+ 		if (PageActive(page)) {
+@@ -87,7 +87,7 @@
+  * lru_cache_del: remove a page from the page lists
+  * @page: the page to remove
+  */
+-void lru_cache_del(struct page * page)
++void fastcall lru_cache_del(struct page * page)
+ {
+ 	spin_lock(&pagemap_lru_lock);
+ 	__lru_cache_del(page);
+--- a/mm/swapfile.c
++++ b/mm/swapfile.c
+@@ -256,7 +256,7 @@
+  * work, but we opportunistically check whether
+  * we need to get all the locks first..
+  */
+-int can_share_swap_page(struct page *page)
++int fastcall can_share_swap_page(struct page *page)
+ {
+ 	int retval = 0;
+ 
+@@ -284,7 +284,7 @@
+  * Work out if there are any other processes sharing this
+  * swap cache page. Free it if you can. Return success.
+  */
+-int remove_exclusive_swap_page(struct page *page)
++int fastcall remove_exclusive_swap_page(struct page *page)
+ {
+ 	int retval;
+ 	struct swap_info_struct * p;
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -323,7 +323,7 @@
+ }
+ 
+ static int FASTCALL(swap_out(zone_t * classzone));
+-static int swap_out(zone_t * classzone)
++static int fastcall swap_out(zone_t * classzone)
+ {
+ 	int counter, nr_pages = SWAP_CLUSTER_MAX;
+ 	struct mm_struct *mm;
+@@ -366,7 +366,7 @@
+ 
+ static void FASTCALL(refill_inactive(int nr_pages, zone_t * classzone));
+ static int FASTCALL(shrink_cache(int nr_pages, zone_t * classzone, unsigned int gfp_mask, int * failed_swapout));
+-static int shrink_cache(int nr_pages, zone_t * classzone, unsigned int gfp_mask, int * failed_swapout)
++static int fastcall shrink_cache(int nr_pages, zone_t * classzone, unsigned int gfp_mask, int * failed_swapout)
+ {
+ 	struct list_head * entry;
+ 	int max_scan = (classzone->nr_inactive_pages + classzone->nr_active_pages) / vm_cache_scan_ratio;
+@@ -577,7 +577,7 @@
+  * We move them the other way when we see the
+  * reference bit on the page.
+  */
+-static void refill_inactive(int nr_pages, zone_t * classzone)
++static void fastcall refill_inactive(int nr_pages, zone_t * classzone)
+ {
+ 	struct list_head * entry;
+ 	unsigned long ratio;
+@@ -610,7 +610,7 @@
+ }
+ 
+ static int FASTCALL(shrink_caches(zone_t * classzone, unsigned int gfp_mask, int nr_pages, int * failed_swapout));
+-static int shrink_caches(zone_t * classzone, unsigned int gfp_mask, int nr_pages, int * failed_swapout)
++static int fastcall shrink_caches(zone_t * classzone, unsigned int gfp_mask, int nr_pages, int * failed_swapout)
+ {
+ 	nr_pages -= kmem_cache_reap(gfp_mask);
+ 	if (nr_pages <= 0)
+@@ -627,7 +627,7 @@
+ 
+ static int check_classzone_need_balance(zone_t * classzone);
+ 
+-int try_to_free_pages_zone(zone_t *classzone, unsigned int gfp_mask)
++int fastcall try_to_free_pages_zone(zone_t *classzone, unsigned int gfp_mask)
+ {
+ 	gfp_mask = pf_gfp_mask(gfp_mask);
+ 
+@@ -665,7 +665,7 @@
+ 	return 0;
+ }
+ 
+-int try_to_free_pages(unsigned int gfp_mask)
++int fastcall try_to_free_pages(unsigned int gfp_mask)
+ {
+ 	pg_data_t *pgdat;
+ 	zonelist_t *zonelist;

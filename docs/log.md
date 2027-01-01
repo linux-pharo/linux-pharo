@@ -977,3 +977,21 @@ the tag `v7.4`.
   the device was down were first handed over in the middle of opening it,
   when the kernel does not send yet, so the answers to them were dropped.
   They are thrown away now, as on other devices.
+- **A kernel compiled inside** (2027-01-01). TinyCC 0.9.27, unchanged, runs as
+  a program of the kernel in the image and compiles Linux 2.4.26
+  ([tools/tinycc](../tools/tinycc)); the result has the same bytes as one made
+  outside and starts on an emulated PC, where its first program was compiled
+  inside as well. It took three changes of llvm2pharo:
+  - Values of `float` and `double` are carried, as bits. A compiler needs no
+    arithmetic for the constants it copies.
+  - The first `struct` hung it. Of `x ? 1 << (x - 1) : 0` clang makes a shift
+    by 2^32 - 1 whose result nobody uses, and Pharo's `bitShift:` tries to
+    compute it. The kernel has no such place that is reached; the amount is
+    now kept below the width of the type.
+  - Small integers leave the literals of methods that have too many, which
+    made it almost three times as fast
+    ([measurements](measurements.md#a-kernel-compiled-inside)).
+  - Two things looked like errors here and were not. TinyCC built on arm64
+    writes wrong instructions unless plain `char` is signed, so the
+    reference was wrong first. And TinyCC defines `__linux__` for what it
+    compiles only if that was defined when it was compiled itself.

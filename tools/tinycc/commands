@@ -1,0 +1,15 @@
+/bin/tcc -nostdlib -static -o /hello.elf hello.c
+send /hello.elf
+cd /linux
+/bin/tcc @sched.args
+send /sched.o
+cd /tcc
+/bin/tcc @self.args -c -o /tccpp.o tccpp.c
+send /tccpp.o
+/bin/tcc @self.args -c -o /tccelf.o tccelf.c
+send /tccelf.o
+/bin/tcc @self.args -c -o /i386-asm.o i386-asm.c
+send /i386-asm.o
+cd /linux
+/bin/tcc @kernel.args
+send /kernel.bin

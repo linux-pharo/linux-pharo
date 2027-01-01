@@ -105,7 +105,7 @@ clang --target=wasm32-unknown-unknown -O2 -nostdinc -isystem out/musl/include \
 tools/user/link.py -o program --libc out/musl/lib program.o
 ```
 
-What does not work yet: floating point (a program stops where it would
-compute with one; `printf` of integers and strings is fine), threads,
+What does not work yet: computing with floating point (a program stops where
+it would; `printf` of integers and strings is fine), threads,
 `fork`. A `main` that takes `envp` as a third parameter is not
 called correctly; use `environ`.

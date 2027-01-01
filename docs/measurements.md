@@ -1128,6 +1128,47 @@ of the kernel's messages.
   the tests passed, because they run the Smalltalk. The fix is one name in
   `mustBeGlobalInFile:`.
 
+## A kernel compiled inside
+
+2027-01-01. TinyCC 0.9.27 runs under the kernel in the run image and
+compiles Linux 2.4.26 for i386: 257 files, 6.7 million lines and 194 MB with
+every header counted each time, one command, 2,083,431 bytes of result
+([tools/tinycc](../tools/tinycc)). Rented machines, 4 cores, Debian; kernel
+`687f044b0`, VM `9164d9c`, `--codeSize=8m`, 64 MiB for the machine. Seconds
+as the kernel's clock counts them around the command; the machine does
+nothing else. Before is llvm2pharo `139c8e4`, after is `87030ca`, which
+pushes small integers without literals in methods with more than 255.
+
+| | x86_64 | arm64 |
+|---|---|---|
+| The kernel, before | 85.5, 85.0, 84.9 | 70.4 |
+| The kernel, after | 30.2, 29.9 | 32.1, 32.4 |
+| The kernel by the same TinyCC on the machine itself | 3.1, 3.0, 3.1 | 3.0, 3.0, 3.0 |
+| One file (`tccpp.c` of TinyCC), before | 0.40 | 0.32 |
+| The same, after | 0.16 | 0.17 |
+
+- **So it is 10 to 11 times slower than native code**, and was 24 to 28 times.
+- **All results are the same** as those of the TinyCC on the machine itself,
+  byte for byte: the kernel, a small program, one file of the kernel, and
+  three of TinyCC.
+- **One function made the difference.** TinyCC's tokenizer,
+  `next_nomacro1`, had 303 literals, so the JIT left it to the interpreter,
+  where 41% of all samples were. 191 of them were integers that fit in
+  a bytecode. Compiling TinyCC with less inlining (`-Os`, or
+  `-mllvm -inline-threshold=25`) left 276 and 274 literals and gained 4%.
+- **Memory.** 64 MiB are enough, with the 14 MB of the sources as an
+  archive and again as files. Of the 64 KiB stack of the program 22 KB were
+  used.
+- **Where the time goes now** (x86_64, samples every 5 ms, 97% in machine
+  code): `next_nomacro1` 18.5%, `next` 8.5%, `memcmp` 7.7%, `parse_define`
+  5.1%, `tok_str_add2` 2.8%, `next_nomacro_spc` 2.6%, `skip_or_save_block`
+  2.3%, `parse_btype` 2.2%, `parse_comment` 2.0%, `tcc_assemble_internal`
+  2.0%, `sym_push2` 1.8%, `post_type` 1.6%, `pharo_host_irq_restore` 1.6%,
+  `memset` 1.5%, `macro_subst` 1.4%, `macro_arg_subst` 1.3%, `struct_decl`
+  1.3%, `pharo_host_irq_save` 1.2%, `current_time` 1.0%, `strcmp` 0.9%.
+  arm64 has the same order at the top. `tcc_assemble_internal` is still
+  interpreted: its 18,199 bytes are more than the 17,465 the JIT takes.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

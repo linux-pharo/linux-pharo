@@ -1,0 +1,14 @@
+# What tools/tinycc/build.sh fetches. Plain KEY=value lines.
+# TinyCC, unchanged (LGPL-2.1).
+TINYCC_URL=https://download.savannah.gnu.org/releases/tinycc/tcc-0.9.27.tar.bz2
+TINYCC_SHA256=de23af78fca90ce32dff2dd45b3432b2334740bb9bb7b05bf60fdbfc396ceb9c
+# The kernel it compiles (GPL-2.0). The checksum is the one kernel.org publishes.
+LINUX24_URL=https://cdn.kernel.org/pub/linux/kernel/v2.4/linux-2.4.26.tar.xz
+LINUX24_SHA256=7ee24cc37f9efbd739cf49e288c1b910321ddbb252118f8bcb3c0877ccc4ddf7
+# TCCBOOT by Fabrice Bellard, 2004 (GPL): the patch that lets TinyCC compile
+# that kernel, and on its CD image the list of the files and the few that
+# the kernel's own build would have generated.
+TCCBOOT_URL=https://bellard.org/tcc/tccboot-0.1.tar.gz
+TCCBOOT_SHA256=7d07a62ce5659fd899730f092efb250c1338d0434a58b1d1a03e004e0a98ec7d
+TCCBOOT_CD_URL=https://bellard.org/tcc/tccboot.iso
+TCCBOOT_CD_SHA256=dffb7e9c14f009f5cb8e513745a760462766679de3d2a634a58ddf83e2130bd3

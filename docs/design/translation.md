@@ -98,9 +98,10 @@ Two things learned from the first working version:
   enough for arbitrary control flow.
 - `OCIRBuilder>>pushLiteral:` puts almost every integer into the literal
   frame. The design below wants constants pushed with the push-integer
-  bytecode, to stay under the JIT's limit of 60 literals. Until the tool
-  emits those bytecodes itself, a function with many distinct constants will
-  fall out of the JIT.
+  bytecode, to stay under the JIT's limit of literals. The tool does that
+  for a method that would be over the limit (255 on the project's VM), and
+  only there: one of the first 32 literals is pushed by one byte, a number
+  in the bytecode by two or four.
 
 ## Lowering to Sista V1
 
@@ -202,9 +203,13 @@ Found while translating the first kernel files; each is in the
 - **`OCIRBuilder` labels are single-use.** `jumpAheadTarget:` resolves one
   pending jump and `jumpBackTo:` consumes one announced target, so a block
   entered by several branches announces itself once per branch.
-- **Constants are literals for now.** `OCIRBuilder>>pushLiteral:` puts every
-  integer except a few special ones in the literal frame; pushing them with
-  the push-integer bytecode needs the tool's own encoder.
+- **Constants are literals, unless there are too many.**
+  `OCIRBuilder>>pushLiteral:` puts every integer except a few special ones
+  in the literal frame. A method with more than 255 literals is generated
+  again with an encoder of the tool's own, which pushes integers of up to 16
+  bits with the push-integer bytecode. For TinyCC's tokenizer that made the
+  difference between the interpreter and the JIT
+  ([measured](../measurements.md#a-kernel-compiled-inside)).
 - **Variable arguments** follow the wasm32 C ABI at the level of the IR: the
   caller writes the undeclared arguments to the in-memory stack (each at its
   alignment, in slots of at least 4 bytes), passes their address as one more
