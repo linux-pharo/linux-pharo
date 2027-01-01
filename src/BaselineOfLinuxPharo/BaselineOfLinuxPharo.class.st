@@ -20,8 +20,11 @@ BaselineOfLinuxPharo >> baseline: spec [
 			package: 'LinuxPharo-Kernel' with: [ spec requires: #( 'LinuxPharo-Machine' ) ];
 			package: 'LinuxPharo-User' with: [ spec requires: #( 'LinuxPharo-Kernel' ) ];
 			package: 'LinuxPharo-Debugging' with: [ spec requires: #( 'LinuxPharo-User' ) ];
-			package: 'LinuxPharo-Debugging-Tests' with: [ spec requires: #( 'LinuxPharo-Debugging' ) ].
+			package: 'LinuxPharo-Debugging-Tests' with: [ spec requires: #( 'LinuxPharo-Debugging' ) ];
+			package: 'VirtualSwitch';
+			package: 'VirtualSwitch-Tests' with: [ spec requires: #( 'VirtualSwitch' ) ].
 		spec group: 'default' with: #( 'LinuxPharo-User' );
 			group: 'debugging' with: #( 'LinuxPharo-Debugging' );
-			group: 'tests' with: #( 'LinuxPharo-Debugging-Tests' ) ]
+			group: 'network' with: #( 'LinuxPharo-User' 'VirtualSwitch' );
+			group: 'tests' with: #( 'LinuxPharo-Debugging-Tests' 'VirtualSwitch-Tests' ) ]
 ]
