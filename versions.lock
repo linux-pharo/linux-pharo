@@ -8,7 +8,7 @@ PHARO_VM_RELEASE=linux-pharo-20270101-884efbe
 LINUX_REF=3a845915cfebe045d7c008af2693d69fc6783784
 # linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
 # (scripts/pharo-version), which is the image the kernel boots in for now.
-LLVM2PHARO_REF=0cff7ad2836425db8f0ff03824250e40107d8a87
+LLVM2PHARO_REF=7150e4ef4bf5e98f23db57e418e883d66b18015e
 # linux-pharo/musl-pharo, branch pharo: musl with the port to this machine.
 MUSL_REF=0cb00dceb9916e1697747134160db4929bfc54a6
 # busybox, unchanged: the commit of the release 1.38.0 (tag 1_38_0) in
