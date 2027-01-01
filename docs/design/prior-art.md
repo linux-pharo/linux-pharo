@@ -113,9 +113,8 @@ These are our conclusions, not statements from the sources.
 The difficulties of Linux/Wasm (no stack switching, no interruption, no
 `vfork` or `setjmp`) come from the limits of WebAssembly as a machine. The
 Pharo VM has process switching, preemption by priority and copyable
-contexts, so `arch/pharo` should be able to have a plain `switch_to` on one
-CPU. That expectation is the central bet of the design and has not been
-tested ([machine.md](machine.md#scheduling-and-interrupts)).
+contexts, so `arch/pharo` has a plain `switch_to` on one CPU, and interrupts,
+`vfork` and `setjmp` ([kernel-port.md](kernel-port.md#as-built)).
 
 ## How others split their repositories
 

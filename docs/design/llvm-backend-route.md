@@ -4,8 +4,8 @@ Add a target for the Pharo VM to LLVM and clang, so that
 `clang --target=pharo` compiles for it. This is the only route on which
 Pharo is a real compilation target; the others borrow an existing triple.
 
-**No code of this route is written, and none will be until the kernel runs**
-on the main route; the question is asked again then
+**No code of this route is written.** The kernel runs on the main route, and
+whether to start this one is an open question
 ([decision 0002](../decisions/0002-llvm-backend-later.md)). This page records
 what was learned about the route so that the question can be answered
 quickly. Statements with a link were read in the linked source. The rest is

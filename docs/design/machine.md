@@ -65,16 +65,17 @@ Consequences for C (not verified beyond the two experiments):
 | Temporaries, arguments included | 63 | 6 bits in the method header |
 | Frame: temporaries plus expression stack | 56, or 16 for a small frame | `CompiledCode fullFrameSize` and `smallFrameSize`, evaluated in the image |
 | Literals | 32,767 | 15 bits in the method header |
-| Literals in a method that the JIT will compile | 60 by default | `MaxLiteralCountForCompile` in `Cogit`, checked in `CoInterpreter>>methodWithHeaderShouldBeCogged:`; the step in run time between 60 and 61 literals was [measured](../measurements.md#the-jit-literal-limit) |
-| Size of the machine code of one method | 65,535 bytes | `MaxMethodSize := (2 raisedTo: 16) - 1` in `CogMethod class>>initialize` |
+| Literals in a method that the JIT will compile | 60 by default; 255 on the project's VM | `MaxLiteralCountForCompile` in `Cogit`, checked in `CoInterpreter>>methodWithHeaderShouldBeCogged:`; the step in run time between 60 and 61 literals was [measured](../measurements.md#the-jit-literal-limit) |
+| Size of the machine code of one method | 65,535 bytes; 1 MB on the project's VM | `MaxMethodSize := (2 raisedTo: 16) - 1` in `CogMethod class>>initialize` |
+| Bytecode of a method that the JIT will compile | 2,173 bytes; 17,465 on the project's VM | [measurements](../measurements.md#big-methods-compiled-by-the-jit) |
 
-Not verified: the tight limits for translated C are expected to be the frame
-of 56 and the JIT's 60 literals. Each distinct function that a C function
-calls costs one literal (its selector), so a large function that calls many
-others is not compiled and runs in the interpreter: correct, but slow. A
-function with many locals has to spill into a temp vector. How many kernel
-functions cross each limit will be counted
-([plan.md](plan.md#what-to-measure)).
+The tight limits for translated C are the two of the JIT: literals and
+bytecode. Each function that a C function calls costs one literal (its
+selector). A function over a limit runs in the interpreter: correct, but
+slow. Of the 9,751 functions of the Linux/Wasm kernel, 316 have more than 60
+literals and one has more than 255
+([tools/kernel-bitcode](../../tools/kernel-bitcode)). None exceeds the frame,
+because a function with many locals keeps the rest in a temp vector.
 
 ## Integers
 
@@ -90,18 +91,17 @@ Tried:
   small, because the mask itself is a large integer and the operation leaves
   the fast path. This was found by the translator's first measurements.
 
-Not verified:
+What the translator does with this:
 
 - Every 32-bit value fits a SmallInteger, so 32-bit addition and subtraction
   are an operation followed by `bitAnd: 16rFFFFFFFF`.
-- 32-bit multiplication can stay inside SmallIntegers by multiplying 16-bit
-  halves, at four times the instructions.
+- 32-bit multiplication stays inside SmallIntegers by multiplying 16-bit
+  halves, at several times the instructions.
 - 64-bit values at or above 2^60 become large integers. Results stay
   correct; only those operations are slow. Small 64-bit values (times, file
-  offsets, sizes) stay fast, provided the wrap-around is only applied when a
-  result actually left the range. How 64-bit values should be represented
-  (one integer, a pair of 32-bit halves, signed or unsigned) is open and will
-  be decided by measurement.
+  offsets, sizes) stay fast. The translator keeps a 64-bit value in one
+  signed integer. Whether large ones should become pairs of 32-bit halves is
+  open.
 
 ## Memory
 
@@ -129,12 +129,14 @@ Not verified:
   external memory. Saving the image then saves the kernel's memory with it,
   so a kernel could be stopped and resumed; external memory is not part of
   an image.
-- The failure on out-of-range offsets is a free address check. If every
-  address is read at "address minus 64 KiB", touching the neighbourhood of
-  NULL fails as well.
+- The failure on out-of-range offsets is a free address check: it ends a
+  program that uses a wild pointer
+  ([user-space.md](user-space.md#errors-in-a-programs-code)). This part is
+  built. Address 0 is inside the `ByteArray`, so a read through a NULL
+  pointer is not noticed.
 - One primitive call per memory access is the floor of the speed on a
-  released VM, expected to be tens of times slower than a real machine. This
-  is the first thing the VM changes go after.
+  released VM. Ways to make it cheaper were measured and not taken
+  ([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)).
 
 ## Contexts and processes
 
@@ -149,10 +151,11 @@ Verified:
 - Tried: two processes handing control to each other through semaphores take
   about 0.5 microseconds per round trip.
 
-Not verified: one kernel task is one `Process`. The task's C call stack is
-then that process's context chain, and `switch_to` is "signal the next task's
-semaphore, wait on mine". This is the shape LKL uses with host threads
-([prior-art.md](prior-art.md#hosted-kernels-compared)).
+One kernel task is one `Process`. The task's C call stack is that process's
+context chain, and `switch_to` is "signal the next task's semaphore, wait on
+mine". This is the shape LKL uses with host threads
+([prior-art.md](prior-art.md#hosted-kernels-compared)), and it is built
+([kernel-port.md](kernel-port.md#tasks)).
 
 ## Scheduling and interrupts
 
@@ -169,11 +172,11 @@ Verified, in `StackInterpreter`:
   `Smalltalk vm processPreemptionYields` is true: a preempted process goes to
   the back of the queue of its priority.
 
-Not verified:
+How the kernel uses this ([kernel-port.md](kernel-port.md#interrupts)):
 
-- An interrupt can be built as "a higher-priority process is woken by a
-  semaphore". The running task stops at its next backward jump or call. This
-  is the property the WebAssembly port could not have.
+- An interrupt is "a higher-priority process is woken by a semaphore". The
+  running task stops at its next backward jump or call. This is the property
+  the WebAssembly port could not have.
 - Because Pharo's `Delay` owns the timer semaphore, the kernel's timer goes
   through `Delay` instead of calling primitive 242 itself.
 - With `processPreemptionYields` true, two runnable processes of the same
@@ -182,8 +185,8 @@ Not verified:
 - The VM runs Smalltalk code on one thread, so `arch/pharo` is single-CPU.
   The VM's
   [README](https://github.com/pharo-project/pharo-vm/blob/pharo-12/README.md)
-  says only that blocking FFI calls can be moved to other threads; that
-  Smalltalk execution is single-threaded was not checked there.
+  says that blocking FFI calls can be moved to other threads. How this is to
+  change is in the [plan](plan.md#one-pharo-on-a-large-machine).
 
 ## Exceptions and non-local return
 
@@ -191,11 +194,11 @@ Verified: the VM has primitives for unwinding and for finding handlers (195
 find the next unwind context, 196 terminate up to a context, 197 find the
 next handler context; 198 and 199 mark unwind and handler methods).
 
-Not verified: C's `setjmp` and `longjmp` can be built from exceptions
-(`on:do:` and `signal`) or from returning to a context. Neither exists in
-the WebAssembly port.
+C's `setjmp` and `longjmp` are built by remembering a context and putting it
+back ([user-space.md](user-space.md#the-c-library)). Neither works in the
+WebAssembly port.
 
-Tried, on a stand-in for the kernel
+`vfork` and `fork` are built too. Tried first on a stand-in for the kernel
 ([experiments/fork-copy](../../experiments/fork-copy)): the "returns twice"
 of `vfork` and of `fork` by copying the parent's chain of contexts into a
 child process. Parent and child both return through the copy, 1,001 calls
@@ -231,9 +234,8 @@ Not verified:
 
 - Files, standard output and sockets are used through the image's own
   classes (`File`, `Stdio`) and their primitives.
-- Slow code is a method with more than 60 literals, arithmetic that reaches
+- Slow code is a method over a limit of the JIT, arithmetic that reaches
   large integers, and writes to variables outside a block.
 - Whether the JIT accepts methods in which values remain on the expression
-  stack at a jump target, or very large methods with many targets, is
-  unknown. The translator keeps the stack empty at labels. If the JIT
-  refuses a method, the interpreter still runs it.
+  stack at a jump target is unknown. The translator keeps the stack empty at
+  labels. If the JIT refuses a method, the interpreter still runs it.

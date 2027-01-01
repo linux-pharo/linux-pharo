@@ -3,13 +3,15 @@
 Compile C to wasm32 with clang, and translate the wasm binary to Pharo
 methods. This was the project's first plan and is **not the main line**
 ([decision 0001](../decisions/0001-read-llvm-ir-not-wasm.md)). It is kept
-for two smaller jobs: the reference that translations are checked against,
-and a fallback if the translator cannot do the kernel's layout. This page
-records the route so that it can be picked up if it is needed.
+for one job: the reference that translations are checked against. It was
+also the fallback in case the translator could not do the kernel's layout.
+The translator can, so the fallback is not needed
+([translation.md](translation.md#layout-the-translator-as-linker)).
 
 Statements with a link were read in the linked source; "tried" refers to
 [measurements](../measurements.md#clang-webassembly-and-llvm-ir). The rest is
-design and not verified. Nothing of this route has been implemented.
+design and not verified. Only the reference exists; no reader of wasm was
+written.
 
 ## Why it is not the main line
 
