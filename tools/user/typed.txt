@@ -1,5 +1,7 @@
 a line for the echo
 echo typed at the prompt
+/fault write
+echo the prompt is back, and it ended with $?
 uname -sm
 ls /proc
 exit

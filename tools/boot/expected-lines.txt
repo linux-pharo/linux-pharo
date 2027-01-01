@@ -22,6 +22,23 @@ was started by fork and execve
 fork: a child of a child: 41
 fork: 8 children at once, 0 wrong, the parent has 1
 fork: 200 children one after the other, 0 wrong
+fault: read ended with signal 11 (Segmentation fault)
+fault: write ended with signal 11 (Segmentation fault)
+fault: call ended with signal 11 (Segmentation fault)
+fault: copy ended with signal 11 (Segmentation fault)
+fault: stack ended with signal 11 (Segmentation fault)
+fault: divide ended with signal 8 (Arithmetic exception)
+fault: trap ended with signal 4 (Illegal instruction)
+fault: ignoring the signal: 11, blocking it: 11, a handler that fails: 11, one that is not there: 11
+fault: a handler left 100 times, signal 11, code 1, address as used
+fault: a call to nowhere, handler call 101, signal 11, address as used
+fault: a division by zero, handler call 102, signal 8, code 1
+fault: after 1 call of a handler that maps memory, 1234 is there
+fault: write from there: -1, Bad address
+fault: read to there: -1, Bad address
+fault: open with a name there: -1, Bad address
+fault: write from a null pointer: -1, Bad address
+fault: the process beside them went on and exited with 0
 alarm: signal 14 ended the loop after some rounds
 echo: read "a line for the echo", 19 characters
 shell: hello from a script that /bin/sh runs
@@ -37,7 +54,15 @@ forks: a background child exited with 3
 forks: 200 of 200 children exited with 0
 forks: read three two one in a loop behind a pipe
 forks: done
+faults: read ended with 139
+faults: write ended with 139
+faults: call ended with 139
+faults: in a pipe, and the shell goes on
+faults: a subshell went on after one and exited with 4
+faults: the process in the background exited with 0
+faults: done
 / # typed at the prompt
+/ # the prompt is back, and it ended with 139
 / # Linux pharo
 tests: /bin/sh exited with 0
-tests: 10 programs, 0 failed
+tests: 12 programs, 0 failed

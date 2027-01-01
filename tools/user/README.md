@@ -18,11 +18,13 @@ executable into a method file, the same program as finished methods.
 | `jump.c` | `setjmp` and `longjmp`: from several calls deep, from a loop, out of a signal handler |
 | `spawn.c` | A second process: `vfork` with a child that exits, one that becomes another program, and `posix_spawn` |
 | `fork.c` | `fork`: what the child writes stays with the child; a child that becomes another program, a child of a child, eight children at once, 200 one after the other |
+| `fault.c` | What cannot be done: a load, a store and a call outside of the process's memory, a stack used up, a division by zero, a trap; each ends its process only. Then handlers for it, and system calls with such an address. `/fault write` does one of them |
 | `alarm.c` | A loop without system calls that an alarm ends |
 | `echo.c` | Reads a line from the console and prints it back |
 | `tests.c` | Runs the programs above one after the other as children, then the script and the shell below |
 | `shell.sh` | A script for the busybox shell: mounts `/proc`, lists it, a pipe, command substitution |
 | `forks.sh` | A script for busybox's `ash`, the shell that needs `fork`: a subshell, a pipe, command substitution, commands in the background, `wait`, 200 subshells |
+| `faults.sh` | A script for `ash` in which programs fail: what the shell says and the exit status (139), and that a process in the background goes on |
 | `typed.txt` | What is typed on the console for a boot that is checked: the line for `echo`, then commands for the shell |
 | `build.sh` | Compiles the programs, and packs them into an initramfs |
 | `musl.sh` | Builds the C library, musl with its port to this machine, as bitcode |

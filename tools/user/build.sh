@@ -8,8 +8,8 @@
 #           triple the project borrows; nothing is linked.
 #   MUSL    a C library built by musl.sh (its PREFIX). When set, the
 #           programs that need one are built too, each joined with the
-#           library by link.py: hello, signals, jump, spawn, fork, alarm,
-#           echo, and tests, which runs the others.
+#           library by link.py: hello, signals, jump, spawn, fork, fault,
+#           alarm, echo, and tests, which runs the others.
 #   LINUX   a Linux source tree. When set, OUT/initramfs.cpio is written with
 #           the tree's own scripts/gen_init_cpio.c: /dev/console, /init and,
 #           next to the small init, the programs with a C library; the
@@ -22,7 +22,8 @@
 #           busybox-fork.config (its OUT). When set with BUSYBOX, the
 #           initramfs also gets /bin/busybox-fork, /bin/ash and the
 #           commands that the first one does not have as links to it,
-#           and /forks, the script forks.sh, which /tests runs.
+#           and /forks and /faults, the scripts forks.sh and faults.sh,
+#           which /tests runs.
 #   INIT    the program that becomes /init: init (default) or one of
 #           the others
 #   METHOD_FILES  when set to 1, the initramfs holds every program as a
@@ -39,7 +40,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 OUT=$(cd "$1" && pwd)
 INIT=${INIT:-init}
-PROGRAMS="hello signals jump spawn fork alarm echo tests"
+PROGRAMS="hello signals jump spawn fork fault alarm echo tests"
 
 # The kernel's own three -f flags, so that user code is the same C dialect.
 compile() {
@@ -116,6 +117,7 @@ if [ "$INIT" = init ] && [ -n "${MUSL:-}" ]; then
 				grep -v -x -F -f "$BUSYBOX/busybox.links" "$BUSYBOX_FORK/busybox.links" |
 					sed 's|.*|slink & /bin/busybox-fork 0777 0 0|'
 				echo "file /forks $HERE/forks.sh 0755 0 0"
+				echo "file /faults $HERE/faults.sh 0755 0 0"
 			fi
 		} | awk '!seen[$0]++' >> "$OUT/initramfs.list"
 	fi
