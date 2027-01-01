@@ -28,6 +28,6 @@ if [ -n "${INITRD:-}" ]; then
 	LINUX_PHARO_INITRD=$(realpath "$INITRD")
 	export LINUX_PHARO_INITRD
 fi
-exec "${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --codeSize="${CODE_SIZE:-8m}" --headless \
+exec "${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --codeSize="${CODE_SIZE:-16m}" --headless \
 	"${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
 	"$LLVM2PHARO/scripts/load.st" "$HERE/debug.st"

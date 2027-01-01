@@ -16,9 +16,17 @@
 #             boot (LPKernelSampler; default: none). The image must have
 #             been made with DEBUGGING=1
 #   CODE_SIZE the room for the JIT's machine code, as the VM's --codeSize
-#             takes it (default: 8m). The VM's own 1.25 MB is too small for a
-#             kernel and a shell: methods are thrown out and compiled again
-#             all the time.
+#             takes it (default: 16m, the most the VM allows). The VM's own
+#             1.25 MB is too small for a kernel and a shell: methods are
+#             thrown out and compiled again all the time. In 8 MB it still
+#             happens with TCP.
+#   STACK_PAGE_SIZE  how much of the running calls of a task the VM keeps in
+#             one piece (--stackPageSize, default: 8k). Calls in the kernel
+#             are deep: with the VM's own 2 KB a loop of the shell leaves the
+#             piece 90,000 times a second.
+#   EDEN_SIZE room for new objects (--edenSize, default: 64m). With less than
+#             that, the larger pieces of stack can make the garbage collector
+#             several times slower; docs/measurements.md has the numbers.
 #
 # The image is not saved. The console, the errors and the exit status are
 # those of boot.sh.
@@ -53,4 +61,5 @@ trap 'rm -f "$script" "$script.st"' EXIT
 	echo "'$HERE/run.st' asFileReference fileIn."
 	echo "!"
 } > "$script.st"
-"$PHARO_VM" --codeSize="${CODE_SIZE:-8m}" --headless "$image" --no-default-preferences st "$script.st"
+"$PHARO_VM" --codeSize="${CODE_SIZE:-16m}" --stackPageSize="${STACK_PAGE_SIZE:-8k}" \
+	--edenSize="${EDEN_SIZE:-64m}" --headless "$image" --no-default-preferences st "$script.st"

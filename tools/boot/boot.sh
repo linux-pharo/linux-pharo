@@ -18,7 +18,7 @@
 #                       (default: none). INPUT=/dev/stdin reads standard
 #                       input to its end first.
 #   CODE_SIZE           the room for the JIT's machine code, as the VM's
-#                       --codeSize takes it (default: 8m; run.sh says why).
+#                       --codeSize takes it (default: 16m; run.sh says why).
 #                       The translator runs in the same image and is about a
 #                       second slower for it: 1280k is quicker for a boot
 #                       that ends at the first prompt.
@@ -68,7 +68,7 @@ elif [ -t 0 ]; then
 fi
 
 status=0
-"${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --codeSize="${CODE_SIZE:-8m}" --headless \
+"${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --codeSize="${CODE_SIZE:-16m}" --headless \
 	"${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
 	"$LLVM2PHARO/scripts/load.st" "$HERE/boot.st" || status=$?
 exit $status

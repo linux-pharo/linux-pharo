@@ -20,7 +20,7 @@
 #               (default: tcp-two-65536 tcp-two-1024 tcp-two-trip)
 #   CODE_SIZES  rooms for the JIT's machine code, separated by spaces, as
 #               the VM's --codeSize takes them; the boots take turns and
-#               their logs are in WORK/SIZE (default: 8m, what boot.sh takes)
+#               their logs are in WORK/SIZE (default: 16m, what boot.sh takes)
 #   SPEED_ONLY  only the tests whose names contain this
 #   LINUX_PHARO_MEMORY  linear memory in bytes (default here: 128 MiB)
 set -eu
@@ -70,7 +70,7 @@ for line in iter(sys.stdin.buffer.readline, b""):
 
 # The program ends, and with it /init: the kernel panics, which is how the
 # boot is meant to end here.
-sizes=${CODE_SIZES:-8m}
+sizes=${CODE_SIZES:-16m}
 for size in $sizes; do
 	mkdir -p "$WORK/$size"
 	: > "$WORK/$size/sampled.log"

@@ -85,5 +85,5 @@ export LINUX_PHARO_INITRD="$out/initramfs.cpio" LINUX_PHARO_SCRIPT="$script" LIN
 image=${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}
 load=$LLVM2PHARO/scripts/load.st
 if [ -n "${KERNEL_IMAGE:-}" ]; then image=$KERNEL_IMAGE load=; fi
-exec "$PHARO_VM" --codeSize="${CODE_SIZE:-8m}" --headless "$image" --no-default-preferences st \
+exec "$PHARO_VM" --codeSize="${CODE_SIZE:-16m}" --headless "$image" --no-default-preferences st \
 	${load:+"$load"} "$HERE/kernel.st" "${START:-$HERE/pair.st}"
