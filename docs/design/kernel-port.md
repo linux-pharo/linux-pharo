@@ -8,12 +8,12 @@ and user space are meant to work.
 configuration, the build to bitcode, `setup_arch`, the table of sections,
 tasks, interrupts, the clock and the timer, stopping, the initramfs and the
 console as a terminal. The kernel runs through its initcalls, unpacks the
-initramfs that the image hands over, opens `/dev/console` and starts
-`/init`. What exists, and where it differs from the design, is in
-[As built](#as-built); the system call entry, signals and the loader of
-executables are in [user-space.md](user-space.md). The sections before As
-built are the design. They are not verified, except where a statement names
-the existing port it was read from. Those ports are LKL
+initramfs that the image hands over, opens `/dev/console`, starts `/init`
+and runs programs up to a shell. What exists, and where it differs from the
+design, is in [As built](#as-built); the system call entry, signals and the
+loader of executables are in [user-space.md](user-space.md). The sections
+before As built are the design. Where the two differ, As built is right. The
+design took many things from two existing ports. Those ports are LKL
 ([arch/lkl](https://github.com/lkl/linux/tree/master/arch/lkl)) and
 Linux/Wasm
 ([arch/wasm](https://github.com/joelseverin/linux/tree/wasm-7.0/arch/wasm));
@@ -147,11 +147,13 @@ instructions:
 
 ## Memory
 
-- At boot, one `ByteArray` is allocated (its size from `mem=` on the command
-  line) and pinned. The data sections of the kernel are copied to its start
-  and the rest is given to memblock.
-- The lowest 64 KiB are not used. Linux/Wasm starts its kernel at 0x10000
-  for the same reason: so that NULL and its neighbourhood are never valid.
+- At boot, one `ByteArray` is allocated (64 MiB unless `LINUX_PHARO_MEMORY`
+  says otherwise). The data sections of the kernel are copied into it and
+  the rest is given to memblock. It is not pinned: the garbage collector may
+  move it.
+- The lowest 64 KiB hold no variable. Linux/Wasm starts its kernel at 0x10000
+  as well, so that no variable has an address near NULL. A read there is
+  still inside the `ByteArray` and is not noticed.
 - Pages are 4 KiB. Without an MMU, the kernel's own `mmap` follows the
   no-MMU rules
   ([nommu-mmap.rst](https://github.com/torvalds/linux/blob/master/Documentation/admin-guide/mm/nommu-mmap.rst)).
@@ -173,12 +175,11 @@ instructions:
 
 - Console output needs only "write characters", and that is enough up to the
   first `printk`. For input, a process waits on Pharo's standard input,
-  takes characters and sets an interrupt flag. Whether waiting on standard
-  input blocks the whole VM has not been checked.
-- No block device at first: the initramfs is part of the kernel image.
-  Later, a small driver that calls "read, write a block" synchronously. LKL
-  instead serves virtio devices from the host side; if networking is ever
-  wanted, that is the direction to move in.
+  takes characters and sets an interrupt flag. Waiting for a terminal does
+  not block the VM; a pipe does ([below](#input-on-the-console)).
+- There is no block device for a disk. The plan is a small driver that calls
+  "read, write a block" synchronously. LKL instead serves virtio devices from
+  the host side.
 
 ## System calls and signals
 
@@ -236,24 +237,21 @@ parent's, and makes the parent wait until the child calls `exec` or exits
 not have this; its musl patch says "vfork() is not implemented yet, use
 clone() instead"
 ([patch](https://github.com/joelseverin/linux-wasm/blob/master/patches/musl/0001-NOMERGE-Hacks-to-get-Linux-Wasm-to-compile-minimal-a.patch)).
-Whether copying works for frames that the JIT compiled is not known.
+Copying also works for frames that the JIT compiled.
 
 ## Linking
 
 The kernel's linker script orders sections and defines their boundary
 symbols. Here the translator does that from the section order table above
-([translation.md](translation.md#layout-the-translator-as-linker)), with
-wasm-ld as the fallback for layout.
+([translation.md](translation.md#layout-the-translator-as-linker)).
 
-## What a shell needs next
+## What a shell needs
 
 A shell reads from the terminal, waits there, and has to be stopped when a
 command it started computes without end. The kernel side needs three things
 for that: input on the console, a reader that sleeps until input comes, and
-an interrupt that reaches a program between two system calls. **Built**:
-the input, and with it the waiting; the image's half of the interrupt, tried
-with the small kernel. **Not built**: the kernel's entry for that interrupt
-and the program's side of it.
+an interrupt that reaches a program between two system calls. All three are
+**built** and run in every boot.
 
 ### Input on the console
 
@@ -294,8 +292,7 @@ and the program's side of it.
   arrives at once and the kernel's line discipline does the editing and
   the echo. The terminal's own output processing stays on, which is why
   the kernel's stays off (`OPOST`), and so does its interrupt key: Ctrl-C
-  ends the VM. Handing Ctrl-C to the kernel instead comes after the next
-  part works.
+  ends the VM. Handing Ctrl-C to the kernel instead is not built.
 
 ### Waiting for input
 
@@ -310,10 +307,10 @@ seconds into the boot, a line corrected with backspace, and Ctrl-D.
 
 ### An interrupt for a program that makes no system call
 
-Today an interrupt arrives only where the kernel enables interrupts
-([As built](#interrupts)), so a program that loops without a system call
-keeps the machine: no tick, no other task, and no signal reaches it. Four
-ways to end that:
+An interrupt for the kernel's code arrives only where the kernel enables
+interrupts ([As built](#interrupts)). If that were all, a program that loops
+without a system call would keep the machine: no tick, no other task, and no
+signal would reach it. Four ways to end that:
 
 1. The translator puts a test of a flag at the backward jumps of user
    code ([Delivering interrupts](#delivering-interrupts)). Every loop of
@@ -365,7 +362,7 @@ What it takes:
   method of the program that waits in the image clears the mark before it
   does. When a device finds the task waiting all the same, the clock
   process tries again every 2 ms.
-- **The kernel gets an entry for it**, `pharo_user_interrupt(sp)`, next to
+- **The kernel has an entry for it** (built), `pharo_user_interrupt(sp)`, next to
   `pharo_syscall()`: `irqentry_enter_from_user_mode()`, enable interrupts
   once so that the image delivers what is pending, and
   `irqentry_exit_to_user_mode()`, which reschedules and sets up signals
@@ -384,24 +381,14 @@ What it takes:
   it enables interrupts often enough; putting a call on top of kernel
   code is not planned.
 
-The check: a `/init` that sets an alarm for one second and then loops
-without a system call. With the interrupt it ends by the signal and the
-kernel says so; without it the boot runs into its timeout. In
-[checks/small-kernel](../../checks/small-kernel) this runs already: a task
-that loops in "user code" is switched away from by the timer's handler,
-also with a long primitive or a wait in every round of the loop.
+The check in every boot is [`alarm.c`](../../tools/user/alarm.c): it sets an
+alarm for one second and then loops without a system call, and the signal
+ends the loop. In [checks/small-kernel](../../checks/small-kernel) a task
+that loops in "user code" is switched away from by the timer's handler, also
+with a long primitive or a wait in every round of the loop.
 
-If putting a call on top fails in a way the experiment did not show, the
+If putting a call on top fails in a way that these checks do not show, the
 fallback is way 1, the test at backward jumps.
-
-### In which order
-
-1. Input for a terminal and for a file. Done; an `/init` that reads a
-   line, and its answer in `expected-lines.txt`, are still to come.
-2. The call on top of a task in `LPMachine`, with the scenario of the
-   small kernel. Done.
-3. `pharo_user_interrupt()` and the program's side, with the `/init` that
-   loops under an alarm.
 
 ## As built
 
@@ -441,7 +428,8 @@ make ARCH=pharo LLVM=1 O=BUILD vmlinux.bc
 - The configuration is `tinyconfig` plus `arch/pharo/configs/tiny.config`:
   `PRINTK`; `HZ_100` and `NO_HZ_IDLE`; `BLK_DEV_INITRD` without the
   decompressors; `TTY` without virtual terminals, pseudo terminals and
-  `/dev/mem`; `BINFMT_PHARO`. It compiles without a warning. What
+  `/dev/mem`; `BINFMT_PHARO`; `POSIX_TIMERS`, `PROC_FS` and `BINFMT_SCRIPT`
+  for a shell. It compiles without a warning. What
   happens with more turned on is in [kernel-features.md](kernel-features.md).
 
 ### The table of sections
@@ -521,10 +509,11 @@ Different from a linker script:
   kernel's state.
 - `arch_cpu_idle()` calls `pharo_host_idle()`, which waits on a semaphore
   until an interrupt is pending, and then enables interrupts once.
-- An interrupt arrives only where the kernel enables interrupts. A loop
-  that never does, in the kernel or in a user program that makes no system
-  call, is not interrupted: the translator inserts no test of the flag at
-  backward jumps.
+- In the kernel's own code an interrupt arrives only where the kernel enables
+  interrupts. A loop in the kernel that never does is not interrupted: the
+  translator inserts no test of the flag at backward jumps. A user program
+  is interrupted in any loop
+  ([above](#an-interrupt-for-a-program-that-makes-no-system-call)).
 - The first design exists in the image as `LPMachine>>preemptive:`: the
   device's process calls the handler itself, and the task is stopped at a
   backward jump or a call. Such a handler cannot switch tasks, and the
@@ -660,7 +649,7 @@ What it changed is in
 | `kernel/asm-offsets.c` hands structure offsets to assembler | It is empty | There is no assembler source |
 | `size_t` as asm-generic defines it for 32 bits | `uapi/asm/posix_types.h` makes it `unsigned long` | That is clang's `size_t` for the borrowed triple |
 | The interrupt flag is a variable of the kernel; the kernel reads the pending interrupts and replays them | The flag and the pending interrupts are in the image, which calls `pharo_do_irq()` | It costs the same, and the way of delivering can change without a new kernel |
-| The translator inserts tests of the flag at the backward jumps of user code | It inserts none | Not needed for a program that makes system calls; a loop without one is not interrupted yet |
+| The translator inserts tests of the flag at the backward jumps of user code | It inserts none. The image puts a call on top of the program | Nothing is paid while no interrupt comes |
 | "End a task" terminates the `Process` | The image forgets the task and the garbage collector takes its process | Nothing refers to the process any more, so there is nothing left to do |
 | The clocksource counts microseconds | Nanoseconds, in steps of a microsecond | The kernel's clocksource and the timer use one unit |
 | The clock is primitive 240 | Primitive 240 less the time at the start and the time the image was closed | A saved image must not see time jump |
@@ -683,6 +672,9 @@ What it changed is in
 | `kernel/setup.c` | `setup_arch`, memory, the initrd |
 | `kernel/console.c` | The console, its terminal, and the terminal's input |
 | `kernel/process.c` | Tasks, idling |
+| `kernel/traps.c` | Errors in a program's code ([user-space.md](user-space.md#errors-in-a-programs-code)) |
+| `kernel/net.c` | The network device, when it is configured |
+| `kernel/kallsyms.c` | An empty table of names, when it is configured |
 | `kernel/irq.c`, `time.c`, `lib/delay.c` | Interrupts; the clocksource and the clock event; delays |
 | `kernel/reboot.c` | Halt, restart, the panic notifier |
 | `mm/init.c` | The zone limits |

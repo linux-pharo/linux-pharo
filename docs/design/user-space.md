@@ -2,7 +2,7 @@
 
 The contract between a user program and the kernel on this machine: how a
 system call is made, where a program's memory is, how a program starts and
-ends, and how `vfork`, `execve` and signals are meant to work.
+ends, and how `fork`, `vfork`, `execve` and signals work.
 
 **What has run** (2027-01-01): a small `/init` without a C library
 ([tools/user/init.c](../../tools/user/init.c)), as the first program of
@@ -20,7 +20,7 @@ init: lines printed 3
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 ```
 
-Programs with a C library ran the same day: musl, built as bitcode with a
+Programs with a C library run too: musl, built as bitcode with a
 port to this machine. The small init becomes `/tests`
 ([tools/user/tests.c](../../tools/user/tests.c)), which starts each program
 of [tools/user](../../tools/user) as a child with `vfork` and `execve` and

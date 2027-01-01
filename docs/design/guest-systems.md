@@ -61,10 +61,11 @@ no emulator has been timed.
 
 Three different things could be meant.
 
-- **8086tiny on the bare machine, no kernel.** Yes. The translator already
-  makes whole programs with a memory of their own, and the seven functions
-  above can be answered in the image, as the stand-in kernel answers the
-  [small init](../../tools/user). It shows the translator and not Linux,
+- **8086tiny on the bare machine, no kernel.** It should work (not tried).
+  The translator already makes whole programs with a memory of their own, and
+  the functions in the table above can be answered in the image, as the
+  stand-in kernel answers the [small init](../../tools/user). It shows the
+  translator and not Linux,
   which is why it is the fallback and not the stage.
 - **FreeDOS's own 8086 code as methods, not interpreted.** Not ahead of
   time: DOS loads programs while it runs, and in real mode code and data

@@ -128,7 +128,7 @@ with Pharo 15 build 394 and the project's VM
 
 ### The boot in both images
 
-The `arch/pharo` kernel of that day (`linux` at `1636b6985`, llvm2pharo at
+An early `arch/pharo` kernel (`linux` at `1636b6985`, llvm2pharo at
 `ce38c01`), which boots to the search for an init and stops in the panic
 that ends it. Each boot was started from a shell and its output read
 through a pipe by a program that noted when each line arrived; the times
@@ -176,10 +176,10 @@ small program in bitcode. Same machine, same way of measuring.
   One of them, printed by another kernel thread while the initramfs is
   unpacked, is a line earlier or later from boot to boot, in the tool image
   as well.
-- In the tool image the init runs and exits. In the run image the boot
-  ends where the kernel asks the image to load `/init`
-  (`pharo_host_exec_load`), with the name of a class of the translator
-  that is not there.
+- In the tool image the init runs and exits. In the run image this boot
+  ended where the kernel asks the image to load `/init`, because that
+  `/init` was bitcode. With programs as method files it goes on
+  ([below](#an-init-and-a-shell-in-the-run-image)).
 - This kernel defines every function it declares, and its method file
   loads strictly as well.
 - The method file is 2.7 MB (0.87 MB compressed with zstd), the run image
@@ -224,17 +224,9 @@ written as a method file of kind 1:
   unknown file. Programs are made into method files where the translator
   is ([`tools/user/method-files.sh`](../../tools/user/method-files.sh)).
 
-Four things stopped it before and do not any more. It could not start a user
-program: the image translated executables from bitcode when they were started,
-and the run image has no translator. Executables are method files now
-([0021](../decisions/0021-programs-as-method-files.md)). It was not made by
-`build.sh`, which now makes and boots it with `METHOD_FILES=1`. Storing a
-64-bit value beyond the SmallInteger range failed, because the VM's primitives
-for it refuse such a value and Pharo's fallback goes through the FFI, which the
-minimal image lacks: 15,949 of the 17,000 calls of the `lib/` check answered
-like the reference. The runtime now brings a store of its own for images
-without the FFI (`L2PMemoryBackend`). And a machine class held the whole linear
-memory, 64 MiB for this kernel, which a saved image would have carried.
+The runtime brings a store of its own for 64-bit values beyond the
+SmallInteger range (`L2PMemoryBackend`). The VM's primitives refuse such a
+value, and Pharo then turns to the FFI, which this image does not have.
 
 ## Options that were considered
 
@@ -246,17 +238,15 @@ memory, 64 MiB for this kernel, which a saved image would have carried.
   would have to lay out object memory itself.
 - **Strip the run image further.** If the loader does not need the compiler,
   the compiler and Metacello could go. That also removes the ability to
-  evaluate expressions inside the image for inspection, so it waits until
-  the kernel boots.
+  evaluate expressions inside the image for inspection. Not tried.
 - **Use an earlier bootstrap stage.** Only the Metacello stage and the full
   image are published for download; earlier stages would mean running
   Pharo's bootstrap ourselves.
 
 ## When to turn back
 
-- If the format and the loader hold up the translator: develop with one full
-  image for everything and split when the kernel boots. The kernel is still
-  developed in the full image; the run image is made from it afterwards.
-- If the minimal image lacks classes the Pharo side of the kernel needs
-  (files, standard input, clock): load what is missing, or go back to the
-  full image.
+- If the format and the loader hold up the translator: use one full image for
+  everything. It still boots the kernel, and the kernel is developed in it.
+- If the minimal image lacks classes the Pharo side of the kernel needs:
+  load what is missing, or go back to the full image. It has what is needed
+  so far (files, standard input, clock).

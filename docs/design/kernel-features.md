@@ -123,6 +123,11 @@ with them `sysvipc` answers its question. That commit is on a branch of its
 own, `shm-without-mmu`, because it belongs upstream. Whether other
 architectures without an MMU fail in the same way was not tried.
 
+This was measured before every process had a memory of its own. Memory shared
+between processes is refused since then
+([decision 0025](../decisions/0025-a-memory-of-its-own-for-every-process.md#what-is-lost)),
+so the repair alone is not enough any more.
+
 ### What Kconfig does not offer
 
 | Option | Why not | Does it matter? |
