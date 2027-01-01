@@ -1082,6 +1082,43 @@ that translates and in the run image; the tests of llvm2pharo and of
 `experiments/fork-copy`; `tools/network/pair.sh`, `pingall.sh` and
 `qemu.sh`; `tools/tinycc/build.sh`, with the same bytes.
 
+### With an error that ends the process and not the machine
+
+The same comparison for what made a wild pointer the program's own affair
+([user-space.md](design/user-space.md#errors-in-a-programs-code)): before is
+this repository at `e1267e3` (kernel `9387e92`), after is the change on top
+of it (kernel `d7ac423`). The same VM, sizes and busybox as above, on rented
+machines of four cores with nothing else running. Wall clock in ms, the
+middle value and in brackets the least.
+
+| | Times | Before | Before, again | After | Change |
+|---|---|---|---|---|---|
+| aarch64, boot to the prompt | 13 | 2,428 (2,362) | 2,439 (2,340) | 2,390 (2,347) | -1.6% |
+| aarch64, the shell's loop | 159 | 163.7 (154.5) | 162.1 (156.1) | 165.0 (154.1) | +0.8% |
+| aarch64, `/bin/true` ten times | 600 | 21.0 (17.7) | 20.8 (17.7) | 20.7 (17.5) | -1.3% |
+| aarch64, Linux 2.4.26 by TinyCC, s | 10 | 27.3 (26.6) | | 27.3 (26.6) | +0.1% |
+| x86_64, boot to the prompt | 13 | 2,054 (1,962) | 2,029 (1,938) | 2,063 (1,942) | +0.4% |
+| x86_64, the shell's loop | 159 | 173.2 (159.9) | 171.7 (158.2) | 173.3 (162.3) | 0.0% |
+| x86_64, `/bin/true` ten times | 1800 | 23.4 (17.3) | 24.1 (17.3) | 23.7 (17.2) | +1.0% |
+| x86_64, Linux 2.4.26 by TinyCC, s | 10 | 26.2 (25.5) | | 26.3 (25.4) | +0.3% |
+
+Nothing was expected: no load, store or call of a program does anything it did
+not do before. What did change for a program that makes no mistake is one
+comparison in every copy between the kernel and the program.
+
+`/bin/true` on x86_64 was taken on three machines, 600 times each: +4.5%,
+-0.7% and -0.6%. Within the first the series of one kernel lay up to a tenth
+apart. Three builds by TinyCC had also shown +1.7% on aarch64, which ten did
+not repeat.
+
+The times are from the VM `ad14801`. What ran on both machines with the
+change on top of `b3c3a14`, whose VM is `429f56d`:
+`build.sh boot` with all 64 lines, in the image that translates and in the
+run image; the 75 tests of llvm2pharo, the 50 of `src/` and the 8 of the
+debugging tools; `checks/kernel-lib`; both forms of `experiments/fork-copy`;
+`tools/network/pair.sh`, `pingall.sh` and `qemu.sh`;
+`tools/tinycc/build.sh`, with the same bytes.
+
 ## Copying in blocks
 
 2027-01-01. `memcpy`, `memmove` and `memset` of the kernel and of the C

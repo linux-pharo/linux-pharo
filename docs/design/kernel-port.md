@@ -624,8 +624,9 @@ machine, and both kinds of program inherit the same methods.
 - **`memmove`.** The VM's copy (primitive 105) goes upwards byte by byte,
   which is right for overlapping ranges only when the bytes move down.
   Bytes that move up onto themselves are first copied out of the memory.
-- **A range that ends outside of the memory** stops the machine with an
-  error before anything is written. The C loops wrote up to the last byte
+- **A range that ends outside of the memory** is an error before anything is
+  written: it stops the machine when the kernel asked for the copy, and is a
+  `SIGSEGV` for the process when a program did. The C loops wrote up to the last byte
   first.
 - **Short lengths.** A copy of one byte already costs no more than the C
   loop did, because the call was there before and the copy is one more.

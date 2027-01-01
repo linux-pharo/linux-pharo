@@ -25,10 +25,11 @@ port to this machine. The small init becomes `/tests`
 ([tools/user/tests.c](../../tools/user/tests.c)), which starts each program
 of [tools/user](../../tools/user) as a child with `vfork` and `execve` and
 waits for it: `printf`, signal handlers, `setjmp` and `longjmp`, `vfork`
-and `posix_spawn`, `fork`, an alarm that ends a loop without system
-calls, a line read from the console. Then it starts a script for the
-shell of busybox, a script for busybox's `ash`, in which every line
-forks, and the first shell on the console:
+and `posix_spawn`, `fork`, programs that fail and end alone, an alarm that
+ends a loop without system calls, a line read from the console. Then it
+starts a script for the shell of busybox, two scripts for busybox's `ash`,
+one in which every line forks and one in which programs fail, and the
+first shell on the console:
 
 ```
 hello from /hello: printf works, 0 arguments, 40 + 2 = 42
@@ -50,7 +51,7 @@ tests: /forks exited with 0
 ...
 / # typed at the prompt
 ...
-tests: 10 programs, 0 failed
+tests: 12 programs, 0 failed
 ```
 
 The same programs run without a kernel against a stand-in that answers a
@@ -139,8 +140,8 @@ of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitc
 - Atomic operations are plain C. There is one processor, and a thread is
   taken off it only at a call or a backward jump.
 - A crash on purpose (`a_crash`, behind `abort` and failed checks) asks the
-  kernel for `SIGSEGV`: address 0 is ordinary memory here, and writing to
-  it stops nothing.
+  kernel for `SIGSEGV`: address 0 is ordinary memory for a program here, and
+  writing to it stops nothing.
 - **Joining.** [tools/user/link.py](../../tools/user/link.py) takes the
   program's files, `crt1.o` and the members of `libc.a` that a static link
   would take, joins them with `llvm-link`, makes everything but `_start`
@@ -232,12 +233,12 @@ sends the same call again. User code never sees a restart code.
   all processes see the same addresses, and nothing outside of that
   memory can be reached. There is still no MMU: no pages, no protection
   inside a process, no copy-on-write. A program's own load or store
-  outside of its memory fails in the image and, for now, stops the
-  machine with an error where it should end the process with `SIGSEGV`.
+  outside of its memory ends the process with `SIGSEGV`
+  ([below](#errors-in-a-programs-code)).
 - The kernel reaches a process's memory only through its accessors for
   user memory (`copy_from_user`, `put_user` and the others), which are
   calls to the image here. A bad address makes a system call answer
-  `EFAULT`; it cannot reach the kernel's memory.
+  `EFAULT`, a null pointer too; it cannot reach the kernel's memory.
 - From address 0: one page that stays unused, the stack, the program's
   variables, initialized or not, and then what the program maps. The
   memory is as large as what is in it and grows when the program maps
@@ -328,9 +329,9 @@ that returns is an error of the program: the image tells the kernel
 (`pharo_user_returned`), and the process ends with `SIGILL`, as after a
 jump to an address that holds no code.
 
-A function of the program that could not be translated stops the whole
-machine when it is called, with the function's name. It should end only the
-process; that is not done yet.
+A function of the program that could not be translated ends the process
+when it is called, with `SIGILL` and a line in the log that names the
+function ([below](#errors-in-a-programs-code)).
 
 ## The thread pointer
 
@@ -377,6 +378,63 @@ with three, a signal that waits while it is blocked, a handler inside a
 handler, `pause` and `ppoll` ended by a signal, a `read` that goes on after
 the handler, a jump out of a handler with `siglongjmp`, and a loop without
 system calls that an alarm ends.
+
+## Errors in a program's code
+
+There is no trap. What a processor would stop at is an error that the image
+signals in the task's process:
+
+| What the program does | What fails | The signal |
+|---|---|---|
+| Loads, stores or copies outside of its memory, or uses up its stack | The `ByteArray`'s accessor | `SIGSEGV`, `si_addr` is the address |
+| Calls a function pointer that names no function | The look into the table of functions | `SIGSEGV`, `si_addr` is the pointer |
+| Divides by zero | The division | `SIGFPE` |
+| Gets to a place declared unreachable (`__builtin_trap`), calls a function that is not defined or takes other arguments, gets to an instruction that was not translated | The send | `SIGILL` |
+
+Nothing is checked in advance, so a program that does none of it pays
+nothing. The way from the error to the signal:
+
+1. Nothing in the program handles the error, so it arrives at the bottom of
+   the task's process, still on top of the calls that led to it
+   (`LPMachine>>errorIn:is:`). When the task ran the kernel's code, the
+   machine stops there. The mark that tells user code from the kernel's is
+   the one that interrupts need (`userCode:`, above).
+2. `LPUserProgram>>failedInUserCode:` looks for the function of the program
+   on top of the chain and what it had sent, drops everything above the
+   function, and calls `pharo_user_fault(sp, what, address)`.
+3. The kernel enters as for an interrupt from user mode, prints a line when
+   the program has no handler, and sends the signal with
+   `force_sig_fault()`, which also sees to a program that blocks or ignores
+   it. Without a handler the process ends inside of this call.
+4. With one, the kernel has written a frame, and the handler runs as after a
+   system call. `siglongjmp` works, as no part of the image's error handling
+   is left on the chain. When the handler returns, the send that failed is
+   made again, in the memory as it is now, and its value goes to the
+   function.
+
+What [faults.sh](../../tools/user/faults.sh) prints for `/fault write` and
+the `echo` after it: a line of the kernel's, one of the shell's, one of the
+script's.
+
+```
+fault[481]: segfault at 7ffffff0 in write_there
+Segmentation fault
+faults: write ended with 139
+```
+
+**Not noticed:** a wrong address inside of the process's own memory. The page
+at 0 is the important case: a program that reads through a null pointer
+gets a zero, and one that writes through it goes on. **Not ended:** a
+recursion without end whose functions keep nothing on the C stack: its calls
+are objects of the image, and this machine sets no limit to them (read, not
+tried).
+
+**Run** ([fault.c](../../tools/user/fault.c),
+[faults.sh](../../tools/user/faults.sh)): each of the table in a child while
+another process goes on, a handler that leaves 100 times, one that maps the
+memory, one that fails itself, one that does not exist, a blocked and an
+ignored signal, system calls with such an address, and the shell's exit
+status.
 
 ## vfork, clone and execve
 
@@ -438,11 +496,13 @@ Added to the services in
 | `pharo_host_user_switch(handle)` | The running task uses this memory from now on; the calls below mean it |
 | `pharo_host_user_read(to, from, n)`, `pharo_host_user_write(to, from, n)`, `pharo_host_user_clear(to, n)` | Bytes between the kernel's memory and the program's, or zeros; the answer is the bytes that were not moved, none or all |
 | `pharo_host_user_string(to, from, count)`, `pharo_host_user_strnlen(from, count)` | A string from the program's memory, and its length |
+| `pharo_host_fault_function(buf, size)` | The name of the C function the running program failed in, for the line in the log |
 | `pharo_host_user_map(len)`, `pharo_host_user_unmap(address, len)` | More memory for the running process, and a range given back |
 
-And four C functions of the kernel that the image calls: `pharo_syscall`,
+And five C functions of the kernel that the image calls: `pharo_syscall`,
 `pharo_signal_frame`, `pharo_user_interrupt` (an interrupt for a task that
-runs user code) and `pharo_user_returned` (`_start` came back). A fifth,
+runs user code), `pharo_user_fault` (an error in its code) and
+`pharo_user_returned` (`_start` came back). A sixth,
 `pharo_ret_to_user`, is called inside the kernel: it is the way to
 user code for a task that did not come through a system call.
 
@@ -458,5 +518,6 @@ user code for a task that did not come through a system call.
 - How much stack a program gets, and whether the limit follows
   `RLIMIT_STACK`.
 - Dropping a handle when `execve` fails after the image has loaded the
-  file, and ending only the process when a function that could not be
-  translated is called.
+  file.
+- A null pointer that the program itself uses, and a limit for a recursion
+  that keeps nothing in memory ([above](#errors-in-a-programs-code)).

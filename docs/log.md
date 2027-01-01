@@ -1039,3 +1039,15 @@ the tag `v7.4`.
     writes wrong instructions unless plain `char` is signed, so the
     reference was wrong first. And TinyCC defines `__linux__` for what it
     compiles only if that was defined when it was compiled itself.
+- **A program that fails ends alone** (2027-01-01). Since every process has a
+  memory of its own, a wild pointer was an error in the image, and that
+  error stopped the whole machine. It is a `SIGSEGV` now, with a handler if
+  the program has one and "Segmentation fault" and 139 in the shell if not
+  ([user-space.md](design/user-space.md#errors-in-a-programs-code)). It
+  costs a working program nothing, because the error was always signalled;
+  what is new is who is asked when it arrives. The null pointer is not
+  noticed: address 0 is a byte like any other.
+- **Decision 0019 is rewritten** (2027-01-01). One memory registered with
+  the VM was built and measured and is given up: there is a memory for
+  every process now, and the machine code takes it from the receiver
+  ([0019](decisions/0019-the-vm-knows-the-linear-memory.md)).

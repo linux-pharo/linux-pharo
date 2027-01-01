@@ -171,6 +171,34 @@ fork: a child of a child: 41
 fork: 8 children at once, 0 wrong, the parent has 1
 fork: 200 children one after the other, 0 wrong
 tests: /fork exited with 0
+fault[237]: segfault at 7ffffff0 in read_there
+fault: read ended with signal 11 (Segmentation fault)
+fault[238]: segfault at 7ffffff0 in write_there
+fault: write ended with signal 11 (Segmentation fault)
+fault[239]: segfault at 7ffffff0 in call_there
+fault: call ended with signal 11 (Segmentation fault)
+fault[240]: segfault at 7ffffff0 in do_it
+fault: copy ended with signal 11 (Segmentation fault)
+fault[241]: segfault at ffffffbd in use_up_the_stack
+fault: stack ended with signal 11 (Segmentation fault)
+fault[242]: division by zero at 0 in do_it
+fault: divide ended with signal 8 (Arithmetic exception)
+fault[243]: no such code at 0 in do_it
+fault: trap ended with signal 4 (Illegal instruction)
+fault[244]: segfault at 7ffffff0 in write_there
+fault[245]: segfault at 7ffffff0 in write_there
+fault[247]: segfault at 7ffffff0 in __restore_sigs
+fault: ignoring the signal: 11, blocking it: 11, a handler that fails: 11, one that is not there: 11
+fault: a handler left 100 times, signal 11, code 1, address as used
+fault: a call to nowhere, handler call 101, signal 11, address as used
+fault: a division by zero, handler call 102, signal 8, code 1
+fault: after 1 call of a handler that maps memory, 1234 is there
+fault: write from there: -1, Bad address
+fault: read to there: -1, Bad address
+fault: open with a name there: -1, Bad address
+fault: write from a null pointer: -1, Bad address
+fault: the process beside them went on and exited with 0
+tests: /fault exited with 0
 alarm: looping without a system call
 alarm: signal 14 ended the loop after some rounds
 tests: /alarm exited with 0
@@ -185,8 +213,8 @@ shell: hello from a script that /bin/sh runs
 13            8             filesystems   misc          uptime
 14            9             fs            mounts        version
 2             buddyinfo     interrupts    pagetypeinfo  vmstat
-24            bus           iomem         self          zoneinfo
-26            cmdline       ioports       softirqs
+250           bus           iomem         self          zoneinfo
+252           cmdline       ioports       softirqs
 3             consoles      irq           stat
 shell: a pipe found meminfo 1 time
 shell: this is Linux 7.4.0+ on pharo
@@ -205,16 +233,36 @@ forks: 200 of 200 children exited with 0
 forks: read three two one in a loop behind a pipe
 forks: done
 tests: /forks exited with 0
+fault[480]: segfault at 7ffffff0 in read_there
+Segmentation fault
+faults: read ended with 139
+fault[481]: segfault at 7ffffff0 in write_there
+Segmentation fault
+faults: write ended with 139
+fault[482]: segfault at 7ffffff0 in call_there
+Segmentation fault
+faults: call ended with 139
+fault[484]: segfault at 7ffffff0 in read_there
+Segmentation fault
+faults: in a pipe, and the shell goes on
+fault[487]: segfault at 7ffffff0 in write_there
+Segmentation fault
+faults: a subshell went on after one and exited with 4
+faults: the process in the background exited with 0
+faults: done
+tests: /faults exited with 0
 
 
 BusyBox v1.38.0 (...) hush - the humble shell
 
 / # typed at the prompt
+/ # fault[489]: segfault at 7ffffff0 in write_there
+/ # the prompt is back, and it ended with 139
 / # Linux pharo
 / # 1             4             cpuinfo       kmsg          sys
 ...
 / # tests: /bin/sh exited with 0
-tests: 10 programs, 0 failed
+tests: 12 programs, 0 failed
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 [pharo] stopped: LPMachineError: task 1: LPKernelPanic: Attempted to kill init! exitcode=0x00000000
@@ -223,7 +271,7 @@ Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 found:   Linux version
 ...
-found:   tests: 10 programs, 0 failed
+found:   tests: 12 programs, 0 failed
 ```
 
 The lines that start with `init:` are printed by a program: the small
@@ -232,7 +280,8 @@ initramfs. When it is done it becomes [`/tests`](tools/user/tests.c) with
 `execve`, which starts the other programs of [tools/user](tools/user) one
 after the other as child processes: programs that use the C library
 ([musl-pharo](https://github.com/linux-pharo/musl-pharo)) for `printf`,
-signal handlers, `setjmp`, `vfork` and a line read from the console, then
+signal handlers, `setjmp`, `vfork`, wild pointers that end only their own
+process and a line read from the console, then
 [a script](tools/user/shell.sh) that the shell of
 [busybox](https://busybox.net/) runs, and that shell at its prompt, where
 the lines of [`typed.txt`](tools/user/typed.txt) were typed ahead. `ls

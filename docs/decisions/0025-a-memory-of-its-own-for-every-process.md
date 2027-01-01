@@ -30,7 +30,7 @@ write the memory of another or of the kernel.
 | A `fork` copies | The process's writable memory, once or twice | The process's memory, once |
 | A switch between a parent and a child that both run | Three copies of that memory | Nothing |
 | A program hands the kernel an address outside of its memory | The kernel reads or writes itself or another process | The system call answers `EFAULT` |
-| A program's own load or store outside of its memory | It reads or writes the kernel or another process | It reaches nothing. Today the error stops the machine, not only the process ([open](#open)) |
+| A program's own load or store outside of its memory | It reads or writes the kernel or another process | It reaches nothing, and the process gets `SIGSEGV` ([below](#errors-in-a-programs-own-code)) |
 | A word read from or written to user memory by the kernel | A load or a store in place | A call to the image: 4 to 9 ns more |
 | Generic files of the kernel that change | `mm/nommu.c` | None |
 | Memory shared between processes (`MAP_SHARED`) | Stays shared | Refused |
@@ -214,10 +214,9 @@ Decided with it:
 | A file mapped privately | A copy of that part of the file, read when it is mapped, as without an MMU | |
 | Copy-on-write | A `fork` copies everything | With pages: then only what is written is copied |
 
-The plan to tell the VM which object is the memory
-([0019](0019-the-vm-knows-the-linear-memory.md)) assumed one memory.
-With one per process it has to take the memory from the receiver, or
-register more than one; 0019 has to say which.
+The plan to tell the VM which object is the memory assumed one memory. It
+is given up: an access takes the memory from its receiver
+([0019](0019-the-vm-knows-the-linear-memory.md)).
 
 ## What was built
 
@@ -256,7 +255,7 @@ the variables any number of times").
 What runs, in one boot, on arm64 and on x86-64, in the image that
 translates and in the image that only runs
 ([tools/boot/expected-lines.txt](../../tools/boot/expected-lines.txt),
-39 lines):
+39 lines then):
 
 - everything that ran before: the eight programs of
   [tools/user](../../tools/user), with `vfork`, signals, `setjmp` and the
@@ -279,6 +278,40 @@ millisecond. `ash` runs pipes and command substitutions a third to two
 thirds quicker than the first busybox's shell, which has to start a
 program for each.
 
+### Errors in a program's own code
+
+The `ByteArray` refuses an address outside of it, which is an error in the
+image. At first that error stopped the whole machine. Now it is the
+process's own, as on any Linux:
+
+- **Nothing was added to a load or a store**, nor to any other path a
+  working program takes. The error travels to the bottom of the task's
+  process, where errors were always caught; there the machine looks whether
+  the task ran user code or the kernel's. An error in the kernel's code
+  stops the machine as before.
+- For user code, the program's calls are brought back to the function that
+  failed, and the kernel is called on top of it: `pharo_user_fault()`
+  (`arch/pharo/kernel/traps.c`) does what a trap does elsewhere, down to
+  the line in the log. `SIGSEGV` for an address and for a call of a function
+  that does not exist, `SIGFPE` for a division by zero, `SIGILL` for code
+  that is none.
+- A handler runs as for every other signal. It can leave with `siglongjmp`;
+  when it returns, what failed is done again, so a handler that maps the
+  missing memory works.
+- **What is not noticed** is a wrong address inside of the process's
+  `ByteArray`: the unused page at 0, memory that was unmapped, the room a
+  memory has grown ahead. A store through a null pointer therefore does
+  nothing, where another Linux ends the program. To notice it, every load and
+  store would have to compare twice, or an address could no longer be the
+  offset. A null pointer handed to a system call is refused with `EFAULT`.
+
+The boot, the shell's loop and the build of a kernel inside take the same
+time within 2%
+([measurements](../measurements.md#with-an-error-that-ends-the-process-and-not-the-machine)).
+[`fault.c`](../../tools/user/fault.c) and
+[`faults.sh`](../../tools/user/faults.sh) check this in every boot. How it
+works is in [user-space.md](../design/user-space.md#errors-in-a-programs-code).
+
 ## When to turn back
 
 - If the road that existed before becomes more than 3% slower (the boot
@@ -296,11 +329,9 @@ in the image; nothing else depends on them yet.
 
 ## Open
 
-- A program's own access outside of its memory. The load or store fails
-  in the image, and today that error stops the whole machine, as every
-  error in a program's code does. It has to become a `SIGSEGV` for the
-  process. Before, such an access was mostly silent, because it landed in
-  the kernel's memory.
+- A wrong address inside of the process's own memory, the null pointer
+  first of all, is not noticed when the program itself uses it
+  ([below](#errors-in-a-programs-own-code)).
 - What a process costs that grows far: growing copies the memory into a
   new `ByteArray`, half as large again each time, and a new `ByteArray` is
   what is expensive. 32 MiB in pieces of 64 KiB took 0.1 s, and TinyCC
