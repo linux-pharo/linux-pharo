@@ -169,8 +169,9 @@ today.
   instructions, the VM has to know the memory: which object it is and how
   large. That is what the instruction set proposed in
   docs/design/vm-changes.md assumed ("registered in a fixed slot known to
-  the VM"), and it can be had without new instructions too. The choice is
-  written up in
+  the VM"), and it can be had without new instructions too. That was built
+  and measured next, and not taken: what it gave and why it does not fit is
+  in
   [decision 0019](../docs/decisions/0019-the-vm-knows-the-linear-memory.md).
 
 So the patch is not on the `linux-pharo` branch. What it showed is kept:

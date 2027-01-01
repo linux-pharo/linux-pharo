@@ -12,7 +12,9 @@ not adopted: inline `+` between two variables
 ([experiment](../../experiments/jit-inline-add.md)) and memory access
 compiled in place of the accessor sends
 ([experiment](../../experiments/jit-inline-memory-access.md)); what follows
-from the second is [decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md). What each change is expected to buy, and the
+from the second is [decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md):
+the memory stays the receiver of the access, and the VM is not told which
+object it is. What each change is expected to buy, and the
 order of the work across the translator and the VM, is in
 [performance.md](performance.md). Everything under "Proposed" is **not verified**. Statements
 under "Verified" were read in the sources of
@@ -70,9 +72,9 @@ Proposed: the inlined-primitive layer carries the work.
   not taken ([experiment](../../experiments/jit-inline-add.md)).
 - Memory access was tried in the same layer, as the accessor sends
   compiled in place, and gains a fifth
-  ([experiment](../../experiments/jit-inline-memory-access.md)). What it
-  needs to gain more is the registered memory described below, with or
-  without new instructions
+  ([experiment](../../experiments/jit-inline-memory-access.md)). One
+  memory registered with the VM was tried as well and given up, as every
+  process has a memory of its own
   ([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)).
 - What has a new meaning goes into the inlined-primitive layer: memory
   access without a send, a multiplication that never produces a large
@@ -92,7 +94,7 @@ written in C and timed, which is not a changed VM
 | Candidate | Today | Layer | On a VM without it | Expected effect |
 |---|---|---|---|---|
 | Arithmetic between two variables | `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:`, are sends: 1.7 to 2.7 ns each, against 0.7 ns for an inlined operation. They are 60% of the time of a 32-bit loop | The JIT's code for existing bytecodes | The same bytecode, compiled to sends | Model: the loop goes from 18 times the WebAssembly reference to 6 or 7 times, once the translator keeps values on the expression stack. Measured for `+` alone on a changed VM: nothing on the translated loop; not taken ([experiment](../../experiments/jit-inline-add.md)) |
-| Linear memory access | A send and five checks (receiver immediate? index a SmallInteger? byte object? size, bounds): 4.4 ns for a load, 5.1 ns for a store | Inlined primitives | The `uint32AtOffset:` family of primitives | Model: a load under 1 ns. Kernel code is dense with loads and stores. Measured for a first form that adds no instruction and keeps every check: the accessor sends compiled in place take a load from 3.8 to 3.0 ns on a Neoverse-V1 ([experiment](../../experiments/jit-inline-memory-access.md)); the rest needs the VM to know the memory ([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)) |
+| Linear memory access | A send and five checks (receiver immediate? index a SmallInteger? byte object? size, bounds): 4.4 ns for a load, 5.1 ns for a store | Inlined primitives | The `uint32AtOffset:` family of primitives | Model: a load under 1 ns. Kernel code is dense with loads and stores. Measured for a first form that adds no instruction and keeps every check: the accessor sends compiled in place take a load from 3.8 to 3.0 ns on a Neoverse-V1 ([experiment](../../experiments/jit-inline-memory-access.md)); a VM that knows one memory was measured and not taken ([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)) |
 | 32-bit multiplication whose product needs more than 60 bits | The product becomes a large integer, 500 to 640 ns. Splitting into 16-bit halves in the translator costs about 14 ns | Inlined primitives | The split multiplication | From 14 ns to the cost of one inline operation. Small, once the translator splits |
 | 64-bit arithmetic | Large integers beyond 2^60: 120 to 700 ns per operation, 2,365 ns for the test function `mul64` | Inlined primitives: pairs of 32-bit halves plus a multiply-high | Large integers | Model: `mul64` at about 26 ns. How often kernel values exceed 2^60 is not known |
 | The JIT's literal limit | 60; a method beyond it is interpreted, [measured](../measurements.md#the-jit-literal-limit) at about five times slower on a simple loop | A limit constant | The interpreter | Measured for the loop: raising the limit to 255 removes the slowdown up to 255 literals. For the kernel it depends on how many functions exceed 60 |
@@ -136,10 +138,12 @@ constants, which the JIT already compiles inline. Exclusive or is undecided:
 the JIT recognizes the selector at an ordinary send, or that exclusive or
 becomes an instruction of this set.
 
-Linear memory stays a pinned `ByteArray`, registered in a fixed slot known to
-the VM (an entry of the special objects array), so that saving the image
-still saves the kernel's memory. The address check becomes one comparison
-against the registered size.
+The load and store instructions were planned against one linear memory
+registered with the VM. That plan is given up
+([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)):
+there are as many memories as processes and machines. An instruction would
+take the memory from the running method's receiver, and its size from the
+object.
 
 64-bit values: the translator keeps them in one SmallInteger while they
 fit, signed, so that small negative values fit too. Whether values that do

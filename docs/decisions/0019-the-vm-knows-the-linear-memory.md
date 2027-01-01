@@ -1,11 +1,23 @@
-# 0019 Memory access: the VM knows which object is the memory
+# 0019 Memory access: the memory is the receiver's
 
-- Date: 2027-01-01
-- Status: Working plan, option 3 is built and measured next
-- Decided by: two independent reviews that agreed (the maintainer delegates
-  choices of this kind to them), after the first way of making memory
-  access faster was built and measured
-  ([experiment](../../experiments/jit-inline-memory-access.md))
+- Date: 2027-01-01, rewritten the same day
+- Status: Working plan. Nothing has to be built for it: it is how the
+  released translator and VM work
+- Decided by: two independent reviews had agreed on the opposite, a memory
+  registered with the VM, as the next thing to build and measure (the
+  maintainer delegates choices of this kind to them). It was built and
+  measured. Then the design moved to several machines in one image and a
+  memory for every process, which one registration cannot serve
+- The name of this file is from the first version
+
+## What was decided
+
+A load or a store finds the memory in its receiver. The machine or the
+program whose method runs holds its memory, a `ByteArray`, in an instance
+variable; the translated method pushes that variable and sends the accessor
+(`uint32AtOffset:` and the others) to it, and the size is read from the
+object. **The VM is not told which object is a linear memory**, and no
+state of the VM names one.
 
 ## Context
 
@@ -48,125 +60,120 @@ long as the memory is "some `ByteArray`", every access pays for finding
 that out again.
 
 So the question of this record is not where the access is encoded. It is
-whether the VM is told which object the memory is.
+how the machine code knows what it is given: by finding out at every
+access, or by being told once which object the memory is.
+
+Two things were decided after the first version of this record, and both
+count against "the memory" in the singular. Several machines run in one
+image and talk to each other ([network.md](../design/network.md)), and
+every process has a memory of its own
+([0025](0025-a-memory-of-its-own-for-every-process.md)).
 
 ## Options
 
-### 1. Leave memory access as it is
+### 1. The accessor sends as they are
 
-A send and a primitive. Nothing to maintain.
+A send and a primitive, which the JIT compiles into the accessor's machine
+code. Nothing to maintain.
 
-- **Cost:** 3.8 and 5.5 ns per load and store stay, in code where they are
-  every fourth instruction.
+- **Good for:** every memory is the same: the kernel's, that of each
+  process, a second machine's. An address outside fails in the image, as an
+  error that says where, and becomes the program's `SIGSEGV`
+  ([0025](0025-a-memory-of-its-own-for-every-process.md)).
+- **Cost:** 3.8 and 5.5 ns per load and store on the arm64 machine, in code
+  where they are every fourth instruction.
 
-### 2. Compile the accessor sends in place, for any ByteArray
+### 2. The accessor sends compiled in place, for any ByteArray
 
-What was built
-([experiment](../../experiments/jit-inline-memory-access.md)): three
-methods in a package of our own and one line in an upstream method.
+Built and measured
+([experiment](../../experiments/jit-inline-memory-access.md)).
 
-- **Gain:** measured, above. A fifth to a quarter per access.
-- **Cost:** 34 to 42 instructions of machine code per access; a slower
-  boot unless the code zone is enlarged; receivers of other classes pay
-  0.7 ns more per send of these selectors. A send site compiled before
-  `ByteArray`'s method is replaced keeps the access, the way the JIT's
-  arithmetic relies on `SmallInteger`'s methods.
+- **Gain:** a fifth to a quarter per access. It too takes the memory from
+  the receiver, so it serves every memory.
+- **Cost:** 34 to 42 instructions of machine code per access, and the
+  kernel's part of the boot at the default code zone takes about twice as
+  long (below).
 
-### 3. The same sends, and the memory registered with the VM
+### 3. The same, with one memory registered with the VM
 
 The image tells the VM once which object is the linear memory: a pinned
-`ByteArray`, checked at that moment, kept in VM variables together with
-its size. The JIT compiles the accessor sends as in option 2, but the
-access in place tests only that the receiver *is* that object, that the
-offset is a SmallInteger, and that it is below the registered size. Any
-other receiver, and everything else that fails, takes the send.
+`ByteArray`, kept in VM variables with its size. The machine code tests
+only that the receiver is that object and that the offset is below the
+registered size. Two places for the test were built: in place of every
+send, and at the head of the accessor's own machine code.
 
-- **Gain:** not measured. Counted by hand, a load is about 13 instructions
-  in place of 34. If time follows the count as it did from 42 to 34, a
-  load is somewhere near 1.5 ns on the arm64 machine. The machine code per
-  access is a third of option 2's.
-- **Cost:** a primitive to register the memory, two variables in the VM,
-  and their upkeep: the object must stay where it is (it is pinned) and
-  alive (the VM holds it), and the variables must be cleared when an image
-  is loaded, so that the image registers again at startup. That reaches
-  into upstream classes in a few more places than option 2 does. The
-  translator and the methods do not change, and they run on a released VM
-  as they are; only the registration is skipped there.
-- **Limit:** one memory per VM. A second machine in the same image (the
-  tests of llvm2pharo create many) runs at the speed of option 1 or 2.
-  The interpreter is not faster: functions the JIT refuses (36 of the
-  tinyconfig kernel's 6,242) and code that runs once stay as they are.
+- **Gain:** the largest of all in place of the send, for the one memory
+  that is registered.
+- **Cost:** every other memory pays for a test that fails. A registered
+  object has to be kept alive, in place and writable, and the variables have
+  to follow when an image is saved and loaded; none of that was built.
 
-### 4. New instructions, and the memory registered with the VM
+### 4. New instructions against the registered memory
 
-The plan in [vm-changes.md](../design/vm-changes.md#proposed-instruction-set):
-loads and stores as instructions of set 2 of bytecode 248, in the
-interpreter and in the JIT, against the registered memory.
+The plan in [vm-changes.md](../design/vm-changes.md#proposed-instruction-set).
+Not built. It needs the registration of option 3, a second encoding in the
+translator, and methods that a released VM cannot run.
 
-- **Gain:** not measured. The instruction names the memory, so the test
-  that the receiver is the memory goes too, and the interpreter gains as
-  well as the JIT.
-- **Cost:** everything option 3 needs, and: the instructions in the
-  interpreter and the JIT, a second encoding in the translator and in the
-  method file ([0016](0016-the-method-file.md) keeps the portable encoding
-  always there), and methods that a released VM cannot run.
+## What was measured
+
+Nanoseconds for one 32-bit access, and milliseconds for the kernel's part
+of the boot. Option 2 is the JIT that compiles the access for any
+`ByteArray`, 3a is registered with the test in place of the send, 3b
+registered with the test at the head of the accessor. Two rented machines,
+in a later series than the experiment's. An access by option 1 is not the
+figure of the first series (1.8 in place of 3.8 ns for the arm64 load), and
+why was not looked for: compare within this table only.
+
+| | arm64: 1 | 2 | 3a | 3b | x86_64: 1 | 2 | 3a | 3b |
+|---|---|---|---|---|---|---|---|---|
+| Load, the registered memory | 1.8 | 1.1 | 0.1 | 0.6 | 3.4 | 1.4 | 1.8 | 2.2 |
+| Load, each offset read from memory | 4.2 | 3.3 | 3.3 | 3.9 | 2.6 | 1.3 | 0.7 | 1.1 |
+| Load, a memory that is not registered | 1.7 | 1.1 | 2.1 | 2.1 | 3.3 | 2.6 | 3.0 | 3.3 |
+| Store, the registered memory | 4.3 | 3.6 | 3.0 | 3.9 | 1.7 | -0.3 | 0.6 | 0.8 |
+| `struct_ptr`, twenty accesses | 166 | 149 | 129 | 145 | 156 | 135 | 106 | 129 |
+| Boot, the default code zone | 75 | 174 | 108 | 70 | 73 | 132 | 111 | 71 |
+| Boot, a code zone of 16 MB | 40 | 49 | 44 | 41 | 45 | 50 | 47 | 44 |
+| 17,000 calls of `checks/kernel-lib` | 221 | 214 | 213 | 215 | 302 | 307 | 300 | 298 |
+
+(Times are less the same loop without the access, which is how one of them
+comes out below zero: read differences of a few tenths of a nanosecond as
+none.)
+
+The line set before measuring was: a load in at most half the time on both
+machines, and a boot that is not slower at the default code zone. 3a is
+just short of it for the load on x86_64 and misses the boot on both; 3b has
+the boot and misses the load on x86_64. In the calls of `checks/kernel-lib`, which are the kernel's own
+functions, none of them shows by more than 4%.
 
 ## Decision
 
-**Option 3**, as the next thing to build and measure; option 2 is not
-published by itself.
+**Option 1, and no registration.**
 
-- Option 2 answered its question. It works, it is safe, and it buys a
-  fifth, because it has to rediscover the memory at every access. Its
-  code is what option 3 starts from: the place in the JIT, the send as the
-  path for everything else, the limits that keep a method compilable, and
-  the programs that compare two VMs.
-- Option 3 removes what the measurement showed to be the cost, and keeps
-  what made option 2 cheap to carry: one encoding, nothing in the
-  translator, the same methods on every VM.
-- Option 4 is where to go if the test that the receiver is the memory
-  still shows after option 3, or if the interpreter's speed turns out to
-  matter. Option 3's registration is the first half of it.
+- One registered memory is the wrong shape by now. With a memory for every
+  process, the code of user programs would always take the path of "not
+  registered", which in the loop is slower than today on arm64. Registering
+  at every switch would make the switch the place that must never be
+  forgotten, in the VM, for the sake of speed.
+- Neither form of it met the line that was set for adopting it.
+- It costs what the image gives for nothing: an address is checked against
+  the object it is used on, and the check is right whatever is switched,
+  copied, grown or saved. That check is also the whole protection between
+  processes.
 
-Adopt option 3 if, measured as option 2 was (both machines, the two VMs in
-turn): a 32-bit load is at most half of today's, the answers are the same,
-`checks/kernel-lib` passes, and the kernel's part of the boot is not
-slower than today's at the default code zone.
+If memory access is made faster, it is by a cheaper way to take the memory
+and its size from the receiver: option 2 is the form that exists, with the
+16 MB code zone that the run scripts pass now, and with the test done once
+for several accesses of a method in place of once for each.
 
-It is measured before it is made safe: first a registration that does
-not yet follow the object when it moves or is saved, to see the time of a
-load and of the boot. The fast path is measured in two places. In place of
-the send, about 13 instructions stand at every access; judged by what
-option 2 did to the boot, that may already be too much for the default code
-zone. At the head of the accessor's machine code, an access stays two
-instructions long, and the interpreter's primitive can make the same short
-test.
+## When to take it up again
 
-Whatever is chosen here, the code zone is worth a look by itself: 16 MB in
-place of the default halves the kernel's part of the boot on the VM as it
-is, and makes the translation before it a second or two slower
-([experiment](../../experiments/jit-inline-memory-access.md#the-kernels-boot)).
-
-## When to turn back
-
-- If registering cannot be made safe in a contained change (the object
-  moves or dies while registered, or saving and loading an image leaves a
-  stale address): publish option 2 with a larger code zone, or stay with
-  option 1. Nothing else depends on the choice, since no method changes.
-- If a load in option 3 is still above half of today's: read the machine
-  code again before going on to option 4, as was done here.
-- If the larger code of either option keeps the kernel's boot slower than
-  today's: compile the access in place only in methods that have run often
-  enough to matter, or stay with option 1.
+- Where a profile of real work shows the checks as a large part. The places
+  to look are in [performance.md](../design/performance.md).
+- If the size of the code is what stops option 2: compile the access in
+  place only in methods that have run often.
 
 ## Open
 
-- How the memory is registered: a new numbered primitive, or a slot of the
-  special objects array that the VM reads. The second needs no primitive
-  and costs the access one more load.
-- Whether the 64-bit accessors keep their own path. In place, a value
-  that is not a SmallInteger takes the send, in both directions.
-- The 37 ns that an access costs on arm64 once the selector has been sent
-  to many classes from one place
-  ([experiment](../../experiments/jit-inline-memory-access.md#a-selector-that-many-classes-answer)).
-  It was not explained, and it is in the VM as released.
+- Whether the memories are pinned. They are not today: the garbage
+  collector may move them, which costs a copy and is otherwise harmless, as
+  nothing outside of the image holds an address of one.
