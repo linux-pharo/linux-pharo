@@ -590,6 +590,13 @@ Different from a linker script:
   [Input on the console](#input-on-the-console).
 - There is no block device.
 
+### The network device
+
+With `CONFIG_PHARO_NET`, `kernel/net.c` registers `eth0` when the image has
+a device for the machine. Three host functions carry its configuration and
+whole Ethernet frames, and interrupt 2 (`PHARO_IRQ_NET`) says that one has
+arrived. How it is used and what it costs is in [network.md](network.md).
+
 ### Copying memory
 
 `memcpy`, `memmove` and `memset` have no body in the kernel.

@@ -16,6 +16,12 @@ LLVM2PHARO=work/llvm2pharo MUSL=work/musl-pharo PHARO_VM=work/vm/pharo \
 | `sampled.st` | The boot with a sampler: which C functions run, and how often the VM compacts its machine code |
 | `report.py` | The logs as a table |
 | `debug.st` | The questions of [skills/debugging](../../skills/debugging/SKILL.md), asked of TCP |
+| `between.sh`, `between.c`, `between.st` | TCP between two machines of one image, next to the loopback device of one |
+| `table.st` | What a frame costs in the switch between them |
+
+The results of the last two are in
+[docs/design/network.md](../../docs/design/network.md#what-it-costs); the
+rest of this page is about the first five.
 
 ## Results, 2027-01-01, with 1.25 MB for machine code
 

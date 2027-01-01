@@ -20,6 +20,7 @@ was run on 2027-01-01, except where it says "not tried".
 | It stands still | [The open calls of every task](#what-every-task-does) | [Stop](#stop-and-look) at the function that should have run |
 | A value is wrong | [Watch](#watch-memory) the address: who writes it? | Stop at that function |
 | It panics or stops with an error | The console names the C functions that were open | Boot again and stop at the innermost of them |
+| Two machines do not reach each other | `printTableOn:` of their switch: the [counts](../../docs/design/network.md#what-the-switch-does-with-a-frame) of each rule and port say how far frames come | Count `eth_type_trans` (received) and `pharo_net_start_xmit` (sent); machines of one kernel are counted together |
 | You have a guess | [Replace](#replace-a-function) the function while the kernel runs | Write the change in C |
 | It looks like none of the kernel's business | [From both sides](#from-both-sides) | |
 

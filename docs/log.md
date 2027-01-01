@@ -728,6 +728,19 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
   from 34. Translating a kernel in the same image takes 5 to 8% longer, so
   the steps that only translate keep the default
   ([measurements](measurements.md#room-for-machine-code)).
+- **Two machines in one image reach each other.** `LPNetworkDevice` is the
+  image's side of the kernel's new network device, and the package
+  `VirtualSwitch`, which knows nothing of Linux, joins devices by a table of
+  rules with counts. Two machines ping each other, and a megabyte sent with
+  `nc` arrives with the same hash ([network.md](design/network.md)).
+  - Two devices of a machine could both put the call that brings an interrupt
+    into a running program: the VM's timer process moves the process it
+    interrupts behind others of the same priority, in the middle of
+    `interruptUserCode`. Found by reading, when the switch became a second
+    frequent source of interrupts; not seen happening. One of them takes the
+    user code now, and only that one puts the call.
+  - `tools/user/busybox.sh` ended without a word when the last object it
+    looked at was not bitcode.
 
 ## linux
 
@@ -950,3 +963,8 @@ the tag `v7.4`.
   `from:to:put:` for short fills, which is why short runs of zeros are
   copied from a constant.
   [Measurements](measurements.md#copying-in-blocks).
+- **A network device**, `kernel/net.c`: `eth0`, whose frames the image
+  carries ([network.md](design/network.md)). Frames that had arrived while
+  the device was down were first handed over in the middle of opening it,
+  when the kernel does not send yet, so the answers to them were dropped.
+  They are thrown away now, as on other devices.

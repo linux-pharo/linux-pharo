@@ -9,6 +9,7 @@ The kernel's functions are methods of a subclass of mine that llvm2pharo creates
 - initrd: the initial RAM file system, a ByteArray holding a cpio archive; none unless set.
 - loader: what loads the executables of user programs. The package LinuxPharo-User fills it and answers the kernel's questions about them; without that package the kernel has no user programs.
 - output: the stream the console writes to; the standard output unless set.
+- networkDevice: an LPNetworkDevice, the kernel's eth0; none unless set.
 - input: a stream that what is typed on the console comes from while the kernel runs; none unless set. type: puts bytes there directly.
 
 	machine := (compiler machineSuperclass: LPKernelMachine; compile: module) new.
@@ -29,7 +30,8 @@ Class {
 		'input',
 		'inputProcess',
 		'typed',
-		'typedLock'
+		'typedLock',
+		'networkDevice'
 	],
 	#category : 'LinuxPharo-Kernel',
 	#package : 'LinuxPharo-Kernel'
@@ -143,6 +145,45 @@ LPKernelMachine >> fn_pharo_host_memory_size [
 	^ memory size
 ]
 
+{ #category : 'host' }
+LPKernelMachine >> fn_pharo_host_net_config: aNumber _: anAddress _: aSize [
+	"unsigned int pharo_host_net_config(unsigned int dev, struct pharo_net_config *config, unsigned int size)
+
+	struct pharo_net_config: mtu and max_mtu, two 32-bit words; mac, 6 bytes; 2 bytes that
+	are not used."
+
+	| bytes count |
+	(aNumber = 0 and: [ networkDevice notNil ]) ifFalse: [ ^ 0 ].
+	bytes := ByteArray new: 16.
+	bytes uint32AtOffset: 0 put: networkDevice mtu.
+	bytes uint32AtOffset: 4 put: networkDevice maximumMtu.
+	bytes replaceFrom: 9 to: 14 with: networkDevice hardwareAddress startingAt: 1.
+	count := aSize min: bytes size.
+	memory replaceFrom: anAddress + 1 to: anAddress + count with: bytes startingAt: 1.
+	^ count
+]
+
+{ #category : 'host' }
+LPKernelMachine >> fn_pharo_host_net_read: aNumber _: anAddress _: aSize [
+	"unsigned int pharo_host_net_read(unsigned int dev, void *buf, unsigned int size)"
+
+	| frame |
+	[
+	frame := networkDevice take.
+	frame ifNil: [ ^ 0 ].
+	frame size > aSize ] whileTrue.
+	memory replaceFrom: anAddress + 1 to: anAddress + frame size with: frame startingAt: 1.
+	^ frame size
+]
+
+{ #category : 'host' }
+LPKernelMachine >> fn_pharo_host_net_write: aNumber _: anAddress _: aLength [
+	"void pharo_host_net_write(unsigned int dev, const void *frame, unsigned int len)"
+
+	networkDevice transmit: (memory copyFrom: anAddress + 1 to: anAddress + aLength).
+	^ 0
+]
+
 { #category : 'initialization' }
 LPKernelMachine >> initialize [
 
@@ -181,6 +222,27 @@ LPKernelMachine >> inputLoop [
 	input waitForData.
 	bytes := input next: 256.
 	bytes isEmpty ] whileFalse: [ self type: bytes ]
+]
+
+{ #category : 'accessing' }
+LPKernelMachine >> networkDevice [
+
+	^ networkDevice
+]
+
+{ #category : 'accessing' }
+LPKernelMachine >> networkDevice: aDevice [
+	"The kernel's eth0. Set it before the kernel starts: the driver asks once."
+
+	networkDevice := aDevice.
+	aDevice machine: self
+]
+
+{ #category : 'interrupts' }
+LPKernelMachine >> networkInterrupt [
+	"PHARO_IRQ_NET of arch/pharo/include/asm/host.h"
+
+	^ 2
 ]
 
 { #category : 'accessing' }

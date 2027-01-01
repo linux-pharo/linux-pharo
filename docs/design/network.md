@@ -1,0 +1,225 @@
+# The network between machines
+
+Several Linux machines run in one Pharo image, and a switch in the image
+joins them. Each has an Ethernet device, `eth0`. This page says how to use
+it, how it is built, what it costs, and what is not there yet.
+
+Everything here was run on 2027-01-01, except where it says so.
+
+## Try it
+
+```sh
+./build.sh fetch
+tools/network/pair.sh
+```
+
+[pair.sh](../../tools/network/pair.sh) builds a kernel with networking and a
+busybox with `ping` and `nc`, and starts two machines in one image: `alpha`
+with the address 10.0.0.1 and `beta` with 10.0.0.2. Each pings the other,
+`alpha` sends `beta` a megabyte of random bytes with `nc`, and both print
+its hash. At the end comes the table of the switch:
+
+```
+alpha| ping -c 4 10.0.0.2
+alpha| PING 10.0.0.2 (10.0.0.2): 56 data bytes
+alpha| 64 bytes from 10.0.0.2: seq=0 ttl=64 time=11.146 ms
+alpha| 64 bytes from 10.0.0.2: seq=1 ttl=64 time=2.077 ms
+alpha| 64 bytes from 10.0.0.2: seq=2 ttl=64 time=1.788 ms
+alpha| 64 bytes from 10.0.0.2: seq=3 ttl=64 time=1.109 ms
+alpha| 
+alpha| --- 10.0.0.2 ping statistics ---
+alpha| 4 packets transmitted, 4 packets received, 0% packet loss
+alpha| round-trip min/avg/max = 1.109/4.030/11.146 ms
+...
+1 destination=02:00:00:00:00:01 -> port alpha: 658 frames, 43644 bytes
+1 destination=02:00:00:00:00:02 -> port beta: 1034 frames, 1117060 bytes
+0 any -> all other ports: 1 frames, 42 bytes
+port alpha: in 1035 frames, 1117102 bytes; out 658 frames, 43644 bytes; dropped 0
+port beta: in 658 frames, 43644 bytes; out 1035 frames, 1117102 bytes; dropped 0
+```
+
+A script of your own goes in the place of
+[ping.st](../../tools/network/ping.st): `tools/network/pair.sh SCRIPT.st`.
+It gets the switch and the machines, and blocks to type a command on a
+machine's console and to wait for its prompt
+([pair.st](../../tools/network/pair.st) lists them).
+
+## Joining machines
+
+```smalltalk
+switch := VSSwitch new.
+#( 1 2 ) do: [ :index |
+	device := LPNetworkDevice hardwareAddress: #[ 2 0 0 0 0 ] , (ByteArray with: index).
+	machine := kernelClass new.
+	machine
+		networkDevice: device;
+		commandLine: 'console=pharo ip=10.0.0.' , index printString , ':::255.255.255.0:::off'.
+	switch connect: device named: index.
+	machine start: 'start_kernel' withArguments: #(  ) ]
+```
+
+- Set the device before the machine starts: the driver asks for it once. A
+  machine without one has only the loopback device.
+- The kernel needs `CONFIG_PHARO_NET`, and `CONFIG_IP_PNP` to understand
+  `ip=` ([kernel.config](../../tools/network/kernel.config) on top of
+  [net.config](../../experiments/kernel-features/fragments/net.config)).
+  `ifconfig` in the machine works as well.
+- `device mtu: 65520` lets a frame carry 64 KB. Inside the image nothing
+  limits a frame to 1,500 bytes, and large ones are several times faster
+  (below). All machines on a switch need the same value. The default is
+  1,500, which every Ethernet takes.
+
+## What the switch does with a frame
+
+A table of rules decides. Each rule has a priority, conditions, actions and
+a count of the frames and bytes it was used for. The matching rule with the
+highest priority is used, and only that one.
+
+| Rule | Priority | Where it comes from |
+|---|---|---|
+| Everything goes to all other ports | 0 | There from the start |
+| Frames for this address go to that port | 1 | Learned from the sender of each frame |
+| Yours | Above 1, to go first | `addRule:` |
+
+```smalltalk
+"Web requests to one machine are lost."
+switch addRule: ((VSRule priority: 100)
+	where: #destinationAddress is: (VSPacket internetAddress: '10.0.0.2');
+	where: #protocol is: 6;
+	where: #destinationPort is: 80;
+	yourself).
+
+"Everything to beta arrives 50 ms later."
+switch addRule: ((VSRule priority: 100)
+	where: #destination is: (VSPacket hardwareAddress: '02:00:00:00:00:02');
+	do: (VSDelay milliseconds: 50 then: { VSOutput to: beta })).
+
+"Pull beta's cable, and put it back."
+beta down.
+beta up.
+
+switch printTableOn: Stdio stdout
+```
+
+`beta` is the port that `connect:named:` answered.
+
+| | |
+|---|---|
+| Conditions | `inPort`, `source`, `destination`, `etherType`, `protocol`, `sourceAddress`, `destinationAddress`, `sourcePort`, `destinationPort`: the selectors of `VSPacket`, compared for equality |
+| Actions | `VSOutput` (one port), `VSFlood` (all others), `VSDelay` (other actions, later). None: the frame is dropped |
+
+All of it was tried between two machines: with the second rule, `ping`
+showed 52.7 to 56.6 ms in place of about 2; with the first, `nc` to port 80
+got no answer while port 81 refused at once; with the cable pulled nothing
+came back, and afterwards it went on.
+
+## How it is built
+
+```
+ machine alpha                                         machine beta
+ arch/pharo/kernel/net.c                               net.c
+   | pharo_host_net_write          pharo_host_net_read ^  ^ interrupt 2
+   v                                                   |  |
+ LPNetworkDevice --receive:--> VSPort  VSSwitch  VSPort --deliver:--> LPNetworkDevice
+```
+
+**In the kernel**, `arch/pharo/kernel/net.c` is a driver of under 200 lines.
+It asks the image for three things, declared in `asm/host.h`:
+
+| Function | |
+|---|---|
+| `pharo_host_net_config(dev, config, size)` | The hardware address and the sizes of frames, once |
+| `pharo_host_net_write(dev, frame, len)` | Send a frame. It answers nothing: what cannot go anywhere is lost, as on a wire |
+| `pharo_host_net_read(dev, buf, size)` | Take the oldest frame that has arrived; 0 when there is none |
+
+Interrupt 2 says that a frame has arrived. The handler takes up to 64 and
+hands them to the network stack. If there may be more, it raises the
+interrupt again, so that the stack gets its turn in between. There is no
+virtio: its rings save exits from a virtual machine, and here the way out is
+one message send.
+
+**Nobody computes checksums** of TCP and UDP. The driver says that the
+device does, and that it has verified those of what arrives: a frame is
+copied inside one image, and nothing can damage it. In a frame that you look
+at in the switch, the checksum is therefore not finished, and whoever takes
+frames out of the image has to finish it.
+
+**In the image**, `LPNetworkDevice` (package `LinuxPharo-Kernel`) is the
+device. What lies behind it is two messages: it sends `receive:` with a frame
+to what it is linked to, and gets `deliver:` with a frame for its kernel. It
+does not know the switch, and the packages `VirtualSwitch` and
+`VirtualSwitch-Tests` know nothing of Linux. Anything that answers `link:`
+and `deliver:` can be on a port; the tests use a device that collects frames.
+
+**Processes.** The switch has one process, above the machines' tasks. It
+handles one frame after the other, so the table needs no lock. Devices put
+frames into its ring of 1,024, and each device has a ring of 256 for its
+kernel; a frame that finds no room is counted and lost, and TCP sends it
+again. The machines share one processor: when one waits, the other runs.
+
+## What it costs
+
+### A frame in the switch
+
+From `receive:` to `deliver:`, with no machine at either end
+([table.st](../../experiments/network/table.st), middle of five rounds of
+200,000 frames):
+
+| Rules added to the learned ones | x86-64 | aarch64 |
+|---|---|---|
+| None | 0.9 us | 2.1 us |
+| 1 | 1.2 us | 2.5 us |
+| 10 | 2.7 us | 5.2 us |
+| 100 | 21 us | 38 us |
+
+Learned rules are found by the address, however many there are. Added rules
+are tried one after the other, so a long list costs time for every frame.
+
+### TCP
+
+[between.sh](../../experiments/network/between.sh): two machines, next to
+the loopback device of one machine, where both programs run on one kernel
+and nothing passes the driver. 64 MiB for each machine. Rented machines
+with 4 cores, of which one works. Middle of three boots, two seconds each
+after one of warm-up; of nine boots for the loopback device. MB is 1,000,000
+bytes.
+
+| | x86-64 | aarch64 (Neoverse-V1) |
+|---|---|---|
+| Two machines, 64 KB at a time, frames of 1,500 bytes | 16.5 MB/s | 12.4 MB/s |
+| The same, 9,000 bytes | 56.6 MB/s | 44.5 MB/s |
+| The same, 65,520 bytes | 129.4 MB/s | 92.1 MB/s |
+| Loopback, 64 KB at a time | 201 MB/s | 152 MB/s |
+| Two machines, 16 KB at a time, frames of 1,500 / 9,000 / 65,520 bytes | 14.8 / 43.5 / 62.5 MB/s | 10.8 / 33.9 / 46.0 MB/s |
+| Loopback, 16 KB | 136 MB/s | 102 MB/s |
+| Two machines, 1 KB at a time, frames of any size | 4.6 to 4.9 MB/s | 3.6 to 3.7 MB/s |
+| Loopback, 1 KB | 7.4 MB/s | 6.0 MB/s |
+| Two machines, one byte there and back, median / 90% | 318 / 379 us | 415 / 473 us |
+| Loopback, the same | 247 / 286 us | 314 / 358 us |
+
+- The size of a frame decides. With 1,500 bytes, a frame takes about 90 us
+  on x86-64, in both kernels together; the switch's part of that is one or
+  two. With 65,520 bytes there are far fewer frames, and two machines reach
+  about three fifths of what the loopback device of one does.
+- The way through two kernels and the switch adds 70 to 100 us to one byte
+  there and back.
+- No frame was lost, in these runs and in one with TCP in both directions
+  at once (1.2 GB).
+- The first `ping` takes longer than the others: the JIT has not compiled
+  the code on its way yet.
+
+## Not there yet
+
+- **A way out of the image.** The machines reach each other and nothing
+  else.
+- **More than one device** in a machine. The functions take a number for it;
+  the driver and the image know only 0.
+- **DHCP and `tcpdump`.** Both use socket filters, and the translator does not
+  know an instruction of the kernel's BPF interpreter
+  ([kernel-features.md](kernel-features.md)).
+- **Conditions on a range of addresses**, and rules that change a frame.
+- **An index for added rules.**
+- **Large frames when memory is short.** The driver asks the kernel for each
+  frame in one piece, 64 KB if it is that large. When there is none, the
+  frame is lost and counted as `dropped` by `ifconfig`. It did not happen in
+  the runs above.
