@@ -24,20 +24,21 @@ its hash. At the end comes the table of the switch:
 ```
 alpha| ping -c 4 10.0.0.2
 alpha| PING 10.0.0.2 (10.0.0.2): 56 data bytes
-alpha| 64 bytes from 10.0.0.2: seq=0 ttl=64 time=11.146 ms
-alpha| 64 bytes from 10.0.0.2: seq=1 ttl=64 time=2.077 ms
-alpha| 64 bytes from 10.0.0.2: seq=2 ttl=64 time=1.788 ms
-alpha| 64 bytes from 10.0.0.2: seq=3 ttl=64 time=1.109 ms
+alpha| 64 bytes from 10.0.0.2: seq=0 ttl=64 time=11.344 ms
+alpha| 64 bytes from 10.0.0.2: seq=1 ttl=64 time=3.758 ms
+alpha| 64 bytes from 10.0.0.2: seq=2 ttl=64 time=1.511 ms
+alpha| 64 bytes from 10.0.0.2: seq=3 ttl=64 time=0.758 ms
 alpha| 
 alpha| --- 10.0.0.2 ping statistics ---
 alpha| 4 packets transmitted, 4 packets received, 0% packet loss
-alpha| round-trip min/avg/max = 1.109/4.030/11.146 ms
+alpha| round-trip min/avg/max = 0.758/4.342/11.344 ms
 ...
-1 destination=02:00:00:00:00:01 -> port alpha: 658 frames, 43644 bytes
-1 destination=02:00:00:00:00:02 -> port beta: 1034 frames, 1117060 bytes
-0 any -> all other ports: 1 frames, 42 bytes
-port alpha: in 1035 frames, 1117102 bytes; out 658 frames, 43644 bytes; dropped 0
-port beta: in 658 frames, 43644 bytes; out 1035 frames, 1117102 bytes; dropped 0
+0 any -> as an ordinary switch: 1645 frames, 1157574 bytes
+learned: 02:00:00:00:00:01 at port alpha, 624 frames, 41388 bytes
+learned: 02:00:00:00:00:02 at port beta, 1020 frames, 1116144 bytes
+not learned: to all other ports, 1 frames, 42 bytes
+port alpha (number 1): in 1021 frames, 1116186 bytes; out 624 frames, 41388 bytes; dropped 0
+port beta (number 2): in 624 frames, 41388 bytes; out 1021 frames, 1116186 bytes; dropped 0
 ```
 
 A script of your own goes in the place of
@@ -104,13 +105,11 @@ switch := VSSwitch new.
 
 A table of rules decides. Each rule has a priority, conditions, actions and
 a count of the frames and bytes it was used for. The matching rule with the
-highest priority is used, and only that one.
-
-| Rule | Priority | Where it comes from |
-|---|---|---|
-| Everything goes to all other ports | 0 | There from the start |
-| Frames for this address go to that port | 1 | Learned from the sender of each frame |
-| Yours | Above 1, to go first | `addRule:` |
+highest priority is used, and only that one. In the beginning there is one
+rule, for everything that no other matches: treat the frame as an ordinary
+switch does. Its action learns from each frame by which port the sender is
+reached, and sends the frame by the port of its receiver, or by all others
+when it has not seen him. Rules you add go before it:
 
 ```smalltalk
 "Web requests to one machine are lost."
@@ -136,8 +135,8 @@ switch printTableOn: Stdio stdout
 
 | | |
 |---|---|
-| Conditions | `inPort`, `source`, `destination`, `etherType`, `protocol`, `sourceAddress`, `destinationAddress`, `sourcePort`, `destinationPort`: the selectors of `VSPacket`, compared for equality |
-| Actions | `VSOutput` (one port), `VSFlood` (all others), and before them `VSDelay`, `VSLoss` and `VSLimit` (later, not all, not too fast). None: the frame is dropped |
+| Conditions | `inPort`, `source`, `destination`, `etherType`, `protocol`, `sourceAddress`, `destinationAddress`, `sourcePort`, `destinationPort`: the selectors of `VSPacket`. Compared as they are, or through a mask |
+| Actions | `VSLearn` (as an ordinary switch), `VSOutput` (one port), `VSFlood` (all others), and before them `VSDelay`, `VSLoss` and `VSLimit` (later, not all, not too fast). None: the frame is dropped |
 
 All of it was tried between two machines: with the second rule, `ping`
 showed 52.7 to 56.6 ms in place of about 2; with the first, `nc` to port 80
@@ -193,18 +192,20 @@ again. The machines share one processor: when one waits, the other runs.
 ### A frame in the switch
 
 From `receive:` to `deliver:`, with no machine at either end
-([table.st](../../experiments/network/table.st), middle of five rounds of
-200,000 frames):
+([table.st](../../experiments/network/table.st), middle of five rounds):
 
-| Rules added to the learned ones | x86-64 | aarch64 |
-|---|---|---|
-| None | 0.9 us | 2.1 us |
-| 1 | 1.2 us | 2.5 us |
-| 10 | 2.7 us | 5.2 us |
-| 100 | 21 us | 38 us |
+| Rules added | x86-64 | aarch64 | x86-64, four kinds | aarch64, four kinds |
+|---|---|---|---|---|
+| None | 1.7 us | 1.8 us | | |
+| 1 | 1.9 us | 1.9 us | | |
+| 10 | 2.0 us | 2.1 us | 3.1 us | 3.0 us |
+| 100 | 2.0 us | 2.1 us | 2.9 us | 2.6 us |
+| 1,000 | 1.3 us | 1.5 us | 2.3 us | 2.8 us |
 
-Learned rules are found by the address, however many there are. Added rules
-are tried one after the other, so a long list costs time for every frame.
+No rule matches in these runs, so each has to be ruled out. Rules that look at
+the same fields are found together in a dictionary; "four kinds" look at four
+different sets of fields, which makes four searches. The
+last row was measured with fewer frames, and so with less garbage.
 
 ### TCP
 
@@ -248,8 +249,7 @@ bytes.
 - **DHCP and `tcpdump`.** Both use socket filters, and the translator does not
   know an instruction of the kernel's BPF interpreter
   ([kernel-features.md](kernel-features.md)).
-- **Conditions on a range of addresses**, and rules that change a frame.
-- **An index for added rules.**
+- **Rules that change a frame.**
 - **Large frames when memory is short.** The driver asks the kernel for each
   frame in one piece, 64 KB if it is that large. When there is none, the
   frame is lost and counted as `dropped` by `ifconfig`. It did not happen in

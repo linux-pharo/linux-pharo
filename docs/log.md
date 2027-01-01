@@ -747,6 +747,9 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
   `network` loads it. It also describes networks with cables that delay and
   lose frames; three Linux machines on two switches ping each other in one
   ([network.md](design/network.md#three-machines-two-switches)).
+  - Its table tried one rule after the other: 24 us for a frame with 100 rules on
+    x86-64 and 226 us with 1,000. It finds them in dictionaries now, one
+    for each set of fields that rules look at: 1 to 2 us with either.
 
 ## linux
 
