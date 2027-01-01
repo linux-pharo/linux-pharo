@@ -60,18 +60,20 @@ methods are checked against
 
 | What a C program expects of a machine | What it is on the Pharo VM | Page |
 |---|---|---|
-| Memory addressed by numbers | One pinned `ByteArray`; address 0 is its first byte | [machine.md](machine.md#memory) |
-| 32-bit and 64-bit integer arithmetic | SmallIntegers, wrapped explicitly; new VM instructions where that is slow | [machine.md](machine.md#integers), [vm-changes.md](vm-changes.md) |
+| Memory addressed by numbers | One `ByteArray` for the kernel and one for each process; address 0 is its first byte | [machine.md](machine.md#memory) |
+| 32-bit and 64-bit integer arithmetic | SmallIntegers, wrapped explicitly; large integers beyond 60 bits | [machine.md](machine.md#integers), [vm-changes.md](vm-changes.md) |
 | Functions and calls | Methods of one class; a call is a send to self | [translation.md](translation.md#lowering-to-sista-v1) |
 | Function pointers | An index into a table of selectors, called with `perform:` | [translation.md](translation.md#lowering-to-sista-v1) |
 | `goto`, loops, `switch` | Bytecode jumps; a compare tree for `switch` | [machine.md](machine.md#instructions) |
 | A call stack per task | The context chain of a Pharo `Process` | [machine.md](machine.md#contexts-and-processes) |
 | Stack slots whose address is taken | A second stack inside linear memory | [translation.md](translation.md#llvm-ir-instructions) |
 | Task switching | Signal the next task's semaphore, wait on your own | [kernel-port.md](kernel-port.md#tasks-and-switching) |
-| Interrupts | A high-priority `Process` that sets a flag; later, an entry point in the VM | [kernel-port.md](kernel-port.md#delivering-interrupts) |
+| Interrupts | A high-priority `Process` that sets a flag; a call put on top of a program that makes no system call | [kernel-port.md](kernel-port.md#delivering-interrupts) |
 | Clock and timer | The VM's microsecond clock and `Delay` | [kernel-port.md](kernel-port.md#clock) |
-| Console, disk | `Stdio`, `File` | [kernel-port.md](kernel-port.md#console-and-block-device) |
-| `setjmp`, `vfork` | Exceptions; a copy of the context chain | [machine.md](machine.md#exceptions-and-non-local-return) |
+| Console | `Stdio` | [kernel-port.md](kernel-port.md#the-initramfs-and-the-console) |
+| Network | A switch written in Pharo | [network.md](network.md) |
+| `setjmp` | The image remembers a context and puts it back | [user-space.md](user-space.md#the-c-library) |
+| `vfork`, `fork` | A copy of the context chain; for `fork` also of the process's memory | [user-space.md](user-space.md#vfork-clone-and-execve) |
 | A linker | The translator: it places sections and creates their boundary symbols | [translation.md](translation.md#layout-the-translator-as-linker) |
 | An executable format | The method file | [images.md](images.md) |
 
@@ -84,9 +86,11 @@ no preemption, no modules, 32-bit
 | Part | Repository | Language |
 |---|---|---|
 | Translator (reader, analysis, method assembly, layout), method file writer and loader, C runtime | `llvm2pharo` | Pharo |
-| New VM instructions and limits | `pharo-vm`, branch `linux-pharo` | Pharo (Slang), generated C |
-| `arch/pharo`, console and block drivers, executable loader hook | `linux` | C |
+| Higher limits and repairs of the JIT | `pharo-vm`, branch `linux-pharo` | Pharo (Slang), generated C |
+| `arch/pharo`, console and network drivers, executable loader hook | `linux` | C |
+| The C library's port | `musl-pharo` | C |
 | Pharo side of the kernel (memory, tasks, interrupts, clock, console), the recipe for the run image, the build script, version lock | `linux-pharo` | Pharo, shell |
+| The switch between machines, and the cable to QEMU | `mininet-pharo`, `gns3-pharo` | Pharo |
 
 Why they are split this way:
 [decision 0008](../decisions/0008-four-repositories.md).
@@ -101,10 +105,9 @@ patches the C library around `vfork`
 ([prior-art.md](prior-art.md#hosted-kernels-compared)).
 
 The Pharo VM has processes with their own context chains, priorities that
-preempt, and contexts that are objects and can be copied. The expectation,
-which is the bet of this project and is **not verified**, is that
-`arch/pharo` can therefore be a plain single-CPU port with an ordinary
-`switch_to`, real timer interrupts and a real `vfork`. What Pharo costs in
+preempt, and contexts that are objects and can be copied. So `arch/pharo` is
+a plain port with one CPU, an ordinary `switch_to`, timer interrupts, and a
+real `vfork` and `fork`. All of this runs in every boot. What Pharo costs in
 exchange is speed: every memory access is a bounds-checked primitive, and
 integers wider than 61 bits are heap objects. That is why the VM is changed
 too ([decision 0006](../decisions/0006-change-the-vm-too.md)).

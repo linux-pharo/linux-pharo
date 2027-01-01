@@ -1,17 +1,17 @@
 # Design
 
-How Linux is meant to run on the Pharo VM as an architecture. This is a
-design for a system that mostly does not exist yet; the
-[README](../../README.md#status) says what does.
+How Linux runs on the Pharo VM as an architecture, and how it is meant to go
+on. The kernel boots to a shell; the [README](../../README.md#status) says
+what works and what does not.
 
 ## How to read these pages
 
 Each page separates two kinds of statement.
 
-- **Verified** statements were checked on 2026-12-31 against a primary
-  source, which is linked, or by trying the thing on the development machine
-  (Linux aarch64), in which case the command and the result are in
-  [measurements](../measurements.md). The versions that were read are listed
+- **Verified** statements were checked against a primary source, which is
+  linked, or by trying the thing, in which case the command and the result
+  are in [measurements](../measurements.md). Where no other day is named, that
+  was on 2026-12-31. The versions that were read are listed
   [there](../measurements.md#what-was-read-and-what-was-not) too.
 - **Not verified** statements are design reasoning: what we expect to work
   and how we intend to build it. Sections and tables that consist of such
@@ -34,8 +34,8 @@ looked for. That is not a claim that it does not exist.
 | [overview.md](overview.md) | What are the parts, and how does a C function end up running in an image? |
 | [machine.md](machine.md) | What kind of machine is the Pharo VM, seen from a C program? |
 | [translation.md](translation.md) | How does LLVM IR become Pharo methods, and what happens at the limits? |
-| [llvm-backend-route.md](llvm-backend-route.md) | What would a real `--target=pharo` take? (Not started; decided after the kernel runs) |
-| [wasm-route.md](wasm-route.md) | How is WebAssembly used as the reference and as the fallback, and what would translating wasm look like? |
+| [llvm-backend-route.md](llvm-backend-route.md) | What would a real `--target=pharo` take? (Not started, and not decided) |
+| [wasm-route.md](wasm-route.md) | How is WebAssembly used as the reference, and what would translating wasm look like? |
 | [vm-changes.md](vm-changes.md) | What is added to the VM, where, and how is the fork kept close to upstream? |
 | [performance.md](performance.md) | Where does the time go in translated code, what is the ceiling with and without VM changes, and in which order is it made faster? |
 | [kernel-port.md](kernel-port.md) | What does `arch/pharo` contain, and what does it ask Pharo to do? |

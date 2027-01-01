@@ -4,8 +4,8 @@ The order in which the system is built, the check that ends each stage, the
 way out when a stage fails, and what has to be measured before certain
 choices can be made.
 
-The stages and the measurements are a plan, **not verified** by anything but
-the stages marked "Reached". Where the project stands is in the
+Stages marked "Reached" have passed their check. Everything else is a plan
+and **not verified**. Where the project stands is in the
 [README](../../README.md#status) and the [log](../log.md).
 
 ## Stages
@@ -20,23 +20,17 @@ do not depend on which route produces the methods.
 | VM | Add one thing | One change on the `linux-pharo` branch; rebuild | Numbers before and after exist, and an image starts. **Reached** for the JIT literal limit | Drop the commit |
 | Translator | Translate one function | Small C functions (a loop, a pointer to a struct, function pointers, 64-bit arithmetic) become methods and are called | 1,000 inputs each agree with the reference run. **Reached** for return values | Remove phi and `switch` with LLVM passes first; assemble bytes directly where the assembler cannot |
 | Translator | Translate part of `lib/` | Self-contained kernel code: strings, sorting, CRC, `vsnprintf` | Same inputs, same results as the reference. An unknown instruction stops the tool with its name. **Reached**: 19 files, 262 functions, 17 driver functions with 1,000 inputs each ([checks/kernel-lib](../../checks/kernel-lib)); one function with 128-bit integers is left out | Let large integers handle 64-bit values and get it right first; look at speed afterwards |
-| Translator | Count the whole kernel | Compile the kernel to bitcode and put all of it through the tool, without running it. Count functions, instruction kinds, intrinsics, module-level assembly, sections | Every function becomes a method **Reached**: all 9,751 functions of the linked Linux/Wasm kernel become methods, and all 6,193 of the mainline kernel with `arch/pharo`; none exceeds the frame; 316 methods of the former exceed 60 literals and one exceeds 255 ([tools/kernel-bitcode](../../tools/kernel-bitcode)). The functions that exceed a limit (63 temporaries, frame of 56, 15 arguments, 60 literals) are listed by number and name | Handle them as in [translation.md](translation.md#staying-inside-the-method-limits). If the kernel cannot be compiled to bitcode, borrow the tree and build of Linux/Wasm |
-| Translator | Lay out vmlinux | Place globals by section in linear memory; create the boundary symbols; fill in initial values that are addresses | The initcall table and the exception table can be walked inside the image and their counts are right | Layout by wasm-ld, then translation from wasm ([translation.md](translation.md#layout-the-translator-as-linker)) |
+| Translator | Count the whole kernel | Compile the kernel to bitcode and put all of it through the tool, without running it. Count functions, instruction kinds, intrinsics, module-level assembly, sections | Every function becomes a method. **Reached**: all 9,751 functions of the linked Linux/Wasm kernel become methods, and all 7,480 of the mainline kernel with `arch/pharo` that `versions.lock` names; none exceeds the frame; 316 methods of the former exceed 60 literals and one exceeds 255 ([tools/kernel-bitcode](../../tools/kernel-bitcode)). The functions that exceed a limit (63 temporaries, frame of 56, 15 arguments, 60 literals) are listed by number and name | Handle them as in [translation.md](translation.md#staying-inside-the-method-limits). If the kernel cannot be compiled to bitcode, borrow the tree and build of Linux/Wasm |
+| Translator | Lay out vmlinux | Place globals by section in linear memory; create the boundary symbols; fill in initial values that are addresses | The tables can be walked inside the image. **Reached**: the kernel finds its initcalls and its parameters in the tables that the translator places | Layout by wasm-ld, then translation from wasm ([translation.md](translation.md#layout-the-translator-as-linker)) |
 | Kernel | First `printk` | The skeleton of `arch/pharo` (configuration, entry, `setup_arch`, console); call `start_kernel` | A line starting with "Linux version" appears on Pharo's standard output. **Reached**, and checked on every change by `build.sh` and the [boot workflow](../../.github/workflows/boot.yml) | Look at where it stopped in the Pharo debugger |
-| Kernel | To the end of the initcalls | Memory, interrupt flags, clock, task switching, idle | The boot log reaches the search for an init (and the panic that says none was found) | Too slow: cut the configuration down to tinyconfig. Interrupts do not arrive: use the first of the designs in [kernel-port.md](kernel-port.md#delivering-interrupts) |
+| Kernel | To the end of the initcalls | Memory, interrupt flags, clock, task switching, idle | The boot log reaches the search for an init (and the panic that says none was found). **Reached** | Too slow: cut the configuration down to tinyconfig. Interrupts do not arrive: use the first of the designs in [kernel-port.md](kernel-port.md#delivering-interrupts) |
 | Kernel | A small init runs | Initramfs, loading an executable, system call entry, an `/init` without libc | `/init` prints and exits, and the kernel logs that. **Reached** ([user-space.md](user-space.md)) | If loading at `execve` fails, assemble the program's methods at build time and keep them in the image |
 | Kernel | A busybox shell | musl and busybox, `vfork`, signals, console input | `ls /proc` prints in the shell. **Reached** with busybox 1.38.0, unchanged, and its `hush` shell, from a script and from lines typed at the prompt; checked on every change by `build.sh` ([user-space.md](user-space.md)) | If `vfork` cannot be built, fall back to `clone` as Linux/Wasm does |
 | Kernel | A block device | A small synchronous driver | An ext4 image mounts and can be read. With the RAM disk of Linux as the device it does, and can be written ([kernel-features.md](kernel-features.md)); a disk that outlives the kernel is not there | Move towards virtio |
 
-The first week was planned as: the two VM stages, the first two translator
-stages, and the first five measurements below. No kernel-side code is
-written during the first weeks. If `arch/pharo` were
-written before the translator and the representation of memory have settled,
-the shape of the services it asks of Pharo would have to change afterwards.
-
 What gets implemented in the translator is decided by counting, not by
-guessing: once the kernel compiles to bitcode, its instructions, intrinsics
-and types are counted and implemented in order of frequency
+guessing: the instructions, intrinsics and types in the kernel's bitcode are
+counted, and the most frequent come first
 ([decision 0004](../decisions/0004-scope-is-what-linux-needs.md)).
 
 ## After the shell
@@ -46,17 +40,17 @@ changes to the VM. The stages after the shell are of three kinds. The
 **main road** makes that Linux carry more of an ordinary user space. The
 **demonstrations** run existing emulators on it, to show how much it
 carries; they are yardsticks, and no development is done for their sake
-alone. The third kind makes **one Pharo** use all of a large machine. Everything in this section is a plan, **not verified**: none of it
-has been tried. The reasons and the candidates are in
-[guest-systems.md](guest-systems.md).
+alone. The third kind makes **one Pharo** use all of a large machine. What is
+not marked "Reached" is a plan, **not verified**. The reasons and the
+candidates for the demonstrations are in [guest-systems.md](guest-systems.md).
 
 ### The main road
 
 | Stage | Finished when | Needs | Biggest worry | If it fails |
 |---|---|---|---|---|
-| A busybox shell | `ls /proc` prints in the shell (the row above) | musl; `vfork`; signals; console input; busybox configured for a kernel without an MMU (its `hush` shell) | Whether a copied chain of contexts runs under the real kernel. On a stand-in it does, with methods the JIT compiled ([experiments/fork-copy](../../experiments/fork-copy)) | `clone` as Linux/Wasm does |
-| `fork` | A program forks, the child changes a variable and exits, and the parent still reads the old value; then busybox `ash`, which needs `fork`, prints the output of `(cd /; pwd) \| cat`. **Reached**, on arm64 and x86-64, by giving every process a memory of its own ([decision 0025](../decisions/0025-a-memory-of-its-own-for-every-process.md)): [`fork.c`](../../tools/user/fork.c) and [`forks.sh`](../../tools/user/forks.sh) run in every boot | [Decision 0018](../decisions/0018-fork-without-an-mmu.md); the copy of a chain of contexts | The time spent copying memory when a parent and its child both keep running | Stay with `vfork`: only programs written for a kernel without an MMU run, and the next stage shrinks to those |
-| A small musl distribution | A root file system in the shape of Alpine (musl, busybox with `ash`, an init with shell scripts, a few packages), built for this machine from unchanged sources, boots from the block device to a login prompt through its own init scripts | `fork`; the block device; one class per program shared by its processes ([0017](../decisions/0017-executables-are-loaded-by-the-image.md)); a way to build packages to bitcode | Build systems of packages expect a linker and ELF files, and here there is neither ([user-space.md](user-space.md#compiling-a-program)). How many packages build without patches is not known | A fixed set of programs built by hand in the initramfs, without a package manager |
+| A busybox shell | `ls /proc` prints in the shell (the row above). **Reached** | musl; `vfork`; signals; console input; busybox configured for a kernel without an MMU (its `hush` shell) | None left | |
+| `fork` | A program forks, the child changes a variable and exits, and the parent still reads the old value; then busybox `ash`, which needs `fork`, prints the output of `(cd /; pwd) \| cat`. **Reached**, on arm64 and x86-64, by giving every process a memory of its own ([decision 0025](../decisions/0025-a-memory-of-its-own-for-every-process.md)): [`fork.c`](../../tools/user/fork.c) and [`forks.sh`](../../tools/user/forks.sh) run in every boot | The copy of a chain of contexts | A `fork` copies the whole memory of the process: about half a millisecond for each MiB | |
+| A small musl distribution | A root file system in the shape of Alpine (musl, busybox with `ash`, an init with shell scripts, a few packages), built for this machine from unchanged sources, boots from the block device to a login prompt through its own init scripts | A block device that outlives the kernel; a way to build packages to bitcode. Already there: `fork`, and one class per program shared by its processes ([0021](../decisions/0021-programs-as-method-files.md)) | Build systems of packages expect a linker and ELF files, and here there is neither ([user-space.md](user-space.md#compiling-a-program)). How many packages build without patches is not known | A fixed set of programs built by hand in the initramfs, without a package manager |
 
 ### Demonstrations
 
@@ -66,12 +60,12 @@ allowed to be slow.
 
 | Demonstration | Finished when | Needs | Biggest worry | If it fails |
 |---|---|---|---|---|
-| FreeDOS | Under [8086tiny](https://github.com/adriancable/8086tiny), started from the busybox shell, FreeDOS shows `A:\>` and `dir` lists the floppy | The busybox shell stage, and a terminal in raw mode. No `fork`. 8086tiny is one C file of 760 lines and is built without graphics | Keyboard input: the emulator polls standard input and expects a read to return at once when no key was pressed (its start script sets the terminal to `raw min 0`) | Feed the keys from a file; or run 8086tiny on the bare machine without Linux, which shows the translator and not the kernel |
-| Ubuntu, Arch, Fedora | In a `chroot` of the distribution's unchanged x86-64 root file system, under a user-space emulator of x86-64, `bash` prints the first line of `/etc/os-release` through a pipe. One check per distribution | `fork`; the block device; an emulator that is an interpreter and builds for a 32-bit machine without an MMU ([blink](https://github.com/jart/blink) is the candidate); 64-bit arithmetic that does not fall off a [cliff](performance.md#the-cliffs) | What the emulator asks of its host that this kernel does not have (`mmap` at a fixed address, `mprotect`, signals for faults), and speed | A statically linked x86-64 program under the emulator first; then the x86-64 Alpine root, which is smaller |
+| FreeDOS | Under [8086tiny](https://github.com/adriancable/8086tiny), started from the busybox shell, FreeDOS shows `A:\>` and `dir` lists the floppy | The busybox shell, which is there, and a terminal in raw mode. No `fork`. 8086tiny is one C file of 760 lines and is built without graphics | Keyboard input: the emulator polls standard input and expects a read to return at once when no key was pressed (its start script sets the terminal to `raw min 0`) | Feed the keys from a file; or run 8086tiny on the bare machine without Linux, which shows the translator and not the kernel |
+| Ubuntu, Arch, Fedora | In a `chroot` of the distribution's unchanged x86-64 root file system, under a user-space emulator of x86-64, `bash` prints the first line of `/etc/os-release` through a pipe. One check per distribution | `fork`, which is there; a block device that outlives the kernel; an emulator that is an interpreter and builds for a 32-bit machine without an MMU ([blink](https://github.com/jart/blink) is the candidate); 64-bit arithmetic that does not fall off a [cliff](performance.md#the-cliffs) | What the emulator asks of its host that this kernel does not have (`mmap` at a fixed address, `mprotect`), and speed | A statically linked x86-64 program under the emulator first; then the x86-64 Alpine root, which is smaller |
 | FreeBSD | FreeBSD, another kernel and not a Linux distribution, prints `login:` on the serial console of an emulator of a whole machine | An emulator of a whole machine that is an interpreter written in C; a disk image on the block device; a kernel memory several times the guest's | Time: a boot is billions of guest instructions, each of them many translated operations. And no candidate has been tried or even chosen | Stop at the guest kernel's first boot messages, and say so |
 
-The order is: the shell, FreeDOS (it needs nothing more), `fork`, the small
-distribution, the three distributions, FreeBSD.
+The shell and `fork` are reached. The order from here is: FreeDOS (it needs
+nothing more), the small distribution, the three distributions, FreeBSD.
 
 ### One Pharo on a large machine
 
@@ -144,31 +138,28 @@ other Smalltalk programs.
 
 ## What to measure
 
-Numbers that choices depend on. Rough first values for some of them are in
-[measurements](../measurements.md); none of those is good enough to decide
-with.
+Numbers that choices depend on.
 
-| Measurement | How | Decides |
-|---|---|---|
-| Memory access | Loops assembled with `OCIRBuilder`: 8, 16, 32, 64-bit reads and writes on `ByteArray` and `ExternalAddress`, 100,000,000 each, minus the empty loop | Where linear memory lives |
-| 32-bit arithmetic | Add and wrap, multiplication split into 16-bit halves, conversion to signed, in the same kind of loop | Whether 32-bit values are kept unsigned or signed |
-| 64-bit arithmetic | Add, multiply, shift, on values above and below 2^60. Later: counters in the translated kernel for the share of operations that exceed 2^60 during boot | Large integers or pairs of 32-bit halves; which VM instructions are worth adding |
-| Calls | A send to self, `perform:`, a table lookup followed by `perform:`, by number of arguments | The representation of function pointers |
-| Method limits | Per kernel function: number of values, temporaries after colouring, expression stack depth, distinct callees, constants, bytecode size; the distribution, and how many functions exceed each limit | How much effort the overflow paths deserve, and which VM limits to raise |
-| What the JIT accepts | Run translated methods long enough and read the share of compiled methods from the VM's statistics. Compare a function emitted with and without values left on the stack at labels | The rules for the code the translator emits |
-| Process switching | 1,000,000 round trips between two processes through semaphores | The design of task switching |
-| Interrupt latency | Record, during boot, the time from setting a flag to the handler running | Whether kernel loops need flag tests too |
-| Copying a context chain | A copy in the middle of calls 10, 100 and 1,000 deep; does the copy return correctly, and how long does it take. Taken on a stand-in for the kernel: it returns, at about 4 µs a context ([measurements](../measurements.md#fork-on-a-stand-in-for-the-kernel)) | The design of `vfork` and `fork` |
-| Copying user memory | Copy 64 KiB, 1 MiB and 16 MiB inside the kernel's memory from translated code; count the copies during `fork` followed by `execve`. Taken on a stand-in for the kernel, with an exit in place of the `execve`: two copies, 0.46 ms each for 1 MiB ([measurements](../measurements.md#fork-on-a-stand-in-for-the-kernel)). Under the real kernel: not yet | The design of `fork` ([0018](../decisions/0018-fork-without-an-mmu.md)) |
-| Large memory and GC | Hold a 256 MiB and a 1 GiB `ByteArray`; time a full garbage collection and saving the image | The upper limit for memory size |
-| Translation time and image size | Seconds to read and translate the kernel, number of methods, size of the saved image | How the translator fits into the build |
-| Boot time | Seconds from `start_kernel` to the end of the initcalls, next to Linux/Wasm and User Mode Linux | Whether continuing is worthwhile |
+| Measurement | How | Decides | Taken? |
+|---|---|---|---|
+| Memory access | Loops with reads and writes of each width, minus the empty loop | How a load and a store are compiled | Yes: a 32-bit load takes 3.8 ns on arm64 and 2.2 ns on x86_64 ([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)) |
+| 32-bit arithmetic | Add and wrap, multiplication split into 16-bit halves, in the same kind of loop | What the translator emits | Yes ([measurements](../measurements.md#single-operations)) |
+| 64-bit arithmetic | Add, multiply, shift, on values above and below 2^60; the share of operations that exceed 2^60 while the kernel runs | Large integers or pairs of 32-bit halves; which VM instructions are worth adding | The single operations, yes. The share in the kernel, no |
+| Calls | A send to self, `perform:` | The representation of function pointers | Yes: 1.3 and 3.5 ns ([performance.md](performance.md#what-one-operation-costs)) |
+| Method limits | For each function of the kernel: temporaries, stack depth, literals, bytecode size | How much effort the overflow paths deserve, and which VM limits to raise | Yes ([tools/kernel-bitcode](../../tools/kernel-bitcode)) |
+| Process switching | Two processes that wake each other through semaphores | The design of task switching | Yes: 123 ns for one switch ([measurements](../measurements.md#the-machine-under-the-small-kernel)) |
+| Interrupt latency | The time from raising an interrupt to its handler | Whether kernel loops need flag tests too | With the small kernel, yes: 1 µs, and up to 2 ms more for the timer ([measurements](../measurements.md#the-machine-under-the-small-kernel)). During a boot of Linux, no |
+| Copying a context chain | A copy in the middle of calls 10, 100 and 1,000 deep | The design of `vfork` and `fork` | Yes: about 4 µs a context ([measurements](../measurements.md#fork-on-a-stand-in-for-the-kernel)) |
+| Copying user memory | Children by `fork`, from processes of several sizes | The design of `fork` ([0025](../decisions/0025-a-memory-of-its-own-for-every-process.md)) | Yes: 0.46 ms for each MiB on arm64 ([measurements](../measurements.md#under-the-real-kernel)) |
+| Large memory and GC | Hold a 256 MiB and a 1 GiB `ByteArray`; time a full garbage collection | The upper limit for memory size | In part: 1 GiB of linear memory slows nothing down that was measured. A full collection, no |
+| Translation time and image size | Seconds to read and translate the kernel, size of the run image | How the translator fits into the build | Yes ([images.md](images.md#measured)) |
+| Boot time | Seconds from `start_kernel` to the search for an init | Whether the kernel can be worked on | Yes: 0.09 s ([images.md](images.md#the-boot-in-both-images)). Next to Linux/Wasm and User Mode Linux, no |
 
 ## When to step back
 
-- If booting is too slow to repeat checks: first cut the configuration
+- If booting becomes too slow to repeat checks: first cut the configuration
   (tinyconfig); if that is not enough, ask whether to move the goal one stage
-  earlier. No threshold has been set; it will be set when the first boot time
-  exists.
+  earlier. Today it is not too slow: GitHub's runners build everything and
+  boot it twice in about four minutes.
 - The conditions under which individual decisions are revisited are in each
   [decision record](../decisions/README.md).
