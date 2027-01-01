@@ -44,6 +44,17 @@ LPTask >> printOn: aStream [
 ]
 
 { #category : 'accessing' }
+LPTask >> takeUserCode [
+	"Answer my user code and have none from now on. There is no place between the read and
+	the write where another process can run, so of two that ask only one gets it."
+
+	| taken |
+	taken := userCode.
+	userCode := nil.
+	^ taken
+]
+
+{ #category : 'accessing' }
 LPTask >> userCode [
 
 	^ userCode

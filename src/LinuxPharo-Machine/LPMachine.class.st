@@ -338,17 +338,22 @@ LPMachine >> interruptUserCode [
 	user code, put a call on top of its process that brings the interrupt into the kernel.
 	Answer false when that was to be done and could not be, because the process is not
 	standing where the VM preempted it: it waits for something, and a call put on top of a
-	wait ends the wait."
+	wait ends the wait.
+
+	Two devices may be here at once: they have one priority, and the VM's own timer process,
+	which has a higher one, moves the one it interrupts behind the other. Only one of them
+	gets the user code from takeUserCode, so only one puts a call."
 
 	| task program process |
 	(pending ~~ 0 and: [ interruptFlag ~~ 0 ]) ifFalse: [ ^ true ].
 	task := current.
 	task ifNil: [ ^ true ].
-	program := task userCode.
+	program := task takeUserCode.
 	program ifNil: [ ^ true ].
 	process := task process.
-	process suspendingList == (Processor waitingProcessesAt: process priority) ifFalse: [ ^ false ].
-	task userCode: nil.
+	process suspendingList == (Processor waitingProcessesAt: process priority) ifFalse: [
+		task userCode: program.
+		^ false ].
 	process suspend.
 	process suspendedContext: (Context
 			 sender: process suspendedContext
