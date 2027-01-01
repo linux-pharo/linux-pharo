@@ -15,14 +15,50 @@ Every number on this page is one of three kinds, and says which:
   the JIT can be brought to emit it.
 - **Reasoning**: not timed.
 
-All of it is from 2026-12-31, on one shared machine (Linux aarch64,
-Neoverse-N1, 2 cores) with other work running; figures move by 10 to 20%
-between runs. The translator was llvm2pharo at commit `5dc5939`, the VM the
-prebuilt 10.2.1, and the test functions are those of llvm2pharo's
-`tests/c/basics.c`. The reference is the same C compiled to WebAssembly and
-called from node.
+## Real programs
 
-## Summary
+Most of this page takes small loops apart. A loop shows what one operation
+costs. It does not show how fast a program is. These are programs under the
+kernel, measured on 2027-01-01 on rented machines with nothing else running,
+with the VM and the sizes that `tools/boot/run.sh` uses
+([measurements](../measurements.md#the-sizes-of-the-vm-and-the-kernel)):
+
+| Program | arm64 | x86_64 |
+|---|---|---|
+| A shell loop, 10,000 rounds | 162 ms | 169 ms |
+| `grep -c` in about 0.3 MB of text | 190 ms | 153 ms |
+| `/bin/true`, started 100 times | 196 ms | 213 ms |
+| TCP between two processes, 64 KB at a time | 226 MB/s | 207 MB/s |
+| From the start to the shell's prompt, translating busybox on the way | 2,530 ms | 2,285 ms |
+| TinyCC compiles Linux 2.4.26 | 28.1 and 28.9 s | 25.4 and 25.7 s |
+
+Outside of Pharo, on the same machines, TinyCC took 3.0 to 3.1 s. It was 10
+to 11 times slower inside
+([measurements](../measurements.md#a-kernel-compiled-inside)); the VM and the
+sizes used since then take 8 to 10% off its time. The other programs have not
+been compared with native code on the same machine.
+
+What made real programs faster so far. "2 times" means half the time:
+
+| Change | Gain |
+|---|---|
+| The JIT compiles methods of up to 17,465 bytes of bytecode ([numbers](../measurements.md#big-methods-compiled-by-the-jit)) | The shell loop 1.9 to 2.2 times, `grep` 3.3 to 5.8 times |
+| More room for machine code ([numbers](../measurements.md#room-for-machine-code)) | Starting a program 2.4 to 3.1 times, `ls /` 3.3 to 3.5 times |
+| Shorter code from the translator ([numbers](../measurements.md#shorter-and-cheaper-code-from-the-translator)) | The shell loop 1.3 to 1.45 times |
+| `memcpy`, `memmove` and `memset` in blocks ([numbers](../measurements.md#copying-in-blocks)) | Reading and writing files 1.8 to 2.6 times |
+| Integers in the bytecode instead of the literals, in methods with too many ([numbers](../measurements.md#a-kernel-compiled-inside)) | TinyCC 2.2 to 2.8 times |
+| A repair of sends that meet many classes, on arm64 ([numbers](../measurements.md#two-mistakes-of-the-vm-found-on-the-way)) | Translating the kernel 1.7 times |
+
+## The loops
+
+The rest of this page is from 2026-12-31, except where it says so. It was
+measured on one shared machine (Linux aarch64, Neoverse-N1, 2 cores) with
+other work running; figures move by 10 to 20% between runs. The translator
+was llvm2pharo at commit `5dc5939`, the VM the prebuilt 10.2.1, and the test
+functions are those of llvm2pharo's `tests/c/basics.c`. The reference is the
+same C compiled to WebAssembly and called from node.
+
+In short:
 
 - A loop of 32-bit arithmetic ran 18 times slower than the WebAssembly
   reference on the development machine, and 14.6 times slower on a quiet
@@ -175,7 +211,7 @@ In the order they are done. `mix_loop` is 255 rounds; the reference takes
 | 1. Keep 64-bit values signed. Multiply in 16-bit halves when the product can exceed 60 bits. **Done** | Translator | Unchanged | Adding to a negative 64-bit value: about 600 ns to 0.7 ns. An overflowing 32-bit multiplication: 500 ns to 14 ns. `struct_ptr` with a negative balance should cost what it costs with a positive one | The single operations are measured; the whole function is reasoning |
 | 2. Leave values that are used once on the expression stack. Branch on a comparison without storing its result. **Done.** Wrap only where the range matters: open | Translator | By hand, on the development machine: 4,921 ns, 14 times. As translated, on the quiet machine: 4,000 to 4,200 ns, from 4,950 to 5,050 ns | Fewer temporaries, against the limit of 63. `struct_ptr` 237 to 240 ns, from 250 to 253 ns | Measured |
 | 3. Compile arithmetic between two variables inline: `+`, `-`, `bitAnd:`, `bitOr:` without a constant operand, and `*`, `bitShift:`, `bitXor:`. **Not taken** | JIT | 1,900 to 2,400 ns after step 2, 6 to 7 times; 4,200 to 4,350 ns without step 2 | Every Pharo program gains, not only translated code | Model. A VM changed for `+` alone was measured and gained nothing on this loop |
-| 4. Instructions for memory access, and for 64-bit values as pairs of 32-bit halves | VM and translator | Unchanged | A load: 4.4 ns to under 1 ns. `mul64` with large values: 2,365 ns to about 26 ns. `struct_ptr`: about 100 ns | Model for the load and for `mul64`; reasoning for `struct_ptr` |
+| 4. Instructions for memory access, and for 64-bit values as pairs of 32-bit halves. Memory access against one registered memory: **not taken** ([0019](../decisions/0019-the-vm-knows-the-linear-memory.md)) | VM and translator | Unchanged | A load: 4.4 ns to under 1 ns. `mul64` with large values: 2,365 ns to about 26 ns. `struct_ptr`: about 100 ns | Model for the load and for `mul64`; reasoning for `struct_ptr` |
 
 Notes on the steps:
 
@@ -301,29 +337,16 @@ instructions, and the translator keeps a second encoding for VMs that do not
 
 ## What this means for booting
 
-Reasoning, and rough.
+Booting is fast enough. From `start_kernel` to the search for an init takes
+about 0.09 s, and the run image is at the shell's prompt 0.14 s after the
+start of the VM on arm64 and 0.25 s on x86_64
+([images.md](images.md#measured)).
 
-No instruction count for booting a small kernel configuration was measured
-here; no kernel image that could be run under an emulator was at hand. One
-outside figure was found: the documentation of the rvsim simulator reports
-315 to 379 million instructions retired from reset to a BusyBox shell, for
-Linux 6.6.44 with Buildroot's default configuration on RISC-V, OpenSBI
-included (<https://willmccallion.github.io/rvsim/examples/linux-boot>). That
-is another architecture and not a minimal configuration.
-
-- At today's 2 to 5 ns per operation, 350 million operations are one to two
-  seconds. Translated code is not too slow to boot.
-- The cliffs decide. If 1% of the operations reached large integers, that
-  alone would add about two seconds; a hot loop that sits on a cliff adds
-  far more.
-- Methods the JIT does not compile run in the interpreter, measured at about
-  five times slower on a simple loop
-  ([measurements](../measurements.md#the-jit-literal-limit)). How many kernel
-  functions that concerns is not known.
-
-Proposed targets, to be revised when the first boot time exists: a loop of
-32-bit arithmetic within 7 times of the reference, and no operation that
-costs more than 50 ns.
+Methods the JIT does not compile run in the interpreter, about five times
+slower on a simple loop
+([measurements](../measurements.md#the-jit-literal-limit)). With the
+project's VM those are the ones with more than 17,465 bytes of bytecode: one
+function of the kernel with networking, and two of TinyCC.
 
 ## Order, and when to step back
 
@@ -343,7 +366,8 @@ costs more than 50 ns.
    and a large integer removed are measured costs). That is what happened:
    4,053 to 4,068 ns in the shape of step 2. Arithmetic in the JIT is left
    alone.
-4. VM: memory access, then the 64-bit instructions.
+4. VM: a cheaper way to take the memory and its size from the receiver, and
+   the 64-bit instructions. Which one comes first is open.
 
 ## Not verified
 
@@ -353,8 +377,7 @@ costs more than 50 ns.
   and the real code has seven, so the agreement is partly luck.
 - How the time of `struct_ptr` and `func_ptr` divides beyond the memory
   accesses.
-- The share of kernel operations that reach large integers, and the share of
-  kernel functions the JIT does not compile.
+- The share of kernel operations that reach large integers.
 - The number of instructions a small kernel configuration executes until
   init.
 - Reusing temporaries and pushing constants with a bytecode instead of a

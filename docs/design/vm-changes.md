@@ -4,9 +4,9 @@ What the project adds to the Pharo VM so that it is a better machine for the
 kernel, where in the VM each addition goes, how translated code copes with a
 VM that lacks them, and how the fork stays close to upstream.
 
-State: one change is published on the
+State: eleven commits are on the
 [`linux-pharo` branch](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo)
-of the fork: a higher JIT literal limit, with its effect measured. No
+of the fork ([below](#what-is-on-the-branch)): higher limits and repairs. No
 instruction has been added. Two changes to the JIT were built, measured and
 not adopted: inline `+` between two variables
 ([experiment](../../experiments/jit-inline-add.md)) and memory access
@@ -25,6 +25,30 @@ at commit `bba6d0e`.
 
 Why the VM is changed at all:
 [decision 0006](../decisions/0006-change-the-vm-too.md).
+
+## What is on the branch
+
+Upstream's `pharo-12` at `bba6d0e`, and these commits. `versions.lock` names
+the last one, and the [releases](https://github.com/linux-pharo/pharo-vm/releases)
+of the fork hold the VM built from it for x86_64 and arm64.
+
+| Change | What it gives | Upstream |
+|---|---|---|
+| Compile methods with up to 255 literals | Large functions of the kernel are compiled; 60 is the limit of a released VM | [Issue 1275](https://github.com/pharo-project/pharo-vm/issues/1275) |
+| Compile methods of up to 17,465 bytes of bytecode and 1 MB of machine code | The shell's loop 1.9 to 2.2 times faster | [1287](https://github.com/pharo-project/pharo-vm/pull/1287) |
+| Remember the methods that cannot be compiled | They are not tried again at every call | [1286](https://github.com/pharo-project/pharo-vm/pull/1286) |
+| `bitAnd:`, `bitOr:` and `bitXor:` use the interpreter's primitive when the JIT's fails | 64-bit masks are 7 to 16 times faster | [1278](https://github.com/pharo-project/pharo-vm/pull/1278) |
+| `XorCwR` writes into the right register on arm64 | A send that meets many classes finds its method in the cache | [1288](https://github.com/pharo-project/pharo-vm/pull/1288) |
+| A constant is not taken for an address | A number in a method no longer changes on arm64 | [1289](https://github.com/pharo-project/pharo-vm/pull/1289) |
+| Up to 64 MB for machine code on 64 bits; the size is kept in a saved image; any size works, not only whole pages (three commits) | Room for programs as large as a C compiler | Not sent yet |
+| Generating the sources does not stop at a question | The VM can be built without a person | [1276](https://github.com/pharo-project/pharo-vm/pull/1276) |
+| The core library and the plugins are found next to the program | The VM starts from any directory | [1277](https://github.com/pharo-project/pharo-vm/pull/1277) |
+
+The pull requests are open (2027-01-02). Upstream's `VMMakerTests` and
+`Slang-Tests` pass with all eleven commits on both machines, 9,842 tests. The
+37,186 tests of the Pharo image give the same results as with the VM before,
+except for one test of network connections that also fails now and then
+without the change.
 
 ## Where something can be added
 
@@ -85,7 +109,7 @@ Proposed: the inlined-primitive layer carries the work.
 
 ## Candidates
 
-In the order they are planned. The "today" column is measured
+What is done is marked. The "today" column is measured
 ([measurements](../measurements.md#where-the-time-goes)). The "expected
 effect" column is not verified: where it cites a model, the machine code was
 written in C and timed, which is not a changed VM
@@ -97,25 +121,18 @@ written in C and timed, which is not a changed VM
 | Linear memory access | A send and five checks (receiver immediate? index a SmallInteger? byte object? size, bounds): 4.4 ns for a load, 5.1 ns for a store | Inlined primitives | The `uint32AtOffset:` family of primitives | Model: a load under 1 ns. Kernel code is dense with loads and stores. Measured for a first form that adds no instruction and keeps every check: the accessor sends compiled in place take a load from 3.8 to 3.0 ns on a Neoverse-V1 ([experiment](../../experiments/jit-inline-memory-access.md)); a VM that knows one memory was measured and not taken ([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)) |
 | 32-bit multiplication whose product needs more than 60 bits | The product becomes a large integer, 500 to 640 ns. Splitting into 16-bit halves in the translator costs about 14 ns | Inlined primitives | The split multiplication | From 14 ns to the cost of one inline operation. Small, once the translator splits |
 | 64-bit arithmetic | Large integers beyond 2^60: 120 to 700 ns per operation, 2,365 ns for the test function `mul64` | Inlined primitives: pairs of 32-bit halves plus a multiply-high | Large integers | Model: `mul64` at about 26 ns. How often kernel values exceed 2^60 is not known |
-| The JIT's literal limit | 60; a method beyond it is interpreted, [measured](../measurements.md#the-jit-literal-limit) at about five times slower on a simple loop | A limit constant | The interpreter | Measured for the loop: raising the limit to 255 removes the slowdown up to 255 literals. For the kernel it depends on how many functions exceed 60 |
+| The JIT's literal limit | 60 on a released VM; **done** on the branch: 255. A method beyond it is interpreted, [measured](../measurements.md#the-jit-literal-limit) at about five times slower on a simple loop | A limit constant | The interpreter | Measured for the loop: the slowdown is gone up to 255 literals. No method of the kernel has more |
 | The JIT's size limits | Were 2,173 bytes of bytecode and 65,535 of machine code; **done** on the branch: 17,465 and 1 MB | The width of two fields, and a VMMaker option. A table of the methods that were refused, so that each is refused once | The interpreter | [Measured](../measurements.md#big-methods-compiled-by-the-jit): the shell loop 1.9 to 2.2 times faster, `grep` 3.3 to 5.8 times, with 8 MB for machine code |
-| The size of the code zone | 1.25 MB by default on arm64, 1.4 on x86-64, 64 MB at most on 64 bits and 16 MB on 32 (`Cogit>>maxCogCodeSize`; a larger `--codeSize` is cut without a word) | An option when the VM starts: every script passes `--codeSize=16m` | For more than 16 MB: one constant, on the branch `fix/code-zone-64mb`. Calls reach 128 MB on arm64 and 2 GB on x86-64, and a VM with 64 MB ran the shell and TCP with 55 MB of other code in front of them | [Measured](../measurements.md#the-sizes-of-the-vm-and-the-kernel) |
+| The size of the code zone | 1.25 MB by default on arm64, 1.4 on x86-64, 64 MB at most on 64 bits and 16 MB on 32; **done** on the branch (16 MB before) | An option when the VM starts: the scripts that run a kernel pass `--codeSize=16m` | 16 MB at most. A larger `--codeSize` is cut without a word | Larger is not always better: with a full zone of 64 MB, installing a method takes longer. [Measured](../measurements.md#the-sizes-of-the-vm-and-the-kernel) |
 | An interrupt entry | A high-priority process and a flag ([kernel-port.md](kernel-port.md#delivering-interrupts)) | A hook at the interpreter's event check that calls a fixed method | Poll the flag at fixed points | Not speed but shape: closer to a real machine's interrupt |
 | Task switching | A semaphore round trip, about 0.5 microseconds | No change | | Small; boot does not switch often |
 | The frame limit of 56 | Temporaries plus stack | No change; spill to a temp vector | | Not worth it: it reaches into the image's conventions and the size of contexts |
 
-Proposed order: a limit constant first (the smallest change, to settle how a
-change is built, tested and measured; this is the change that exists), then
-memory access, then the 64-bit instructions and the multiplication.
-Arithmetic between two variables in the JIT stood second and was measured
-and not taken ([experiment](../../experiments/jit-inline-add.md)). Two
-changes to the translator
-come before any of the arithmetic work, because they need no VM: keeping
-64-bit values signed, which removes the worst slowness on a released VM, and
-keeping values on the expression stack, without which inline arithmetic
-gains little. The reasons and the numbers are in
-[performance.md](performance.md#steps). The order is an
-[open question](../decisions/0006-change-the-vm-too.md#open).
+The limits are done. What comes next is open: a cheaper way to take the
+memory and its size from the receiver
+([decision 0019](../decisions/0019-the-vm-knows-the-linear-memory.md)), and
+the 64-bit instructions with the multiplication. The reasons and the numbers
+are in [performance.md](performance.md#steps).
 
 ## Proposed instruction set
 
@@ -284,26 +301,31 @@ because upstream's build generates the C code with one
 
 What this work finds that is useful upstream is sent there
 ([decision 0007](../decisions/0007-pharo-vm-fork-rebased-branch.md#open)).
-Found so far; what was sent is in the [log](../log.md#pharo-vm):
+What was sent from the branch is [above](#what-is-on-the-branch). Also found:
 
 - The download for the generator VM on Linux aarch64 is missing (below).
   This is already reported upstream as
   [issue 1094](https://github.com/pharo-project/pharo-vm/issues/1094), which
   is open; what can be added is that the generator image is now Pharo 14 and
   needs a newer VM than the one the issue names.
-- The build stops at a confirmation prompt when generated C from an earlier
-  run is still there (`VMMaker>>needsToRegenerateInterpreterFile`).
 - Inline arithmetic between two variables (above) was built for `+` and
   measured on ordinary Pharo code as well; it gains too little to propose
   ([experiment](../../experiments/jit-inline-add.md)).
 - The JIT's primitive for `uint16AtOffset:put:` (618) answers the receiver
   where the interpreter and the other accessors answer the value
   ([experiment](../../experiments/jit-inline-memory-access.md#answers)).
-  Not sent yet.
+  Sent as [1282](https://github.com/pharo-project/pharo-vm/pull/1282).
 - The JIT's literal limit can only be set when the VM is built. The VM has a
   variable for it (`maxLiteralCountForCompile` in `CoInterpreter`), but
   nothing outside the simulator sets it; a VM parameter would make it
-  adjustable at run time.
+  adjustable at run time
+  ([issue 1275](https://github.com/pharo-project/pharo-vm/issues/1275)).
+- Four more repairs: [1283](https://github.com/pharo-project/pharo-vm/pull/1283),
+  [1284](https://github.com/pharo-project/pharo-vm/pull/1284),
+  [1285](https://github.com/pharo-project/pharo-vm/pull/1285) and
+  [1290](https://github.com/pharo-project/pharo-vm/pull/1290). And
+  [1291](https://github.com/pharo-project/pharo-vm/pull/1291) lets GCC inline
+  the VM's own functions; the VM of `versions.lock` does not have it.
 
 ## Building the VM
 
@@ -340,9 +362,9 @@ Notes:
 - `make` regenerates the C when the generator image is newer than the
   generated files, for example after the image was saved. If the interpreter
   classes did not change, the generator then waits at a confirmation prompt
-  that a headless image cannot answer. Until the fix prepared for upstream
-  is merged, remove the `generated` directory of the build first. A second
-  `make` on an untouched build does not regenerate.
+  that a headless image cannot answer. The `linux-pharo` branch has the fix.
+  With upstream's sources, remove the `generated` directory of the build
+  first. A second `make` on an untouched build does not regenerate.
 - The VM built this way also starts the Pharo 15 images the project uses,
   the full one and the minimal one.
 - A change to the VM lives on the Smalltalk side, in the generator image.
