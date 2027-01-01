@@ -1075,6 +1075,59 @@ median of 4 runs.
   8388608` and saving it works at the next start. The image loses it when it
   is saved again without setting it again, so the scripts pass the argument.
 
+## Big methods compiled by the JIT
+
+2027-01-01. The JIT of the VM left a method of more than 2,173 bytes of
+bytecode, or of more than 64 KB of machine code, to the interpreter. The
+branch `linux-pharo` of the VM now takes up to 17,465 bytes and 1 MB
+([design](design/vm-changes.md#candidates)). Before is the VM at
+`884efbed9`, after is the same with the two commits on top. Rented machines
+with nothing else running, Linux aarch64 and x86_64, 4 cores, Debian; the
+kernel and busybox of `versions.lock` at `a398577` (llvm2pharo `7150e4e`).
+CPU time of the thread that runs the image, in ms; the median of 3 runs with
+the VMs in turn. The clock counts in steps of 10 ms. `grep -c` reads 267 KB
+of the kernel's messages.
+
+| | Code zone | arm64, before | after | x86_64, before | after |
+|---|---|---|---|---|---|
+| Shell loop | 8 MB | 230 | 120 | 410 | 190 |
+| `grep -c` | 8 MB | 390 | 120 | 690 | 120 |
+| Ten times `/bin/true` | 8 MB | 10 | 10 | 30 | 20 |
+| Boot to the prompt, busybox translated on the way | 8 MB | 3,060 | 3,100 | 2,420 | 2,530 |
+| Shell loop | 1.25 MB | 250 | 150 | 410 | 220 |
+| `grep -c` | 1.25 MB | 410 | 220 | 690 | 190 |
+| Ten times `/bin/true` | 1.25 MB | 170 | 370 | 130 | 320 |
+
+- **It needs the room.** With the VM's own 1.25 MB, starting a program gets
+  two to
+  three times slower. The big methods fill it: while `/bin/true` starts ten
+  times it is compacted 39 times before and 70 after. With 2 MB it is 5 and
+  21 times, with 4 MB never. Smaller limits lose less there and gain less:
+  none keeps the gain of the loop and of `grep` and the speed of starting.
+  Every script that runs the kernel or a user program passes
+  `--codeSize=8m`.
+- **Together with the numbering of temporaries.** The same with the
+  llvm2pharo before it (`f75332f`), 8 MB, arm64: the loop takes 250 ms
+  before and 120 after, `grep` 410 and 150. So of the two changes the VM's
+  is the one that carries the loop, and `grep` takes something from both.
+- **What is compiled now.** Read from the code zone of a VM that had run the
+  shell, `grep` and `printf` (arm64): `printf_core` of musl (5,094 bytes of
+  bytecode, 53 KB of machine code), `regexec` (11,809 bytes, 150 KB),
+  `parse_stream` and `alloc_slot` are there after and not before. `run_list`
+  (1,971 bytes) is there with both, since the temporaries are numbered by
+  use; with the llvm2pharo before that it is 2,365 bytes, and there only
+  after.
+- **Ordinary Pharo code does not change.** Compiling the 140,646 methods of
+  a Pharo 14 image takes 3.34 µs a method before and 3.31 after on arm64
+  (the least of 5 rounds), a sort, a dictionary, strings and sends are
+  within 1%, and start-up and memory are the same.
+- **A mistake the simulator hid.** In the first VM built from the change,
+  compiling took 3% longer. The generated C showed why: Slang turns a
+  variable that only one method uses into a local of its function, so the VM
+  forgot how much it had allocated and allocated 3 MB again and again. All
+  the tests passed, because they run the Smalltalk. The fix is one name in
+  `mustBeGlobalInFile:`.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

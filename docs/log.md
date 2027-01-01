@@ -607,6 +607,15 @@ changes are on its branch `linux-pharo`.
 - **The self-built VM starts the Pharo 15 images.** The VM built from the
   `linux-pharo` branch started both the full Pharo 15 image (build 394) and
   the minimal one, and evaluated expressions in each.
+- **Big methods are compiled.** The JIT refused methods of more than 2,173
+  bytes of bytecode because two fields were 16 bits wide, and half of the
+  time of the shell went to the interpreter for them. With the fields
+  widened, the shell loop is 1.9 to 2.2 times faster and `grep` 3.3 to 5.8
+  times ([measurements](measurements.md#big-methods-compiled-by-the-jit)).
+  It comes with a second commit that stands alone: a method the JIT cannot
+  compile is remembered, where it was compiled again, in vain, at every
+  call. Upstream's tests pass with both (9,819 on the branch). Both go to
+  upstream.
 
 ## linux-pharo
 
