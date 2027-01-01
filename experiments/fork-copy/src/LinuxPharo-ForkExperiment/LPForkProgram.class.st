@@ -126,9 +126,9 @@ LPForkProgram >> postCopy [
 ]
 
 { #category : 'initialization' }
-LPForkProgram >> setKernel: aKernel memory: aByteArray stackPointer: anAddress [
+LPForkProgram >> setKernel: aKernel memory: aByteArray stackPointer: anAddress dataBase: aBase [
 
-	super setKernel: aKernel memory: aByteArray stackPointer: anAddress.
+	super setKernel: aKernel memory: aByteArray stackPointer: anAddress dataBase: aBase.
 	marks := Dictionary new.
 	ensureRuns := 0
 ]

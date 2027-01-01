@@ -7,7 +7,7 @@ environment := OSEnvironment current.
 kernel := LPForkKernel newWithMemory: (environment at: 'FORK_MEMORY') asInteger.
 programClass := kernel load: (L2PBitcodeReader readFile: (environment at: 'FORK_PROGRAM')).
 memory := kernel memory.
-program := programClass on: kernel memory: memory stackPointer: memory size - 4096.
+program := programClass on: kernel memory: memory stackPointer: memory size - 4096 dataBase: kernel dataBase.
 megabyte := 1024 * 1024.
 from := 8 * megabyte.
 to := 40 * megabyte.
@@ -32,7 +32,8 @@ least := [ :count :block |
 	         best := best min: Time microsecondClockValue - started ].
          best ].
 { 65536. megabyte. 8 * megabyte. 16 * megabyte } do: [ :size |
-	| call |
+	| call whole |
+	whole := memory copyFrom: from + 1 to: from + size.
 	call := [ :name | [ program perform: (programClass selectorOf: name) with: to with: from with: size ] ].
 	out
 		nextPutAll: 'time: ';
@@ -49,6 +50,8 @@ least := [ :count :block |
 					 memory replaceFrom: to + 1 to: to + size with: scratch startingAt: 1 ]);
 		nextPutAll: ' us, copy to a new ByteArray ';
 		print: (least value: 9 value: [ memory copyFrom: from + 1 to: from + size ]);
+		nextPutAll: ' us, copy of a whole ByteArray of that size ';
+		print: (least value: 9 value: [ whole copy ]);
 		nextPutAll: ' us; translated C: memcpy ';
 		print: (least value: 9 value: (call value: 'copy_builtin'));
 		nextPutAll: ' us, loop over words ';

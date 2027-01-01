@@ -6,7 +6,12 @@
 #   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh broken    # what a copy of contexts alone gets wrong
 #   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh measure   # the numbers, on a quiet machine
 #   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh jit       # which methods of a copied chain have machine code
+#   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh uaccess   # what reading and writing user memory costs
 #   LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh case chain 100 3
+#
+#   FORK_FORM    own: every process has a ByteArray to itself, and a fork
+#                copies it (check then compares with expected-own.txt).
+#                Default: copy at fork, exchange at the switch
 #
 #   PHARO_VM     the Pharo VM launcher (default: llvm2pharo's build/vm/pharo)
 #   PHARO_IMAGE  the Pharo image, never modified
@@ -19,7 +24,7 @@
 # that start with note: or time:. Exit status: 0 when they are the same.
 set -eu
 : "${LLVM2PHARO:?set LLVM2PHARO to a checkout of llvm2pharo}"
-[ $# -ge 1 ] || { echo "usage: $0 check|broken|measure|jit|case ARGUMENT..." >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 check|broken|measure|jit|uaccess|case ARGUMENT..." >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 LLVM2PHARO=$(realpath "$LLVM2PHARO")
 BUILD=${BUILD:-$HERE/build}
@@ -113,7 +118,7 @@ case $1 in
 check)
 	check_cases | tee "$BUILD/check.out"
 	grep -v -e '^note:' -e '^time:' "$BUILD/check.out" > "$BUILD/check.lines"
-	diff -u "$HERE/expected.txt" "$BUILD/check.lines" && echo "== as expected"
+	diff -u "$HERE/expected${FORK_FORM:+-$FORK_FORM}.txt" "$BUILD/check.lines" && echo "== as expected"
 	;;
 broken)
 	broken_cases
@@ -127,12 +132,15 @@ jit)
 		run FORK_XRAY=1 -- $arguments | grep -e '^==' -e '^note: contexts'
 	done
 	;;
+uaccess)
+	pharo "$BUILD/fork.image" st "$HERE/uaccess.st"
+	;;
 case)
 	shift
 	run -- "$@"
 	;;
 *)
-	echo "usage: $0 check|broken|measure|jit|case ARGUMENT..." >&2
+	echo "usage: $0 check|broken|measure|jit|uaccess|case ARGUMENT..." >&2
 	exit 2
 	;;
 esac

@@ -23,6 +23,14 @@ LPWatchedMemory class >> on: aMachine from: anAddress to: anEndAddress [
 	^ self new setMachine: aMachine from: anAddress to: anEndAddress
 ]
 
+{ #category : 'accessing' }
+LPWatchedMemory >> bytes [
+	"The memory I stand in front of, for a primitive that copies out of it and takes nothing
+	but a ByteArray (ByteArray>>copyBytesFrom:to:with:startingAt:)."
+
+	^ bytes
+]
+
 { #category : 'reflective operations' }
 LPWatchedMemory >> doesNotUnderstand: aMessage [
 	"Loads, and whatever else the memory answers. The stores are in noteWrite:"

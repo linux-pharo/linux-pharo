@@ -11,6 +11,8 @@ fork:
 
 vfork: the chain is copied, the instance and the memory are shared, and the parent waits until the child ends. An execve is not imitated: a child that would call it calls exit here, which drops its claim in the same way.
 
+A memory of its own (ownMemory: true) is another way to give the child its memory, tried beside the first: every process has a ByteArray to itself, with its variables and its stack at the same addresses as in every other process. A fork copies the parent's whole memory into a new ByteArray for the child's instance. Nothing is exchanged: a switch makes the memory I read and write for system calls the one of the task that runs (place:), which is one assignment. Memory that a process maps is added at the end of its ByteArray, above the stack, so a process's memory is as large as what it uses and no larger. I stand for the kernel here too: the kernel proper would keep a memory of its own and reach a process's only through the calls for user memory, which uaccess.st times.
+
 What I count is in the accessing protocol; times are in microseconds.
 "
 Class {
@@ -39,7 +41,12 @@ Class {
 		'chainMethods',
 		'chainFirstMicroseconds',
 		'chainLeastMicroseconds',
-		'lastPid'
+		'lastPid',
+		'ownMemory',
+		'dataStart',
+		'dataBase',
+		'reuse',
+		'spare'
 	],
 	#category : 'LinuxPharo-ForkExperiment',
 	#package : 'LinuxPharo-ForkExperiment'
@@ -90,6 +97,7 @@ LPForkKernel >> childFirst: aBoolean [
 LPForkKernel >> claimSize [
 	"The bytes a fork would copy now."
 
+	ownMemory ifTrue: [ ^ memory size ].
 	^ self sizeOf: self currentRanges
 ]
 
@@ -134,6 +142,26 @@ LPForkKernel >> copyIn: aByteArray ranges: ranges [
 ]
 
 { #category : 'memory' }
+LPForkKernel >> copyOfMemory [
+	"A new ByteArray with the contents of the running task's memory: all a fork copies
+	where every process has a memory of its own. Not memory copy: when the VM has no free
+	chunk of that size, its primitive fails instead of asking for more memory, and the
+	method then copies one byte at a time in Smalltalk (5 ms for 1 MiB, measured)."
+
+	| started copy |
+	started := Time microsecondClockValue.
+	copy := (spare notNil and: [ spare size = memory size ])
+		        ifTrue: [ spare ]
+		        ifFalse: [ ByteArray new: memory size ].
+	spare := nil.
+	copy replaceFrom: 1 to: memory size with: memory startingAt: 1.
+	memoryMicroseconds := memoryMicroseconds + (Time microsecondClockValue - started).
+	copies := copies + 1.
+	copiedBytes := copiedBytes + copy size.
+	^ copy
+]
+
+{ #category : 'memory' }
 LPForkKernel >> copyOut: ranges [
 
 	| buffer offset |
@@ -153,8 +181,15 @@ LPForkKernel >> currentRanges [
 	stack. Each range is first address and the address after the last."
 
 	^ {
-		  { programClass dataBase. heapEnd }.
+		  { dataStart. heapEnd }.
 		  { stackLimit. memory size } }
+]
+
+{ #category : 'accessing' }
+LPForkKernel >> dataBase [
+	"What an instance of the program needs to find its variables in my memory."
+
+	^ dataBase
 ]
 
 { #category : 'tasks' }
@@ -249,6 +284,7 @@ LPForkKernel >> fork: shared [
 	copier copyFrom: top through: bottom.
 	chainFirstMicroseconds := Time microsecondClockValue - started.
 	shared ifFalse: [ program mapContextsWith: copier ].
+	(ownMemory and: [ shared not ]) ifTrue: [ program memory: self copyOfMemory ].
 	chainContexts := copier copiedContexts.
 	chainMethods := copier copiedMethods.
 	chainLeastMicroseconds := nil.
@@ -267,7 +303,7 @@ LPForkKernel >> fork: shared [
 		         yourself.
 	tasks add: child.
 	self start: child entering: [ self enter: (copier mapped: top) bottom: (copier mapped: bottom) ].
-	(shared or: [ exchanging not ]) ifFalse: [ self share: parent with: child ].
+	(shared or: [ exchanging not or: [ ownMemory ] ]) ifFalse: [ self share: parent with: child ].
 	(shared or: [ childFirst ]) ifTrue: [
 		parent state: (shared
 				 ifTrue: [ #vfork ]
@@ -294,16 +330,28 @@ LPForkKernel >> jumpTo: top bottom: bottom [
 
 { #category : 'loading' }
 LPForkKernel >> load: aModule [
-	"As in my superclass, with LPForkProgram as the program's superclass."
+	"Translate the program and write its variables into my memory. The class is a subclass
+	of LPForkProgram and can be placed in any memory (useProgramOf:)."
 
-	| base |
-	base := 16r10000.
-	programClass := LPProgramCompiler new
-		                machineSuperclass: LPForkProgram;
-		                dataBase: base;
-		                compile: aModule.
-	heapEnd := base + programClass dataSize + 4095 // 4096 * 4096.
+	programClass := LPForkProgram translate: aModule.
+	self placeProgram.
 	^ programClass
+]
+
+{ #category : 'system calls' }
+LPForkKernel >> mapAnonymous: aSize [
+	"With a memory of its own, a process gets what it maps at the end of its ByteArray,
+	which grows by that much: a new ByteArray with the old contents, handed to the
+	instance. Otherwise as in my superclass."
+
+	| address grown |
+	ownMemory ifFalse: [ ^ super mapAnonymous: aSize ].
+	address := memory size.
+	grown := ByteArray new: address + (aSize + 4095 // 4096 * 4096).
+	grown replaceFrom: 1 to: address with: memory startingAt: 1.
+	memory := grown.
+	current program memory: grown.
+	^ address
 ]
 
 { #category : 'accessing' }
@@ -320,6 +368,39 @@ LPForkKernel >> newCopierFrom: aProgram to: another [
 		  mode: copierMode;
 		  replace: aProgram with: another;
 		  yourself
+]
+
+{ #category : 'accessing' }
+LPForkKernel >> ownMemory: aBoolean [
+	"Whether every process has a ByteArray to itself. Set before the program is loaded or
+	taken over, because the memory then starts as small as the program: one unused page,
+	the variables, the stack."
+
+	ownMemory := aBoolean
+]
+
+{ #category : 'accessing' }
+LPForkKernel >> reuse: aBoolean [
+	"With a memory of its own: whether the memory of a process that ended is kept for the
+	next fork, when it has the size that fork needs. A fork then allocates nothing."
+
+	reuse := aBoolean
+]
+
+{ #category : 'loading' }
+LPForkKernel >> placeProgram [
+	"Write the variables of the program into my memory. Where every process has its own
+	memory, that memory is made here: one page that stays unused, the variables, and the
+	stack above them, with nothing above the stack."
+
+	| room |
+	room := programClass dataSize + 4095 // 4096 * 4096.
+	dataStart := ownMemory
+		             ifTrue: [ 4096 ]
+		             ifFalse: [ 16r10000 ].
+	ownMemory ifTrue: [ memory := ByteArray new: dataStart + room + stackSize + 4096 ].
+	dataBase := programClass placeDataIn: memory at: dataStart.
+	heapEnd := dataStart + room
 ]
 
 { #category : 'tasks' }
@@ -340,6 +421,9 @@ LPForkKernel >> place: aTask [
 	"Make the claimed ranges hold aTask's contents."
 
 	| claim holder started |
+	ownMemory ifTrue: [
+		memory := aTask program memory.
+		^ self ].
 	claim := aTask claim ifNil: [ ^ self ].
 	holder := inPlace at: claim ifAbsent: [ nil ].
 	holder == aTask ifFalse: [
@@ -369,6 +453,11 @@ LPForkKernel >> release: aTask [
 	is put in place when it runs."
 
 	| claim |
+	(ownMemory and: [ tasks noneSatisfy: [ :each | each ~~ aTask and: [ each program == aTask program ] ] ]) ifTrue: [
+		"Its memory goes with it: the task stays in ended, and would keep it. With
+		reuse: the memory waits for the next fork, which needs no new one then."
+		reuse ifTrue: [ spare := aTask program memory ].
+		aTask program memory: #[  ] ].
 	claim := aTask claim ifNil: [ ^ self ].
 	aTask
 		claim: nil;
@@ -393,7 +482,7 @@ LPForkKernel >> run: arguments environment: environment [
 	stackLimit := stack - stackSize // 4096 * 4096.
 	first := LPForkTask new
 		         pid: 1;
-		         program: (programClass on: self memory: memory stackPointer: stack);
+		         program: (programClass on: self memory: memory stackPointer: stack dataBase: dataBase);
 		         yourself.
 	tasks add: first.
 	lastPid := 1.
@@ -417,6 +506,8 @@ LPForkKernel >> setMemory: aByteArray [
 	copierMode := #full.
 	childFirst := true.
 	exchanging := true.
+	ownMemory := false.
+	reuse := false.
 	stackSize := 32 * 1024.
 	chainRepeats := 0.
 	forks := switches := copies := copiedBytes := exchanges := exchangedBytes := memoryMicroseconds := 0
@@ -545,10 +636,11 @@ LPForkKernel >> systemCallContextOf: aProgram [
 
 { #category : 'loading' }
 LPForkKernel >> useProgramOf: aKernel [
-	"Run the program aKernel loaded, without translating it again."
+	"Run the program aKernel loaded, without translating it again: the same class, its
+	variables written into my memory."
 
 	programClass := aKernel programClass.
-	heapEnd := programClass dataBase + programClass dataSize + 4095 // 4096 * 4096
+	self placeProgram
 ]
 
 { #category : 'system calls' }

@@ -10,11 +10,21 @@ it?
 It can. The numbers are in
 [measurements](../../docs/measurements.md#fork-on-a-stand-in-for-the-kernel).
 
+It then tried a second form of the memory beside the first, `FORK_FORM=own`:
+every process has a `ByteArray` to itself, a fork copies it, and nothing is
+exchanged. That form was chosen
+([decision 0025](../../docs/decisions/0025-a-memory-of-its-own-for-every-process.md))
+and is what the kernel has now; its numbers are in
+[measurements](../../docs/measurements.md#a-memory-of-its-own-for-every-process).
+
 ```sh
 LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh check     # 14 cases against expected.txt
 LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh broken    # what a copy of the contexts alone gets wrong
 LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh jit       # which methods of a copied chain had machine code
 LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh measure   # the numbers, on a quiet machine
+LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh uaccess   # what the kernel pays to read and write user memory
+FORK_FORM=own LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh check     # the 14 cases with a memory per process
+FORK_FORM=own FORK_REUSE=1 LLVM2PHARO=/path/to/llvm2pharo experiments/fork-copy/run.sh measure
 experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo check          # on a machine that has no Pharo yet
 ```
 
@@ -40,17 +50,25 @@ does in Smalltalk:
   save area; switching to it exchanges the range with its save area. When the
   one in place has ended, the other is copied back and nothing is exchanged
   any more.
+- **The memory, with `FORK_FORM=own`.** Every process has a `ByteArray` to
+  itself, as large as the process. A fork copies the parent's into one for
+  the child's instance; a switch changes which memory the stand-in reads and
+  writes for system calls, and copies nothing. With `FORK_REUSE=1` the memory
+  of a process that ended is the next child's, so that a fork allocates
+  nothing.
 
 ## Files
 
 | File | |
 |---|---|
 | `fork.c` | The program: eight scenarios, each printing lines that start with `parent:` or `child:` |
-| `src/LinuxPharo-ForkExperiment` | `LPForkKernel` (tasks, `fork`, the exchange), `LPChainCopier` (the copy of a chain), `LPForkProgram` (Smalltalk code that the C program calls to put an `ensure:`, an `on:do:`, a block or a `setjmp` between its frames) |
+| `src/LinuxPharo-ForkExperiment` | `LPForkKernel` (tasks, `fork`, the exchange, a memory per process), `LPForkProgram` (Smalltalk code that the C program calls to put an `ensure:`, an `on:do:`, a block or a `setjmp` between its frames), `LPUserDoor` (the calls a kernel would make for user memory that is not its own). The copy of a chain, `LPChainCopier`, is in [src/LinuxPharo-User](../../src/LinuxPharo-User) now: the kernel's `fork` uses it |
 | `case.st` | Runs one case and prints what the kernel counted |
 | `memory.st` | Times copies inside the memory |
+| `uaccess.st` | Times a word, a block and a string between the kernel and a program, in one memory and with the program's memory apart |
+| `spawn-cost.c` | For the real kernel, not the stand-in: what `vfork`, `posix_spawn` and `fork` cost a program of a given size, and what it costs to grow |
 | `run.sh`, `fresh-box.sh`, `load.st` | Build an image with everything loaded, run the cases |
-| `expected.txt` | What `run.sh check` has to print, without the lines that start with `note:` or `time:` |
+| `expected.txt`, `expected-own.txt` | What `run.sh check` has to print, without the lines that start with `note:` or `time:`; the second with `FORK_FORM=own` |
 
 ## What is checked
 
@@ -100,8 +118,10 @@ written differently: a translated function produces it by being large.
 ## What it does not show
 
 - Nothing of the kernel: `dup_mmap`, `switch_mm`, the places in
-  `mm/nommu.c` that assume one owner. Those are checks 2 to 4 of the
-  decision.
+  `mm/nommu.c` that assume one owner. Those were checks 2 to 4 of decision
+  0018, and were never made: the kernel got the other form, which needs
+  none of them. What runs under the real kernel is in
+  [tools/user](../../tools/user) (`fork.c`, `forks.sh`).
 - `execve` in the child. The child exits where it would call it; both drop
   the claim on the memory.
 - Signals, and a `fork` from a signal handler.

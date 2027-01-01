@@ -8,6 +8,7 @@ The kernel's functions are methods of a subclass of mine that llvm2pharo creates
 - commandLine: the kernel command line, a String.
 - initrd: the initial RAM file system, a ByteArray holding a cpio archive; none unless set.
 - loader: what loads the executables of user programs. The package LinuxPharo-User fills it and answers the kernel's questions about them; without that package the kernel has no user programs.
+- userMemories, userMemory, user, userLimit, spareUserMemories: the memories of the processes by their handles, the one the running task uses, its ByteArray (an empty one while there is none), how many bytes all of them together may take (nil: no limit), and the ByteArrays of processes that ended, kept for the next ones. The package LinuxPharo-User fills them too (protocol user memory).
 - output: the stream the console writes to; the standard output unless set.
 - networkDevice: an LPNetworkDevice, the kernel's eth0; none unless set.
 - input: a stream that what is typed on the console comes from while the kernel runs; none unless set. type: puts bytes there directly.
@@ -31,7 +32,12 @@ Class {
 		'inputProcess',
 		'typed',
 		'typedLock',
-		'networkDevice'
+		'networkDevice',
+		'userMemories',
+		'userMemory',
+		'user',
+		'userLimit',
+		'spareUserMemories'
 	],
 	#category : 'LinuxPharo-Kernel',
 	#package : 'LinuxPharo-Kernel'
@@ -189,7 +195,9 @@ LPKernelMachine >> initialize [
 
 	super initialize.
 	typed := ByteArray new.
-	typedLock := Semaphore forMutualExclusion
+	typedLock := Semaphore forMutualExclusion.
+	userMemories := Dictionary new.
+	user := ByteArray new
 ]
 
 { #category : 'accessing' }

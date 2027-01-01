@@ -398,6 +398,37 @@ void copy_builtin(void *to, const void *from, unsigned int bytes)
 	__builtin_memcpy(to, from, bytes);
 }
 
+/*
+ * What the kernel does today to take a string from a program, in the way
+ * of lib/strncpy_from_user.c: a word at a time until one holds a zero
+ * byte. Answers the length without the zero, or max.
+ */
+unsigned int copy_string(char *to, const char *from, unsigned int max)
+{
+	unsigned int done = 0;
+
+	while (max - done >= 4) {
+		unsigned int word = *(const unsigned int *)(from + done);
+
+		*(unsigned int *)(to + done) = word;
+		if ((word - 0x01010101u) & ~word & 0x80808080u) {
+			while (from[done])
+				done++;
+			return done;
+		}
+		done += 4;
+	}
+	while (done < max) {
+		char c = from[done];
+
+		to[done] = c;
+		if (!c)
+			return done;
+		done++;
+	}
+	return done;
+}
+
 static unsigned int number(const char *s)
 {
 	unsigned int n = 0;

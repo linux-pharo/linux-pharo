@@ -229,7 +229,8 @@ LPKernelProbe >> stopAt: aFunctionName when: aBlock [
 
 { #category : 'inspecting' }
 LPKernelProbe >> uint32At: anAddress [
-	"The 32 bits at an address of the kernel's memory."
+	"The 32 bits at an address of the kernel's memory. A program's is another ByteArray:
+	(machine userMemories at: handle) bytes."
 
 	^ machine memory uint32AtOffset: anAddress
 ]

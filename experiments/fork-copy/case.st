@@ -6,8 +6,13 @@ and print what it printed, how its tasks ended and what the kernel counted. See 
 	FORK_COPIER    full (default) or chain: what LPChainCopier copies
 	FORK_FIRST     child (default) or parent: who runs after a fork
 	FORK_EXCHANGE  0: do not copy or exchange memory, to time a switch without it
+	FORK_FORM      exchange (default): copy at fork, exchange at the switch;
+	               own: every process has a ByteArray to itself
+	FORK_REUSE     1, with FORK_FORM=own: the memory of a process that ended is
+	               the next child's, so that a fork allocates nothing
 	FORK_REPEATS   how often a fork copies the chain again, to time the copy
-	FORK_MEMORY    the bytes of the kernel's memory (default 4 MiB)
+	FORK_MEMORY    the bytes of the kernel's memory (default 4 MiB). Not used with
+	               FORK_FORM=own, where a process's memory is as large as the process
 	FORK_WARM      how often the case runs before the run that counts (default 2)
 	FORK_XRAY      1: say which methods of the copied chain have machine code
 
@@ -18,10 +23,14 @@ environment := OSEnvironment current.
 setting := [ :name :default | environment at: name ifAbsent: [ default ] ].
 words := (environment at: 'FORK_CASE') substrings.
 newKernel := [
-             (LPForkKernel newWithMemory: (setting value: 'FORK_MEMORY' value: '4194304') asInteger)
+             (LPForkKernel newWithMemory: ((setting value: 'FORK_FORM' value: 'exchange') = 'own'
+			       ifTrue: [ 4096 ]
+			       ifFalse: [ (setting value: 'FORK_MEMORY' value: '4194304') asInteger ]))
 	             copierMode: (setting value: 'FORK_COPIER' value: 'full') asSymbol;
 	             childFirst: (setting value: 'FORK_FIRST' value: 'child') = 'child';
 	             exchanging: (setting value: 'FORK_EXCHANGE' value: '1') = '1';
+	             ownMemory: (setting value: 'FORK_FORM' value: 'exchange') = 'own';
+	             reuse: (setting value: 'FORK_REUSE' value: '0') = '1';
 	             yourself ].
 kernel := newKernel value.
 kernel chainRepeats: (setting value: 'FORK_REPEATS' value: '0') asInteger.
@@ -64,6 +73,12 @@ out
 	nextPutAll: ((setting value: 'FORK_EXCHANGE' value: '1') = '1'
 			 ifTrue: [ '' ]
 			 ifFalse: [ ', memory shared' ]);
+	nextPutAll: ((setting value: 'FORK_FORM' value: 'exchange') = 'own'
+			 ifTrue: [ ', a memory of its own' ]
+			 ifFalse: [ '' ]);
+	nextPutAll: ((setting value: 'FORK_REUSE' value: '0') = '1'
+			 ifTrue: [ ', reused' ]
+			 ifFalse: [ '' ]);
 	nextPutAll: ')';
 	lf;
 	nextPutAll: 'note: wide() keeps values in a temp vector: ';

@@ -191,6 +191,10 @@ bytes of a socket, two seconds gave 1,655 writes: most often
 `tcp_sendmsg_locked` at byte 220 and `__sk_mem_schedule` at byte 200.
 
 - No limit on the size of the range, unlike the debug registers of a CPU.
+- The addresses are the kernel's. A program's memory is another `ByteArray`:
+  `(machine instVarNamed: 'user') uint32AtOffset: address` reads that of the
+  process that runs, `(machine userMemories at: handle) bytes` that of any.
+  Its writes cannot be watched.
 - Traps: reads are not noted. The kernel is slower while you watch, as every
   access becomes two. A call that is open may have taken hold of the memory
   before you began.

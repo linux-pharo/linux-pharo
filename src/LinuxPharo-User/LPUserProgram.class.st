@@ -1,8 +1,8 @@
 "
 I am a user program of the Linux that runs in this image. The C functions of one executable are methods of one of my subclasses (the class is the program's text), and an instance is one thread of a process that runs it.
 
-- memory: the linear memory of the kernel. A user program has no memory of its own: its variables and its stack are in ranges of the kernel's memory that the kernel allocated when the program was started.
-- stackPointer: the top of this thread's own C stack, a range the kernel allocated.
+- memory: the memory of my process, a ByteArray that the kernel's memory is no part of (LPUserMemory; in an LPFakeKernel, that stand-in's one memory). My variables and my stack are at addresses the kernel chose when the program was started, the same in every process.
+- stackPointer: the top of this thread's own C stack, a range the kernel chose.
 - functionTable: the selectors of this program's functions. A function pointer of a user program is a number in this table, not in the kernel's.
 - kernel: what answers system calls. The kernel machine, or an LPFakeKernel.
 - threadPointer: the value the C library keeps per thread (its thread control block).
@@ -198,6 +198,27 @@ LPUserProgram >> interruptedInUserCode [
 LPUserProgram >> kernel [
 
 	^ kernel
+]
+
+{ #category : 'copying' }
+LPUserProgram >> mapJumpsWith: aCopier [
+	"I am the copy for a child of fork. What setjmp remembered of a context's temporaries
+	and stack may be an object that the copy of that context holds its own copy of, such as
+	the Array of a function with many values: remember that copy instead."
+
+	jumps := jumps collect: [ :each |
+		         | record |
+		         record := each copy.
+		         record at: 4 put: ((each at: 4) collect: [ :value | aCopier mappedIfCopied: value ]).
+		         record ]
+]
+
+{ #category : 'accessing' }
+LPUserProgram >> memory: aByteArray [
+	"Another ByteArray is the memory of my process from now on: a copy for a child of fork,
+	or a larger one with the same contents (LPUserMemory)."
+
+	memory := aByteArray
 ]
 
 { #category : 'system calls' }

@@ -26,8 +26,8 @@ Class {
 		'map',
 		'mode'
 	],
-	#category : 'LinuxPharo-ForkExperiment',
-	#package : 'LinuxPharo-ForkExperiment'
+	#category : 'LinuxPharo-User',
+	#package : 'LinuxPharo-User'
 }
 
 { #category : 'copying' }
@@ -125,6 +125,14 @@ LPChainCopier >> mapped: anObject [
 	(anObject isBlock and: [ map includesKey: anObject outerContext ]) ifTrue: [ ^ self copyOfBlock: anObject ].
 	(anObject isKindOf: Exception) ifTrue: [ ^ self copyOfException: anObject ].
 	^ anObject
+]
+
+{ #category : 'accessing' }
+LPChainCopier >> mappedIfCopied: anObject [
+	"The copy of anObject when the chain's copy has one, else anObject itself. For what is
+	remembered outside of the chain about one of its contexts."
+
+	^ map at: anObject ifAbsent: [ anObject ]
 ]
 
 { #category : 'accessing' }

@@ -5,14 +5,16 @@ LPKernelMachine >> fn_pharo_host_enter_user: aHandle _: aStackPointer [
 	"void pharo_host_enter_user(long handle, unsigned long sp)
 
 	Drop what the task was running and call the program's _start in its place. _start does
-	not return; when it does, the kernel ends the process (pharo_user_returned)."
+	not return; when it does, the kernel ends the process (pharo_user_returned). The program
+	runs in the memory of its process, which the kernel made and switched to before."
 
 	| thread |
 	thread := self loader
 		          threadOf: aHandle
 		          kernel: self
-		          memory: memory
+		          memory: user
 		          stackPointer: aStackPointer.
+	userMemory add: thread.
 	^ self unwindTaskAndDo: [
 		  thread start.
 		  self fn_pharo_user_returned ]
@@ -36,9 +38,11 @@ LPKernelMachine >> fn_pharo_host_exec_load: anAddress _: aSize _: anInfoAddress 
 
 { #category : '*LinuxPharo-User' }
 LPKernelMachine >> fn_pharo_host_exec_place: aHandle _: anAddress [
-	"int pharo_host_exec_place(long handle, unsigned long data)"
+	"int pharo_host_exec_place(long handle, unsigned long data)
 
-	self loader place: aHandle at: anAddress in: memory.
+	The address is one of the program: it lies in the memory of the running process."
+
+	self loader place: aHandle at: anAddress in: user.
 	^ 0
 ]
 
@@ -107,4 +111,258 @@ LPKernelMachine >> loader [
 	"What turns executable files into classes of user programs."
 
 	^ loader ifNil: [ loader := LPProgramLoader new ]
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_task_fork: aFunctionNumber _: anArgument _: aStackTop _: aHandle [
+	"unsigned long pharo_host_task_fork(long (*entry)(void *), void *arg, unsigned long stack_top, long user)
+
+	Called by the kernel inside a system call of a user program (clone without CLONE_VM:
+	fork). The kernel has copied the memory of the process already; aHandle names the copy.
+	The new task gets the rest of a process of its own: a copy of the program's instance
+	that runs in that memory, and a copy of the program's calls in which whatever belonged
+	to the parent's instance or task belongs to the child's (LPChainCopier). When the task
+	first runs it calls the kernel's entry function, and then the copy goes on with what
+	that answered as the result of its system call."
+
+	| task top program child copier calls |
+	top := self systemCallOfRunningProgram.
+	program := top receiver.
+	task := self newTask.
+	task stackTop: aStackTop.
+	child := program copy.
+	child memory: (userMemories at: aHandle) bytes.
+	(userMemories at: aHandle) add: child.
+	copier := LPChainCopier new.
+	copier
+		replace: program with: child;
+		replace: current with: task.
+	calls := copier copyFrom: top through: (program callsBelow: top) last.
+	child mapJumpsWith: copier.
+	self startTask: task doing: [
+		| result |
+		result := self perform: (functionTable at: aFunctionNumber) with: anArgument.
+		self continue: calls with: result.
+		self fn_pharo_user_returned ].
+	^ task handle
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> systemCallOfRunningProgram [
+	"The context in which the running task's program passed its system call on to me: the
+	top of the program's calls."
+
+	| context |
+	context := thisContext.
+	[ context receiver isKindOf: LPUserProgram ] whileFalse: [ context := context sender ].
+	^ context
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_clear: anAddress _: aLength [
+	"unsigned long pharo_host_user_clear(unsigned long to, unsigned long n)"
+
+	anAddress + aLength > user size ifTrue: [ ^ aLength ].
+	aLength == 0 ifFalse: [ user from: anAddress + 1 to: anAddress + aLength put: 0 ].
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_copy: aHandle [
+	"long pharo_host_user_copy(long handle): a memory with the contents of another, for the
+	child of a fork. ENOMEM when the limit does not allow it."
+
+	| original |
+	original := userMemories at: aHandle.
+	(self userMemoryAllows: original size) ifFalse: [ ^ 16r100000000 - 12 ].
+	^ self addUserMemory: original copy
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_create: aSize [
+	"long pharo_host_user_create(unsigned long size): a memory of zeros for a process that
+	starts a program. ENOMEM when the limit does not allow it."
+
+	(self userMemoryAllows: aSize) ifFalse: [ ^ 16r100000000 - 12 ].
+	^ self addUserMemory: (LPUserMemory new: aSize spares: self spareUserMemories)
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_free: aHandle [
+	"void pharo_host_user_free(long handle). The kernel drops a memory when its last task
+	has gone, which may be before it has switched to another."
+
+	| dropped |
+	dropped := userMemories removeKey: aHandle.
+	dropped == userMemory ifTrue: [ self fn_pharo_host_user_switch: 0 ].
+	dropped release.
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_map: aLength [
+	"unsigned long pharo_host_user_map(unsigned long len): the address of len bytes of
+	zeros, new in the memory of the running process. ENOMEM when there is no such memory
+	or the limit does not allow it to grow."
+
+	| address |
+	userMemory ifNil: [ ^ 16r100000000 - 12 ].
+	(self userMemoryAllows: (userMemory growthFor: aLength)) ifFalse: [ ^ 16r100000000 - 12 ].
+	address := userMemory map: aLength.
+	user := userMemory bytes.
+	^ address
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_read: aKernelAddress _: aUserAddress _: aLength [
+	"unsigned long pharo_host_user_read(void *to, unsigned long from, unsigned long n)
+
+	What copy_from_user and get_user become: bytes of the running process's memory to the
+	kernel's. Answers the bytes not copied, which is none or all. The program's address is
+	checked here; the kernel's is its own affair, as it is in every copy inside its memory.
+	A word and a byte, which is what get_user mostly takes, are not block copies."
+
+	aUserAddress + aLength > user size ifTrue: [ ^ aLength ].
+	aLength == 4 ifTrue: [
+		memory uint32AtOffset: aKernelAddress put: (user uint32AtOffset: aUserAddress).
+		^ 0 ].
+	aLength == 1 ifTrue: [
+		memory at: aKernelAddress + 1 put: (user at: aUserAddress + 1).
+		^ 0 ].
+	aLength == 0 ifFalse: [
+		memory
+			copyBytesFrom: aKernelAddress + 1
+			to: aKernelAddress + aLength
+			with: user
+			startingAt: aUserAddress + 1 ].
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_string: aKernelAddress _: aUserAddress _: aCount [
+	"long pharo_host_user_string(char *to, unsigned long from, long count)
+
+	What strncpy_from_user becomes. The string with its zero byte is copied in one block.
+	Answers its length without the zero; aCount when there is no zero within aCount bytes,
+	which are copied then; EFAULT when the string leaves the program's memory first."
+
+	| limit end length |
+	limit := aUserAddress + aCount min: user size.
+	end := aUserAddress + 1.
+	[ end <= limit and: [ (user at: end) ~~ 0 ] ] whileTrue: [ end := end + 1 ].
+	length := end - 1 - aUserAddress.
+	end > limit
+		ifTrue: [
+			length < aCount ifTrue: [ ^ 16r100000000 - 14 ].
+			end := end - 1 ].
+	end > aUserAddress ifTrue: [
+		memory
+			copyBytesFrom: aKernelAddress + 1
+			to: aKernelAddress + (end - aUserAddress)
+			with: user
+			startingAt: aUserAddress + 1 ].
+	^ length
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_strnlen: aUserAddress _: aCount [
+	"long pharo_host_user_strnlen(unsigned long from, long count)
+
+	What strnlen_user becomes: the length of a string with its zero byte; more than aCount
+	when there is no zero within aCount bytes; 0 when the string leaves the program's
+	memory first."
+
+	| limit end |
+	limit := aUserAddress + aCount min: user size.
+	end := aUserAddress + 1.
+	[ end <= limit and: [ (user at: end) ~~ 0 ] ] whileTrue: [ end := end + 1 ].
+	end <= limit ifTrue: [ ^ end - aUserAddress ].
+	^ end - 1 - aUserAddress < aCount
+		  ifTrue: [ 0 ]
+		  ifFalse: [ aCount + 1 ]
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_switch: aHandle [
+	"void pharo_host_user_switch(long handle): the running task uses this memory from now
+	on; 0 is none, and then every access to user memory fails."
+
+	userMemory := userMemories at: aHandle ifAbsent: [ nil ].
+	user := userMemory
+		        ifNil: [ #[  ] ]
+		        ifNotNil: [ userMemory bytes ].
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_unmap: anAddress _: aLength [
+	"int pharo_host_user_unmap(unsigned long address, unsigned long len): EINVAL when the
+	range is not one that was mapped."
+
+	(userMemory notNil and: [ userMemory unmap: anAddress length: aLength ]) ifFalse: [ ^ 16r100000000 - 22 ].
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_user_write: aUserAddress _: aKernelAddress _: aLength [
+	"unsigned long pharo_host_user_write(unsigned long to, const void *from, unsigned long n)
+
+	What copy_to_user and put_user become; see fn_pharo_host_user_read:_:_:."
+
+	aUserAddress + aLength > user size ifTrue: [ ^ aLength ].
+	aLength == 4 ifTrue: [
+		user uint32AtOffset: aUserAddress put: (memory uint32AtOffset: aKernelAddress).
+		^ 0 ].
+	aLength == 1 ifTrue: [
+		user at: aUserAddress + 1 put: (memory at: aKernelAddress + 1).
+		^ 0 ].
+	aLength == 0 ifFalse: [
+		user
+			copyBytesFrom: aUserAddress + 1
+			to: aUserAddress + aLength
+			with: memory
+			startingAt: aKernelAddress + 1 ].
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> addUserMemory: aUserMemory [
+	"Answer a handle for it: the lowest number above 0 that names none."
+
+	| handle |
+	handle := 1.
+	[ userMemories includesKey: handle ] whileTrue: [ handle := handle + 1 ].
+	userMemories at: handle put: aUserMemory.
+	^ handle
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> spareUserMemories [
+	"The ByteArrays of processes that have ended, which the next ones take (LPUserMemory)."
+
+	^ spareUserMemories ifNil: [ spareUserMemories := OrderedCollection new ]
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> userLimit: aNumberOfBytesOrNil [
+	"How many bytes the memories of all processes together may take; nil for no limit.
+	The kernel does not count them: they are not part of its memory."
+
+	userLimit := aNumberOfBytesOrNil
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> userMemories [
+	"The memories of the processes, by the handles the kernel knows them by."
+
+	^ userMemories
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> userMemoryAllows: aNumberOfBytes [
+	"Whether the processes' memories may take this many bytes more."
+
+	userLimit ifNil: [ ^ true ].
+	aNumberOfBytes = 0 ifTrue: [ ^ true ].
+	^ (userMemories inject: aNumberOfBytes into: [ :sum :each | sum + each size ]) <= userLimit
 ]
