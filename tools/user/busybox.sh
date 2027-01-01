@@ -82,7 +82,7 @@ done)
 [ -n "$objects" ] || { echo "busybox compiled nothing; see $OUT/make.log" >&2; exit 1; }
 # shellcheck disable=SC2086
 "$HERE/link.py" -o "$OUT/busybox" --libc "$MUSL/lib" $objects 2> "$OUT/link.log" || { cat "$OUT/link.log" >&2; exit 1; }
-missing=$(sed -n 's/^left to the machine: //p' "$OUT/link.log" | tr ' ' '\n' | grep -v '^__pharo_' || true)
+missing=$(sed -n 's/^left to the machine: //p' "$OUT/link.log" | tr ' ' '\n' | grep -v -x -e '__pharo_.*' -e memcpy -e memmove -e memset || true)
 if [ -n "$missing" ]; then
 	echo "busybox needs what nothing defines:" $missing >&2
 	exit 1

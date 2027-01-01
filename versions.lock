@@ -5,12 +5,12 @@
 PHARO_VM_REF=884efbed9c128b12c2a3049cabce9710d9518b50
 PHARO_VM_RELEASE=linux-pharo-20270101-884efbe
 # linux-pharo/linux, branch pharo-7.4, on top of v7.4.
-LINUX_REF=00b4595db37a88bf7a9f2a2c435e9e6183eed4ae
+LINUX_REF=3a845915cfebe045d7c008af2693d69fc6783784
 # linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
 # (scripts/pharo-version), which is the image the kernel boots in for now.
 LLVM2PHARO_REF=0cff7ad2836425db8f0ff03824250e40107d8a87
 # linux-pharo/musl-pharo, branch pharo: musl with the port to this machine.
-MUSL_REF=8fef976e4e9aa59239632a59a09fb696e50c29e0
+MUSL_REF=0cb00dceb9916e1697747134160db4929bfc54a6
 # busybox, unchanged: the commit of the release 1.38.0 (tag 1_38_0) in
 # github.com/mirror/busybox, a mirror of git.busybox.net/busybox, and the
 # release's archive at busybox.net/downloads in case the mirror fails.
