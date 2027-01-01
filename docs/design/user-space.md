@@ -87,9 +87,14 @@ musl, with a port that has no assembly (`arch/pharo` in the `pharo` branch
 of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitcode: every object, `crt1.o` and `libc.a`
 ([tools/user/musl.sh](../../tools/user/musl.sh)).
 
-- The three functions a program leaves to the machine are the port's whole
-  contact with it: `__pharo_syscall` for system calls, `__pharo_get_tp` and
-  `__pharo_set_tp` for the thread pointer.
+- What a program leaves to the machine is the port's whole contact with
+  it: `__pharo_syscall` for system calls, `__pharo_get_tp` and
+  `__pharo_set_tp` for the thread pointer, `__pharo_setjmp` and
+  `__pharo_longjmp` (below), and `memcpy`, `memmove` and
+  `memset`, which the machine does in blocks, for programs as for the
+  kernel ([kernel-port.md](kernel-port.md#copying-memory)). A file of the
+  same name in `src/string/pharo` that defines nothing keeps musl's own
+  versions out of `libc.a`.
 - `_start` is C. It finds `argc` at its argument and calls
   `__libc_start_main` as on any machine.
 - **`main`.** A function can only be called with the arguments it has, so

@@ -727,6 +727,126 @@ every `fork` is the first suspect.
 a real shell on this machine: neither busybox `ash` nor `bash` has been
 built for it. A `fork` followed by an `execve`.
 
+## Copying in blocks
+
+2027-01-01. `memcpy`, `memmove` and `memset` of the kernel and of the C
+library, before and after both left them to the machine
+([kernel-port.md](design/kernel-port.md#copying-memory)). "C" is the
+translated code of `lib/string.c`, one byte per round of a loop; the C
+library's own versions, which move words where they can, were not timed
+apart.
+
+Taken on rented machines with 8 cores and nothing else running (load 0.00
+before and after): Linux aarch64 (the calls on a Neoverse-V1, the commands
+on a Neoverse-V2) and Linux x86_64 (AMD), Debian, clang 21, the VM and
+llvm2pharo of `versions.lock`. Before: the kernel `00b4595db`, the C library
+`8fef976e`. After: `3a845915c` and `0cb00dce`.
+
+```sh
+experiments/block-copy/run.sh calls MODULE.bc          # three times
+experiments/block-copy/run.sh workload BUILD INITRD    # three times each, taking turns
+COUNT=1 experiments/block-copy/run.sh workload BUILD INITRD
+```
+
+**One call, by length.** Nanoseconds for the call and the loop around it,
+the least of some hundred short batches, then the least of three runs.
+aarch64:
+
+| Bytes | `memcpy`: C | machine | `memset` 0: C | machine | `memset` 255: C | machine | `memmove`: C | machine | `memmove` up by 1: C | machine |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 7 | 5 | 6 | 5 | 6 | 5 | 10 | 5 | 10 | 5 |
+| 1 | 24 | 16 | 19 | 17 | 19 | 19 | 32 | 17 | 32 | 18 |
+| 2 | 36 | 16 | 28 | 17 | 28 | 26 | 45 | 18 | 45 | 49 |
+| 4 | 61 | 17 | 44 | 18 | 43 | 38 | 62 | 18 | 62 | 51 |
+| 8 | 89 | 18 | 62 | 19 | 62 | 66 | 105 | 20 | 105 | 55 |
+| 12 | 139 | 20 | 93 | 21 | 94 | 102 | 154 | 22 | 154 | 58 |
+| 16 | 173 | 22 | 114 | 22 | 114 | 109 | 194 | 24 | 198 | 62 |
+| 24 | 251 | 25 | 172 | 25 | 171 | 132 | 285 | 27 | 285 | 69 |
+| 32 | 329 | 29 | 226 | 29 | 228 | 136 | 366 | 30 | 366 | 76 |
+| 64 | 639 | 43 | 436 | 43 | 436 | 169 | 715 | 45 | 714 | 105 |
+| 128 | 1,260 | 71 | 857 | 217 | 863 | 216 | 1,405 | 73 | 1,406 | 159 |
+| 512 | 4,960 | 240 | 3,380 | 420 | 3,340 | 420 | 5,540 | 240 | 5,540 | 520 |
+| 4096 | 39,780 | 1,820 | 27,020 | 2,120 | 26,920 | 2,120 | 44,340 | 1,820 | 44,360 | 3,900 |
+| 65536 | 636,000 | 29,000 | 432,000 | 29,000 | 434,000 | 29,000 | 708,000 | 29,000 | 708,000 | 60,000 |
+| 1048576 | 10,197,000 | 463,000 | 6,946,000 | 464,000 | 6,937,000 | 464,000 | 11,356,000 | 463,000 | 11,351,000 | 978,000 |
+
+x86_64:
+
+| Bytes | `memcpy`: C | machine | `memset` 0: C | machine | `memset` 255: C | machine | `memmove`: C | machine | `memmove` up by 1: C | machine |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 5 | 4 | 4 | 3 | 4 | 3 | 7 | 3 | 7 | 4 |
+| 1 | 16 | 11 | 12 | 12 | 12 | 15 | 28 | 13 | 29 | 13 |
+| 2 | 27 | 12 | 20 | 12 | 20 | 20 | 39 | 14 | 40 | 38 |
+| 4 | 50 | 12 | 36 | 13 | 36 | 28 | 47 | 14 | 47 | 39 |
+| 8 | 63 | 14 | 34 | 14 | 34 | 46 | 78 | 16 | 78 | 43 |
+| 12 | 105 | 15 | 63 | 16 | 64 | 63 | 109 | 17 | 109 | 47 |
+| 16 | 118 | 17 | 62 | 17 | 62 | 96 | 140 | 19 | 140 | 51 |
+| 24 | 174 | 20 | 89 | 20 | 89 | 115 | 203 | 22 | 203 | 59 |
+| 32 | 230 | 22 | 117 | 23 | 117 | 119 | 275 | 24 | 276 | 68 |
+| 64 | 461 | 33 | 234 | 33 | 235 | 145 | 527 | 35 | 527 | 87 |
+| 128 | 909 | 60 | 457 | 190 | 457 | 191 | 1,099 | 70 | 1,102 | 154 |
+| 512 | 3,800 | 200 | 1,900 | 360 | 1,880 | 360 | 4,280 | 200 | 4,320 | 480 |
+| 4096 | 31,240 | 1,700 | 15,240 | 1,760 | 15,000 | 1,740 | 34,580 | 1,820 | 34,420 | 3,940 |
+| 65536 | 489,000 | 23,000 | 246,000 | 23,000 | 246,000 | 23,000 | 560,000 | 24,000 | 560,000 | 55,000 |
+| 1048576 | 8,114,000 | 426,000 | 4,027,000 | 385,000 | 4,032,000 | 458,000 | 8,918,000 | 454,000 | 9,092,000 | 978,000 |
+
+- A copy is never slower than the C loop from the first byte on, and a
+  page is copied 18 to 22 times faster. A move of two bytes up by one is
+  4 ns slower on aarch64, because the bytes are copied out first.
+- Filling with zeros costs the same as the C loop for one byte and less
+  from two bytes on.
+- Filling with another value is slower for some lengths up to about 30
+  bytes, by up to 8 ns on aarch64 and up to 34 ns on x86_64, where clang
+  unrolls the C loop. It was left so, because of the next table.
+
+**Which lengths are asked for.** Calls that reached the machine after the
+change, aarch64, by length:
+
+| | 0 | 1 | 2 to 16 | 17 to 64 | 65 to 1,024 | more | Bytes |
+|---|---|---|---|---|---|---|---|
+| Boot to the prompt, `memcpy` | 108 | 61 | 1,035 | 248 | 144 | 304 | 1,278,437 |
+| The same, `memset` with zeros | 7 | 0 | 489 | 15,746 | 523 | 91 | 1,925,694 |
+| The same, `memset` with another value | 0 | 0 | 4 | 0 | 0 | 196 | 802,844 |
+| The same, `memmove` | 3 | 0 | 12 | 45 | 39 | 0 | 6,146 |
+| The empty loop in the shell, `memcpy` | 88,890 | 66,673 | 11,165 | 267 | 11,174 | 0 | 856,064 |
+| Read the file once, `memcpy` | 12 | 9 | 32 | 62 | 16 | 1,847 | 7,567,610 |
+
+The shell copies nothing or one byte most of the time. Short fills with a
+value other than zero hardly occur: 4 in a boot, 13 in `ls`.
+
+**Commands in the shell of busybox.** Milliseconds that passed, the
+smallest and the largest of 18 (six turns in each of three boots). Two of
+three commands started busybox at an address where it had not run before;
+the image then translates it, which takes about 1 s on x86_64 and 2 s on
+aarch64. That time was measured apart and is left out.
+
+| | aarch64, before | after | x86_64, before | after |
+|---|---|---|---|---|
+| Read a file of 3.4 MiB ten times | 1,151 to 1,180 | 440 to 474 | 874 to 1,288 | 345 to 483 |
+| Read it once | 117 to 125 | 45 to 56 | 87 to 123 | 38 to 56 |
+| Write it, from a file of half its size | 117 to 130 | 48 to 60 | 90 to 130 | 39 to 59 |
+| Write 1.7 MiB, four times busybox | 79 to 90 | 34 to 48 | 57 to 83 | 26 to 46 |
+| Start `true` ten times | 180 to 228 | 118 to 180 | 109 to 167 | 83 to 110 |
+| `ls /` | 32 to 39 | 26 to 32 | 21 to 35 | 17 to 30 |
+| 10,000 turns of an empty loop in the shell | 318 to 341 | 307 to 333 | 326 to 398 | 324 to 425 |
+| Boot to the prompt (three boots, translation included) | 2,680 to 3,029 | 2,774 to 2,892 | 1,527 to 1,738 | 1,429 to 2,041 |
+
+Reading and writing files takes 38 to 57% of the time it took (by the
+medians as well as by the least). The shell's
+loop and the boot did not change within what these runs can tell: a boot
+copies and fills 4 MB, some 30 ms in the C loops, in two to three seconds.
+What a command costs today is decided by the translation, not by
+copying.
+
+With these versions, on both machines: `build.sh` found all 24 expected
+lines before and after, and the two logs of each machine hold the same
+lines but for the number of functions (7,468 and 7,465), the size of the
+initramfs, the memory that depends on it, and the place of `Unpacking
+initramfs...`, which moves by a line or two from boot to boot; the kernel-lib check passed
+18,000 of 18,000 calls with the C functions and 18,000 of 18,000 with the
+machine's, the small-kernel check 28 of 28 tests. On aarch64
+`KERNEL_FEATURES=all build.sh` found the 24 lines too.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

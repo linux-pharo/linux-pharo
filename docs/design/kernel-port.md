@@ -588,6 +588,46 @@ Different from a linker script:
   [Input on the console](#input-on-the-console).
 - There is no block device.
 
+### Copying memory
+
+`memcpy`, `memmove` and `memset` have no body in the kernel.
+`include/asm/string.h` defines `__HAVE_ARCH_MEMCPY` and its two siblings
+and declares the functions, so `lib/string.c` leaves its own out, and a
+call becomes a message to the image like a call of a function of
+`asm/host.h`. The image answers with block operations on the memory
+(`fn_memcpy:_:_:` and the others, methods of `L2PMachine` in the package
+LinuxPharo-Machine). The C library leaves the same three to the
+machine, and both kinds of program inherit the same methods.
+
+- **The answers are those of the C functions**: the destination; a length
+  of 0 touches nothing, wherever the addresses point; `memset` writes the
+  low byte of its value. Lengths are unsigned.
+- **`memmove`.** The VM's copy (primitive 105) goes upwards byte by byte,
+  which is right for overlapping ranges only when the bytes move down.
+  Bytes that move up onto themselves are first copied out of the memory.
+- **A range that ends outside of the memory** stops the machine with an
+  error before anything is written. The C loops wrote up to the last byte
+  first.
+- **Short lengths.** A copy of one byte already costs no more than the C
+  loop did, because the call was there before and the copy is one more.
+  Only `memset` needed care: Pharo's way to fill a range is a series of
+  copies that double. Up to 64 zeros are one copy of a constant instead,
+  and up to 12 other bytes are written one by one. Between 2 and 32 bytes
+  of another value can still take a little longer than in C, and the
+  kernel hardly asks for that.
+- **Constant lengths.** clang turns a copied structure into loads and
+  stores or into its own copy operation, which the translator writes in
+  place. A `memcpy` that the source calls by name stays a call, whatever
+  its length, because the kernel is compiled with `-ffreestanding`.
+- `strlen`, `memcmp` and the other loops of `lib/string.c` stay as they
+  are. The VM has no primitive that looks for a byte or compares ranges in
+  the middle of an object, and a loop written in Pharo still goes byte by
+  byte (`strlen`: 9.5 ns a byte against 13.8 for the translated one, on a
+  busy machine).
+
+What it changed is in
+[measurements](../measurements.md#copying-in-blocks).
+
 ### What differs from the design
 
 | Design | As built | Why |
@@ -615,6 +655,7 @@ Different from a linker script:
 |---|---|
 | `Kconfig`, `Kconfig.debug`, `Makefile`, `Kbuild`, `configs/tiny.config` | The configuration and the bitcode build |
 | `include/asm/host.h` | Every function the kernel asks of the image, with what each promises: console output and input, command line, memory size, initrd, tasks, interrupts, clock and timer, idle, loading and entering a program, halt and panic |
+| `include/asm/string.h` | The three functions that move memory, declared and [left to the image](#copying-memory) |
 | `include/asm/current.h`, `irqflags.h` | The running task, a variable; the interrupt flag, three host calls |
 | `include/asm/page.h`, `pgtable.h`, `processor.h`, `ptrace.h`, `thread_info.h`, `elf.h`, `mmu_context.h`, `setup.h`, `unistd.h`, `vmalloc.h` | What asm-generic does not provide; the other headers are `generic-y` |
 | `include/uapi/asm/` | `byteorder.h`, `posix_types.h`, `ptrace.h`, `sigcontext.h`, `unistd.h` (the generic system call table) |

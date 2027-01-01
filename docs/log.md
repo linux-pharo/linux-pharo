@@ -877,3 +877,13 @@ the tag `v7.4`.
   timers nothing armed it again after its interrupt. The table and a
   recommendation are in
   [kernel-features.md](design/kernel-features.md).
+- **Memory is copied in blocks** (2027-01-01). The kernel and the C library
+  ran the byte loops of their generic `memcpy`, `memmove` and `memset`.
+  Both now leave the three functions undefined and the machine answers
+  them with the VM's block copy
+  ([kernel-port.md](design/kernel-port.md#copying-memory)). The concern was
+  short copies: half of the calls a shell loop makes copy nothing or one
+  byte. They cost no more than before. What did cost more was Pharo's
+  `from:to:put:` for short fills, which is why short runs of zeros are
+  copied from a constant.
+  [Measurements](measurements.md#copying-in-blocks).
