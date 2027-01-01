@@ -14,6 +14,8 @@
 #   CLANG     the compiler (default: clang). It needs the wasm32 target.
 #   HOSTCC    a compiler for the build's own tools (default: cc)
 #   LLVM_AR, LLVM_LINK  (default: llvm-ar, llvm-link)
+#   FRAGMENTS files with options to put on top of that configuration,
+#             separated by spaces (default: none)
 #   JOBS      parallel jobs (default: the number of CPUs)
 set -eu
 [ $# -eq 3 ] || { echo "usage: $0 BUSYBOX MUSL OUT" >&2; exit 2; }
@@ -30,7 +32,8 @@ run() {
 
 if [ ! -e "$BUILD/.config" ]; then
 	run allnoconfig > "$OUT/config.log" 2>&1
-	while IFS= read -r line; do
+	# The list is split at its spaces.
+	cat "$HERE/busybox.config" ${FRAGMENTS:-} | while IFS= read -r line; do
 		case "$line" in
 			CONFIG_*=*) key=${line%%=*} ;;
 			'# CONFIG_'*' is not set') key=${line#\# }; key=${key%% *} ;;
@@ -38,7 +41,7 @@ if [ ! -e "$BUILD/.config" ]; then
 		esac
 		sed -i "/^# $key is not set\$/d;/^$key=/d" "$BUILD/.config"
 		echo "$line" >> "$BUILD/.config"
-	done < "$HERE/busybox.config"
+	done
 	yes "" | run oldconfig >> "$OUT/config.log" 2>&1
 fi
 
@@ -77,7 +80,7 @@ cp "$BUILD/busybox.links" "$OUT/busybox.links"
 # Every object that is bitcode: the build's own tools and a few assembly
 # files for other machines are not. built-in.o repeats what it was joined from.
 objects=$(find "$BUILD" -name '*.o' ! -name built-in.o | sort | while read -r object; do
-	[ "$(head -c 2 "$object" | tr -d '\0')" = BC ] && echo "$object"
+	if [ "$(head -c 2 "$object" | tr -d '\0')" = BC ]; then echo "$object"; fi
 done)
 [ -n "$objects" ] || { echo "busybox compiled nothing; see $OUT/make.log" >&2; exit 1; }
 # shellcheck disable=SC2086
