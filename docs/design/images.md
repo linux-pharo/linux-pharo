@@ -7,11 +7,11 @@ The two images are a working plan
 ([decision 0003](../decisions/0003-two-images.md)), and so is the file
 between them ([decision 0016](../decisions/0016-the-method-file.md)). The
 writer and the loader of that file exist in llvm2pharo, and **the kernel
-boots in Pharo's minimal image**: its console is the same there, line for
-line, as in the image that translated it, up to the search for an init.
-What is still missing for the kernel that runs an init is listed under
-"What the run image cannot do yet". The check in CI still boots in the tool
-image.
+boots in Pharo's minimal image and runs its programs there**: an init, the
+programs it starts and the shell of busybox, all of them loaded from method
+files, with no translator, no FFI and no LLVM in the image
+([below](#an-init-and-a-shell-in-the-run-image)). The check in CI boots
+both ways, in the tool image and in the run image.
 
 ## Two images
 
@@ -63,16 +63,24 @@ numbers in its header, its literals and its bytes. In the tool image, every
 method it makes is equal to the one that was written (header, literals,
 bytecode), which is a test.
 
-The same format is meant to serve two more purposes, neither of which
-exists:
+A file is of one of two kinds, named in its header:
 
-- **The executable format for user programs**
-  ([decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md)).
-  A file as it is today is a whole program at fixed addresses (kind 0 in
-  the header). An executable needs its data placed when it is loaded; kind 1
-  is set aside for that.
-- **The output of an LLVM backend,** if one is ever written
-  ([decision 0002](../decisions/0002-llvm-backend-later.md)).
+- **Kind 0, a whole program at fixed addresses**, with a linear memory of
+  its own. The kernel is one.
+- **Kind 1, a program whose data is placed when it is loaded**: the
+  executable format for user programs
+  ([decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md),
+  [decision 0021](../decisions/0021-programs-as-method-files.md)). Its
+  methods hold no address of the program's variables; they add a base that
+  every running copy has for itself. The header says how large the data
+  is, what alignment it needs and where it was laid out, and one more
+  section lists the words of the data that hold addresses, which whoever
+  places the data adjusts. One class made from such a file serves every
+  process that runs the program.
+
+The same format is meant to serve one more purpose, which does not exist:
+**the output of an LLVM backend,** if one is ever written
+([decision 0002](../decisions/0002-llvm-backend-later.md)).
 
 The kernel's boot has both forms. A boot script makes a machine class and
 sends it `new`, a command line and `boot`; where the class comes from is
@@ -82,6 +90,7 @@ the only difference:
 tools/boot/boot.sh BUILD "command line"        # translate in the tool image, boot there
 tools/boot/run-image.sh BUILD vmlinux.image    # translate once, write the method file, load it into the minimal image
 tools/boot/run.sh vmlinux.image "command line" # boot the saved image: no translator, no LLVM, no FFI
+METHOD_FILES=1 ./build.sh boot                 # all of it: the programs as method files too, booted in the run image, checked
 ```
 
 `run-image.sh` loads the classes of [`src/`](../../src) into the minimal
@@ -177,24 +186,19 @@ small program in bitcode. Same machine, same way of measuring.
   13.7 MB; translating took 18.7 s, writing the file 0.15 s, loading it
   0.84 to 1.14 s. `run-image.sh` did all of it in 23.7 s.
 
-## What the run image cannot do yet
+## What the run image cannot do
 
-- **Start a user program.** The kernel that runs an init
-  ([user-space.md](user-space.md)) hands the bytes of an executable to the
-  image, and the image translates them from bitcode when the program is
-  started. A run image has no translator, and the boot ends there (above).
-  Programs have to arrive as method files as well, placed where the kernel
-  puts their variables; kind 1 of the format is set aside for that and
-  nothing of it is written
-  ([0021](../decisions/0021-programs-as-method-files.md) says how).
-  Until then the kernel with an init boots only in the tool image, and so
-  does CI.
-- **Be made by `build.sh`.** The scripts are in `tools/boot`; the build at
-  the root of the repository and the workflow that checks the boot do not
-  call them.
+- **Run bitcode.** A program that arrives as bitcode is not a program
+  there: the image says so and `execve` fails with `ENOEXEC`, as for any
+  unknown file. Programs are made into method files where the translator
+  is ([`tools/user/method-files.sh`](../../tools/user/method-files.sh)).
 
-Two things stopped it before and do not any more. Storing a 64-bit value
-beyond the SmallInteger range failed, because the VM's primitives for it
+Four things stopped it before and do not any more. It could not start a
+user program: the image translated executables from bitcode when they were
+started, and the run image has no translator. Executables are method files
+now ([0021](../decisions/0021-programs-as-method-files.md)). It was not
+made by `build.sh`, which now makes and boots it with `METHOD_FILES=1`.
+Storing a 64-bit value beyond the SmallInteger range failed, because the VM's primitives for it
 refuse such a value and Pharo's fallback goes through the FFI, which the
 minimal image lacks: 15,949 of the 17,000 calls of the `lib/` check
 answered like the reference. The runtime now brings a store of its own for

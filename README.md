@@ -54,6 +54,17 @@ Works today:
   needed, and it can count what a set of bitcode files needs and what of
   that is still missing, which is how the next thing to implement is chosen.
   Its README has the current details.
+- The kernel and its programs also run without the translator. They are
+  translated once and written to method files, and Pharo's minimal image
+  (14 MB with the kernel in it; no FFI, nothing of LLVM) loads the kernel's
+  and boots it: the init, the programs it starts and the busybox shell are
+  loaded from their method files when the kernel starts them
+  (`METHOD_FILES=1 ./build.sh boot`,
+  [images](docs/design/images.md)). A program is one class, and every
+  process that runs it is an instance of that class: its methods take the
+  addresses of the program's variables from the process, so starting a
+  program again, at whatever address, translates and loads nothing
+  ([decision 0021](docs/decisions/0021-programs-as-method-files.md)).
 - Real kernel code runs as Pharo methods: nineteen files of the kernel's
   `lib/` (strings, sorting, number parsing, `vsnprintf`, CRCs, 64-bit
   division, bitmaps; 262 functions), compiled by an unpatched clang without
@@ -82,8 +93,6 @@ Does not work yet:
   WebAssembly reference.
 - Any VM instruction for the kernel. The VM changes so far are a limit
   constant and a fix in the JIT.
-- The file format for translated methods and the image that runs the kernel:
-  today the kernel is translated again at every boot.
 
 The order of the work and the check that ends each stage are in
 [docs/design/plan.md](docs/design/plan.md).

@@ -56,14 +56,23 @@ The choice of executable format and its reasons are in
 
 | Linux | In the image |
 |---|---|
-| A program (its text) | A class; the program's C functions are its methods. A subclass of `LPUserProgram` |
-| A thread of a process | An instance of that class. It holds its own stack pointer |
+| A program (its text) | A class; the program's C functions are its methods. A subclass of `LPUserProgram`. One class for a file, however many processes run it |
+| A thread of a process | An instance of that class. It holds its own stack pointer, and the base of the process's variables |
 | The kernel | One object, the kernel machine. Its methods are the kernel's C functions |
 | A system call | A message from the instance to the kernel object |
 | Memory of all processes and of the kernel | One `ByteArray`, shared |
 
 Code is not in memory, so a program's "text segment" has no address. What
 the kernel allocates for a process is its variables and its stack.
+
+The methods of a program hold no address of its variables. Where a C
+function names a variable, its method adds the base of the process, an
+instance variable, to the address the variable was laid out at
+([0021](../decisions/0021-programs-as-method-files.md)). That is what lets
+one class serve every process of a program, wherever the kernel put its
+variables: a shell and the three commands it has started are four
+instances of the class of busybox. Pointers the program computes are plain
+addresses, and function pointers are numbers in the program's own table.
 
 ## Compiling a program
 
@@ -80,6 +89,15 @@ Several files are joined with `llvm-link`. There is no linker: a function
 the program declares and nothing defines is not an error of the build. It
 becomes a message to the program's own instance, and the three functions
 below are answered there.
+
+That bitcode is an executable where the image holds the translator, which
+translates it the first time the kernel starts it. For an image that only
+runs, [`tools/user/method-files.sh`](../../tools/user/method-files.sh)
+translates it ahead of time and writes a method file of the same name: the
+program as finished methods, with the room its variables need and the list
+of the words in them that hold addresses
+([images.md](images.md#the-method-file)). The kernel does not tell the two
+apart; the image does, by the first four bytes.
 
 ## The C library
 
@@ -218,23 +236,25 @@ What `execve` does, in `arch/pharo/kernel/binfmt.c` and the image:
    (`pharo_host_exec_probe`). The image answers whether it can load a file
    that starts like this. If not, `execve` goes on to the next format.
 2. The loader reads the whole file and hands it over
-   (`pharo_host_exec_load`). The image reads the program, unless it has
-   read the same bytes before, and answers a handle, and the size and
-   alignment of the program's variables. The handle names this loading,
+   (`pharo_host_exec_load`). The image makes the program's class, unless
+   it has seen the same bytes before: it loads a method file, or translates
+   bitcode. It answers a handle, and the size and alignment of the
+   program's variables. The handle names this loading,
    not the file: loading the same file again gives another one.
 3. The old program is given up (`begin_new_exec`). From here on a failure
    kills the process.
 4. The loader allocates the variables and the stack, and tells the image
-   where the variables are (`pharo_host_exec_place`). The image finds or
-   makes the class for that address (today the translated methods hold
-   absolute addresses, so a class serves one address) and writes the
-   variables' initial contents there.
+   where the variables are (`pharo_host_exec_place`). The image writes the
+   variables' initial contents there and adds the address to the words in
+   them that hold addresses of variables, which the class lists. Nothing
+   is translated or loaded for an address that is new.
 5. The loader writes the arguments to the top of the stack and records the
    handle and the stack pointer (`start_thread`).
 6. On the way out of the system call, the kernel asks the image to enter
    the program (`pharo_host_enter_user`). The image forgets the handle,
    drops everything the task was running, makes an instance of the class
-   with that stack pointer, and calls `_start`.
+   with that stack pointer and the base of the variables, and calls
+   `_start`.
 
 In the image this is `LPProgramLoader` and an extension of
 `LPKernelMachine` ([src/LinuxPharo-User](../../src/LinuxPharo-User)). When
@@ -373,7 +393,7 @@ Added to the services in
 |---|---|
 | `pharo_host_exec_probe(head, len)` | Can a file that starts like this be loaded? Looks at the first four bytes |
 | `pharo_host_exec_load(file, size, info)` | Find or make the program's class; answer a handle, and the size and alignment of its variables |
-| `pharo_host_exec_place(handle, address)` | Write the variables' initial contents at the address the kernel allocated |
+| `pharo_host_exec_place(handle, address)` | Write the variables' initial contents at the address the kernel allocated, and adjust the addresses in them |
 | `pharo_host_enter_user(handle, sp)` | Drop what the task was running, make an instance, call `_start`. Does not return |
 | `pharo_host_task_clone(entry, arg, stack_top)` | A task with a copy of the calls the running program is in. When first run it calls `entry(arg)`, and the copy goes on with the answer as the result of its system call |
 
@@ -385,8 +405,9 @@ user code for a task that did not come through a system call.
 
 ## Open
 
-- The executable kind of the method file, and code that does not depend on
-  where the variables are
+- When the class of a program is dropped. The image keeps one for every
+  file it has loaded, by the file's bytes, and compares the whole file at
+  every `execve`
   ([0017](../decisions/0017-executables-are-loaded-by-the-image.md)).
 - What `__pharo_setjmp` remembered is kept until the same buffer is used
   again; a program that fills ever new buffers makes the list grow.

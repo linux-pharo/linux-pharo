@@ -84,10 +84,12 @@ a class serves one process.
   ([0005](0005-borrow-the-wasm32-triple.md)) is already an executable.
   Built as proposed, with bitcode only, it ran: on 2027-01-01 the kernel
   started a small `/init` from its initramfs
-  ([user-space.md](../design/user-space.md)). What was built differs from
-  the text above in one place: until code is independent of where the
-  variables are, the image keeps one class per file and address, and a
-  program started again at another address is translated again.
+  ([user-space.md](../design/user-space.md)). What was built then
+  differed from the text above in one place: the image kept one class per
+  file and address, and a program started again at another address was
+  translated again. That is gone since
+  [0021](0021-programs-as-method-files.md) was built: one class per file,
+  and the method file's kind 1 exists.
 - **busybox needs the shared class.** A shell starts the same binary again
   for almost every command. With addresses written into methods, every
   start would build some thousand methods again and run them cold; with
@@ -163,8 +165,8 @@ a class serves one process.
 
 ## Open
 
-- The executable kind of the method file: the name and layout of its
-  relocation section ([decision 0016](0016-the-method-file.md) reserves kind 1).
+- ~~The executable kind of the method file~~: built, see
+  [0021](0021-programs-as-method-files.md).
 - How the image identifies a file it has loaded before without reading all
   of it (a hash in the header of a method file would do; bitcode has none).
 - When a cached class is dropped.

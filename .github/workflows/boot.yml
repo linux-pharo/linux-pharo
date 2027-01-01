@@ -1,7 +1,10 @@
 # Build the kernel for ARCH=pharo and start it inside a Pharo image, on
 # x86_64 and on arm64, with the versions that versions.lock names. The run
 # passes when the boot log contains every line of
-# tools/boot/expected-lines.txt; the log is kept as an artifact.
+# tools/boot/expected-lines.txt; the log is kept as an artifact. The boot
+# is made twice: in the image that translates, with the programs as
+# bitcode, and in Pharo's minimal image, with the kernel and the programs
+# as method files and no translator.
 name: boot
 
 on:
@@ -59,6 +62,9 @@ jobs:
       - name: Boot it in Pharo and check the log
         run: ./build.sh boot
 
+      - name: Boot it in the run image, from method files, and check the log
+        run: METHOD_FILES=1 ./build.sh boot
+
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -66,5 +72,7 @@ jobs:
           name: boot-${{ matrix.runner }}
           path: |
             work/boot.log
+            work/run-boot.log
+            work/run-image.log
             work/build.log
           if-no-files-found: warn

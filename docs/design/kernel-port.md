@@ -199,9 +199,11 @@ In stages:
 The executable format is the translator's method file
 ([images.md](images.md)). Programs are translated at build time and put into
 the initramfs. At `execve`, the kernel calls "load an executable"; the loader
-in the run image builds the methods and places the program's globals in free
-linear memory. Addresses are assigned at that moment, so position-independent
-code is not needed, and the run image needs neither the translator nor LLVM.
+in the run image builds the methods once for a file and places the program's
+globals in free linear memory for every process. The methods take the address
+of the globals from the process, so the same methods serve wherever the
+globals are ([0021](../decisions/0021-programs-as-method-files.md)), and the
+run image needs neither the translator nor LLVM.
 
 Why not an existing format: ELF requires an MMU (`BINFMT_ELF` has
 `depends on MMU` in

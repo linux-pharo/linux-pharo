@@ -35,7 +35,7 @@ here by [0010](0010-documentation-lives-here.md).
 | [0018 fork without an MMU](0018-fork-without-an-mmu.md) | Working plan |
 | [0019 Memory access: the VM knows which object is the memory](0019-the-vm-knows-the-linear-memory.md) | Working plan |
 | [0020 A function stops at the instruction that cannot be translated; floating point waits](0020-stop-at-the-instruction-floating-point-waits.md) | Accepted |
-| [0021 User programs as method files: the base is added where a variable is used](0021-programs-as-method-files.md) | Working plan |
+| [0021 User programs as method files: the base is added where a variable is used](0021-programs-as-method-files.md) | Working plan, built |
 
 ## Not decided yet
 

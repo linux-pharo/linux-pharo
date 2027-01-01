@@ -1,7 +1,7 @@
 # 0021 User programs as method files: the base is added where a variable is used
 
 - Date: 2027-01-01
-- Status: Working plan, option 1
+- Status: Working plan, option 1; built on 2027-01-01 ([below](#what-was-built))
 - Decided by: two independent reviews that agreed (the maintainer delegates
   choices of this kind to them); proposed when the kernel first booted in
   the run image and stopped at its init
@@ -172,6 +172,54 @@ Two precautions belong to the first step:
   that the list missed then stops the program, where it would otherwise
   read the wrong place and say nothing.
 
+## What was built
+
+All three steps, on 2027-01-01, in llvm2pharo and in
+[src/LinuxPharo-User](../../src/LinuxPharo-User).
+
+- **The translator.** `L2PModuleCompiler>>relativeData:` makes a program
+  that can be placed. The base is the fourth instance variable of the
+  machine, `dataBase`, and a method that names a variable pushes it, pushes
+  the address the variable was laid out at, and adds. A constant that is a
+  difference of two addresses holds the base no times and stays a number.
+  Without the setting nothing changes: the kernel has its memory to itself
+  and is translated as before. Its method file, 7,465 functions, is the
+  same file byte for byte with the translator of before and of after.
+- **The addresses in the data.** The class lists the 32-bit words of the
+  initial data that hold an address of a variable, and
+  `L2PMachine class>>placeDataIn:at:` copies the data to where it is told
+  and adds to each of those words how far the data moved. busybox has 49
+  such words in 27 kB of data, `hello` has 2.
+- **One class per file.** `LPProgramLoader` keeps a class by the bytes of
+  the file, and a process is an instance with its own base. The kernel's
+  side did not change.
+- **Kind 1 of the method file.** The header says how large the data is,
+  what alignment it needs and where it was laid out; a section `RELO`
+  lists the words that hold addresses. The loader refuses a list that
+  points outside the data. The version of the format stayed 1, and files
+  of kind 0 are written and read as before.
+- **The build.** [`tools/user/method-files.sh`](../../tools/user/method-files.sh)
+  turns executables into method files, and `METHOD_FILES=1` packs the
+  initramfs with them and boots in the run image
+  ([images.md](../design/images.md#an-init-and-a-shell-in-the-run-image)).
+
+The two precautions:
+
+- **How deep a call stacks.** Counted on two builds of busybox 1.38.0 (701
+  and 671 functions): no function stopped fitting into a method, one more
+  method takes the large frame, and the bytecode grew by 1.1% (236,268 to
+  238,975 bytes). No function adds the base once at its start; none had to.
+- **A forgotten base shows.** The tool's tests lay both test programs out
+  at 1 GiB, an address that the memories of the tests do not have, and run
+  two machines of one class in one memory, their variables at 64 KiB and
+  at 288 KiB, each making every call of the reference in turn. The same
+  goes through a method file of kind 1. Under the kernel a program is
+  laid out from 0, so there a forgotten base would read low memory and
+  not stop; the check is in the tests, not in the running system.
+
+What it changed is in
+[measurements](../measurements.md#programs-as-method-files).
+
 ## If it does not work out
 
 - If the addition at each use costs much more in some program that
@@ -186,9 +234,9 @@ Two precautions belong to the first step:
 
 ## Open
 
-- How often a shell session starts a program at an address that was not
-  used before, and how large busybox is once it holds the commands that
-  are wanted. Both decide how much options 2 and 3 cost; neither was
-  counted.
-- A loop that reads globals and does nothing else was not timed; the
-  two programs that were are ordinary code.
+- How large busybox is once it holds the commands that are wanted.
+- Under the kernel a program is laid out from 0. Laying it out at an
+  address the kernel's memory does not have, as the tests do, would make a
+  forgotten base stop the program there as well; it was not tried.
+- The class of a program is found by comparing the whole file at every
+  `execve` (0017).

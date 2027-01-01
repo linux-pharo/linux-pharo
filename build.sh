@@ -30,6 +30,13 @@
 #   INPUT         a file whose bytes are typed on the kernel's console
 #                 (default, with the initramfs built here: what /echo
 #                 and the shell read, tools/user/typed.txt)
+#   METHOD_FILES  when set to 1, boot in the run image instead of the image
+#                 that translates: the kernel and every program of the
+#                 initramfs are translated once and written to method
+#                 files, Pharo's minimal image loads the kernel's
+#                 (tools/boot/run-image.sh), and the boot (tools/boot/run.sh)
+#                 has no translator, no FFI and no LLVM. The same lines
+#                 are expected. The log is WORK/run-boot.log
 #   KERNEL_FEATURES  build and boot a kernel with more turned on: "all", or
 #                 names of experiments/kernel-features/fragments joined by
 #                 "+" (default: none). It gets a directory of its own,
@@ -254,9 +261,11 @@ make_initrd() {
 	CLANG=$(llvm_tool clang) HOSTCC=gcc LLVM_AR=$(llvm_tool llvm-ar) LLVM_LINK=$(llvm_tool llvm-link) \
 		"$HERE/tools/user/busybox.sh" "$BUSYBOX_SRC" "$WORK/libc" "$WORK/busybox" > /dev/null || stop "busybox did not build"
 	echo "built busybox in $(( $(date +%s) - started )) s"
-	CLANG=$(llvm_tool clang) HOSTCC=gcc LINUX=$LINUX_SRC MUSL=$WORK/libc BUSYBOX=$WORK/busybox "$HERE/tools/user/build.sh" "$WORK/user" > /dev/null ||
+	user=$WORK/user${METHOD_FILES:+-method-files}
+	CLANG=$(llvm_tool clang) HOSTCC=gcc LINUX=$LINUX_SRC MUSL=$WORK/libc BUSYBOX=$WORK/busybox METHOD_FILES=${METHOD_FILES:-} \
+		"$HERE/tools/user/build.sh" "$user" > /dev/null ||
 		stop "the programs of the initramfs did not build"
-	INITRD=$WORK/user/initramfs.cpio
+	INITRD=$user/initramfs.cpio
 	# Typed ahead, so that the run needs nobody at the keyboard.
 	INPUT=${INPUT:-$HERE/tools/user/typed.txt}
 }
@@ -272,19 +281,28 @@ boot() {
 	# The boot's own exit status is not judged: until the
 	# kernel boots to the end it stops with an error at some point, and
 	# what counts is how far it got.
-	timeout "${BOOT_TIMEOUT:-600}" "$HERE/tools/boot/boot.sh" "$BUILD" 2>&1 | tee "$WORK/boot.log" || true
+	log=$WORK/boot.log
+	if [ "${METHOD_FILES:-}" = 1 ]; then
+		log=$WORK/run-boot.log
+		echo "making the run image; the output is in $WORK/run-image.log"
+		"$HERE/tools/boot/run-image.sh" "$BUILD" "$WORK/run/vmlinux.image" > "$WORK/run-image.log" 2>&1 ||
+			stop "the run image could not be made"
+		timeout "${BOOT_TIMEOUT:-600}" "$HERE/tools/boot/run.sh" "$WORK/run/vmlinux.image" 2>&1 | tee "$log" || true
+	else
+		timeout "${BOOT_TIMEOUT:-600}" "$HERE/tools/boot/boot.sh" "$BUILD" 2>&1 | tee "$log" || true
+	fi
 	echo
 	failed=0
 	while IFS= read -r line; do
 		case "$line" in '' | '#'*) continue ;; esac
-		if grep -q -F -e "$line" "$WORK/boot.log"; then
+		if grep -q -F -e "$line" "$log"; then
 			echo "found:   $line"
 		else
 			echo "MISSING: $line"
 			failed=1
 		fi
 	done < "$HERE/tools/boot/expected-lines.txt"
-	echo "the boot log is $WORK/boot.log"
+	echo "the boot log is $log"
 	return $failed
 }
 

@@ -104,7 +104,11 @@ and the loader both use. The shape of images and what was measured is in
   thing to distribute; an image made from it is a cache for one kind of VM.
 - A file of kind 0 is a whole program at fixed addresses. An executable for
   user space needs its data placed at load time; kind 1 is set aside for
-  that and is not designed here.
+  that and is not designed here. It was designed and built later
+  ([0021](0021-programs-as-method-files.md)): the header also says how
+  large the data is, what alignment it needs and where it was laid out,
+  and a section `RELO` lists the words of the data that hold addresses.
+  Files of kind 0 did not change.
 
 ## When to turn back
 

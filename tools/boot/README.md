@@ -60,9 +60,14 @@ only when it is called. The loader of method files would stop before the
 boot; `run-image.sh` tells it not to, and both boots print the names of
 such functions before they call `start_kernel`.
 
-A kernel that starts a user program cannot do so in the run image yet: the
-image translates the program from bitcode, and the run image has no
-translator ([images.md](../../docs/design/images.md#what-the-run-image-cannot-do-yet)).
+The run image cannot translate, so the programs of its initramfs have to be
+method files as well: `METHOD_FILES=1` of
+[`tools/user/build.sh`](../user/build.sh) packs them that way, and
+`INPUT` of `run.sh` types on the console as it does for `boot.sh`. With
+that the run image starts `/init`, the programs and the shell
+([images.md](../../docs/design/images.md#an-init-and-a-shell-in-the-run-image)).
+`METHOD_FILES=1 ./build.sh boot` at the root does both steps and checks
+the same lines.
 
 [`build.sh`](../../build.sh) at the root of the repository does all of it
 with the versions of `versions.lock` and then checks the boot log:
