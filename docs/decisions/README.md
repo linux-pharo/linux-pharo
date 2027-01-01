@@ -30,9 +30,9 @@ here by [0010](0010-documentation-lives-here.md).
 | [0013 What spans repositories lives in the entry repository](0013-shared-tooling-lives-in-the-entry-repository.md) | Decided |
 | [0014 Where heavy work runs](0014-where-heavy-work-runs.md) | Decided |
 | [0015 arch/pharo starts from mainline, not from Linux/Wasm](0015-arch-pharo-starts-from-mainline.md) | Decided |
-| [0016 The method file: final bytecode, the portable encoding always there](0016-the-method-file.md) | Working plan |
-| [0017 Executables: the kernel asks the image to load them](0017-executables-are-loaded-by-the-image.md) | Proposed |
-| [0018 fork without an MMU](0018-fork-without-an-mmu.md) | Working plan |
+| [0016 The method file: final bytecode, the portable encoding always there](0016-the-method-file.md) | Working plan, built |
+| [0017 Executables: the kernel asks the image to load them](0017-executables-are-loaded-by-the-image.md) | Proposed, built |
+| [0018 fork without an MMU](0018-fork-without-an-mmu.md) | Replaced by 0025 |
 | [0019 Memory access: the memory is the receiver's](0019-the-vm-knows-the-linear-memory.md) | Working plan, rewritten: no registration with the VM |
 | [0020 A function stops at the instruction that cannot be translated; floating point waits](0020-stop-at-the-instruction-floating-point-waits.md) | Accepted |
 | [0021 User programs as method files: the base is added where a variable is used](0021-programs-as-method-files.md) | Working plan, built |
@@ -46,5 +46,5 @@ record when it is made.
 | Question | Options | Current recommendation | Needed by |
 |---|---|---|---|
 | The license of the Pharo side | MIT / GPL-2.0-only | MIT ([0008](0008-four-repositories.md)) | Repositories are created as MIT until decided |
-| Whether to add an LLVM backend | No / a thin one on top of the translator | Ask again when the kernel runs ([0002](0002-llvm-backend-later.md)) | After the kernel runs |
-| Whether to propose any of this upstream (LKML, Pharo) | No, it stays a fork / show it eventually | Ask again when the kernel runs | After the kernel runs |
+| Whether to add an LLVM backend | No / a thin one on top of the translator | None yet ([0002](0002-llvm-backend-later.md)) | Can be asked now: the kernel runs |
+| Whether to propose the port itself upstream (LKML) | No, it stays a fork / show it eventually | None yet. Repairs of the VM are sent to Pharo already ([list](../design/vm-changes.md#what-is-on-the-branch)) | Can be asked now: the kernel runs |

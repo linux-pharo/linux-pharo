@@ -131,6 +131,10 @@ these machines can show.
 
 ## Fork
 
+(This section was written for the plan of 0018. It was replaced by
+[0025](0025-a-memory-of-its-own-for-every-process.md): every process has a
+memory of its own, and the base is the same number in all of them.)
+
 [0018](0018-fork-without-an-mmu.md) is now a working plan: a `fork` copies
 the memory of the process and the two copies are exchanged at the switch,
 so that a child runs at the addresses of its parent. A parent and its

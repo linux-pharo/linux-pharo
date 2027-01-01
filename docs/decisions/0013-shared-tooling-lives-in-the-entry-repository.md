@@ -1,7 +1,8 @@
 # 0013 What spans repositories lives in the entry repository
 
 - Date: 2026-12-31
-- Status: Decided (the layout below is the plan; `docs/` and `site/` exist)
+- Status: Decided. All of the layout below exists except `patches/`, which was
+  not needed
 - Decided by: maintainer
 
 ## Context
@@ -33,7 +34,7 @@ CI of `llvm2pharo` and of `pharo-vm` never fetches the entry repository.
 | `site/` | The documentation site built from `docs/` (Astro with Starlight) |
 | `tools/<job>/` | One directory per job that involves several repositories, named after the job (`kernel-bitcode`, `census`), not after where it runs |
 | `checks/` | Comparisons that need the kernel's sources, such as kernel `lib/` code against its reference run |
-| `patches/<project>/` | Patches for other projects (musl, busybox) |
+| `patches/<project>/` | Patches for other projects. None so far: musl is a fork, busybox is unchanged |
 | `experiments/` | Trials that are kept for the record |
 | `build.sh`, `versions.lock` | Fetch, build and run everything; the combination that worked ([0008](0008-four-repositories.md)) |
 
@@ -80,9 +81,9 @@ entry repository and names the version to build.
 
 ## What this costs
 
-The entry repository is no longer documentation only: it will have a site
-build and scripts with their own dependencies. They stay in their own
-directories so that reading `docs/` on GitHub needs none of them.
+The entry repository is not documentation only: it has a site build and
+scripts with their own dependencies. They stay in their own directories so
+that reading `docs/` on GitHub needs none of them.
 
 ## When to turn back
 

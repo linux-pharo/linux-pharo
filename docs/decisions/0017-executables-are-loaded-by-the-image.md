@@ -1,7 +1,8 @@
 # 0017 Executables: the kernel asks the image to load them
 
 - Date: 2027-01-01
-- Status: Proposed
+- Status: Proposed; built, with the method file of
+  [0021](0021-programs-as-method-files.md)
 - Decided by: not decided; proposed while preparing the "a small init runs"
   stage ([plan](../design/plan.md))
 

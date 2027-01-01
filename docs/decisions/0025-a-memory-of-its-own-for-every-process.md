@@ -331,7 +331,7 @@ in the image; nothing else depends on them yet.
 
 - A wrong address inside of the process's own memory, the null pointer
   first of all, is not noticed when the program itself uses it
-  ([below](#errors-in-a-programs-own-code)).
+  ([above](#errors-in-a-programs-own-code)).
 - What a process costs that grows far: growing copies the memory into a
   new `ByteArray`, half as large again each time, and a new `ByteArray` is
   what is expensive. 32 MiB in pieces of 64 KiB took 0.1 s, and TinyCC

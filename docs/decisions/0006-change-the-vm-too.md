@@ -53,12 +53,13 @@ is [0007](0007-pharo-vm-fork-rebased-branch.md).
 
 ## Open
 
-The order of the additions. The recommendation is: first a limit constant
-(the smallest change, to settle how a change is built, tested and measured),
-then memory access (given up in the form planned: [0019](0019-the-vm-knows-the-linear-memory.md)), then
-the 64-bit instructions and multiplication. Inline arithmetic between two
-variables in the JIT stood second for a while; it was measured on a changed
-VM and not taken ([experiment](../../experiments/jit-inline-add.md)).
+The order of the additions. The limits are raised
+([list](../design/vm-changes.md#what-is-on-the-branch)). No instruction has
+been added. Open is what comes next: memory access (given up in the form
+planned: [0019](0019-the-vm-knows-the-linear-memory.md)), or the 64-bit
+instructions and multiplication. Inline arithmetic between two variables in
+the JIT was measured on a changed VM and is not taken
+([experiment](../../experiments/jit-inline-add.md)).
 
 ## When to turn back
 

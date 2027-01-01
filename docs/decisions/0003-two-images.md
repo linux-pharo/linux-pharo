@@ -1,8 +1,8 @@
 # 0003 Two images: one for the tool, one to run
 
 - Date: 2026-12-31
-- Status: Working plan (the maintainer asked for it to proceed; the file format
-  between the two images is not designed yet)
+- Status: Working plan, built. The file between the two images is
+  [0016](0016-the-method-file.md)
 
 ## Context
 

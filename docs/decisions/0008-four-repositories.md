@@ -89,6 +89,18 @@ Repositories that may be added: `.github` (the organization profile),
 `llvm-project` (only if a backend is written,
 [0002](0002-llvm-backend-later.md)), `talks`.
 
+## Since then
+
+There are more repositories than four, each made for the same reasons. musl
+became a fork, [musl-pharo](https://github.com/linux-pharo/musl-pharo),
+because its port is more than a patch. busybox needs no change, so it has
+neither a patch nor a repository. The network projects
+([mininet-pharo](https://github.com/linux-pharo/mininet-pharo),
+[gns3-pharo](https://github.com/linux-pharo/gns3-pharo),
+[p4-pharo](https://github.com/linux-pharo/p4-pharo)) work without Linux, so
+they are apart. Built VMs are in the releases of the VM fork. The list of all
+of them is in the [README](../../README.md#repositories).
+
 ## What this costs, and when to turn back
 
 A change to the boundary between the translator and the Pharo side of the

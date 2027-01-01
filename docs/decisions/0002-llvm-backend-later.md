@@ -1,8 +1,8 @@
 # 0002 An LLVM backend comes later, if at all
 
 - Date: 2026-12-31
-- Status: Working plan (the order was recommended and is being followed; whether
-  to add a backend at all is decided after the kernel runs)
+- Status: Working plan. The kernel runs, so the first step is done; whether to
+  add a backend at all is not decided
 
 ## Context
 

@@ -1,7 +1,7 @@
 # 0005 Borrow the wasm32 triple
 
 - Date: 2026-12-31
-- Status: Working plan (to be confirmed when the kernel is first compiled)
+- Status: Working plan, confirmed: the whole kernel compiles this way
 
 ## Context
 
@@ -27,8 +27,8 @@ Compile with `--target=wasm32-unknown-unknown` and read the resulting IR.
 - **Another 32-bit triple (for example riscv32 or i386).** Would bring
   machine-code inline assembly and no matching reference run.
 
-## Open
+## Since then
 
-Whether an unmodified clang can compile the whole kernel to bitcode for this
-triple has not been tried. Linux/Wasm patches the wasm linker and assembler,
-which this route does not use, but the kernel may still need its tree.
+2027-01-01: an unmodified clang 21 compiles the whole mainline kernel to
+bitcode for this triple. Neither the patched linker of Linux/Wasm nor its tree
+is needed ([0015](0015-arch-pharo-starts-from-mainline.md)).
