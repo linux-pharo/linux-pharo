@@ -8,6 +8,10 @@
 #             build/vm/pharo when LLVM2PHARO is set)
 #   INITRD    a cpio archive, not compressed, that the kernel unpacks as
 #             its root file system (default: none)
+#   CODE_SIZE the room for the JIT's machine code, as the VM's --codeSize
+#             takes it (default: 8m). The VM's own 1.25 MB is too small for a
+#             kernel and a shell: methods are thrown out and compiled again
+#             all the time.
 #
 # The image is not saved. The console, the errors and the exit status are
 # those of boot.sh.
@@ -36,4 +40,4 @@ trap 'rm -f "$script" "$script.st"' EXIT
 	echo "'$HERE/run.st' asFileReference fileIn."
 	echo "!"
 } > "$script.st"
-"$PHARO_VM" --headless "$image" --no-default-preferences st "$script.st"
+"$PHARO_VM" --codeSize="${CODE_SIZE:-8m}" --headless "$image" --no-default-preferences st "$script.st"

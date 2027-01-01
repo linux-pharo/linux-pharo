@@ -426,6 +426,22 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   and where they go; the rest of the memory starts as zeros. A caller can
   also say where a program's data and function numbers start, which loading
   user programs needed.
+- **Shorter methods were worth more than cheaper operations.** Four changes
+  to what is emitted, measured with a shell loop and a `grep` in busybox
+  under the kernel: `llvm.memset` as stores or one copy of zeros, minimum and
+  maximum as a comparison and a jump, 64-bit words compared in halves, and
+  temporaries numbered by how often they are named. The last saves only
+  bytes of bytecode, and did the most: `run_list` of the shell got below the
+  size the JIT refuses. The loop takes 230 ms of CPU from 300 on arm64, 380
+  from 550 on x86_64
+  ([measurements](measurements.md#shorter-and-cheaper-code-from-the-translator)).
+  - The large integers of the loop were thought to come from shifts by a
+    variable amount. Asking the image who sent the failing shifts gave
+    another answer: the loads of a 64-bit secret that musl's allocator
+    compares. The change to the shifts was dropped, and the comparison
+    changed.
+  - Fitting more temporaries into the frame, so that fewer functions make an
+    Array at every call, changed no time and was dropped.
 
 ## pharo-vm
 
@@ -665,6 +681,12 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
     process` there, with the same lines, and stops: the image translates
     the init from bitcode when it is started, and the minimal image has no
     translator. Programs have to become method files too.
+- **8 MB for machine code.** `tools/boot/run.sh` and `boot.sh` start the VM
+  with `--codeSize=8m` (`CODE_SIZE` changes it). With the VM's 1.25 MB the
+  kernel and a shell threw each other's methods out: `ls /` takes 10 ms
+  from 34. Translating a kernel in the same image takes 5 to 8% longer, so
+  the steps that only translate keep the default
+  ([measurements](measurements.md#room-for-machine-code)).
 
 ## linux
 

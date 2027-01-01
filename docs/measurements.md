@@ -847,6 +847,136 @@ initramfs...`, which moves by a line or two from boot to boot; the kernel-lib ch
 machine's, the small-kernel check 28 of 28 tests. On aarch64
 `KERNEL_FEATURES=all build.sh` found the 24 lines too.
 
+## Shorter and cheaper code from the translator
+
+2027-01-01, on rented machines with nothing else running: Linux aarch64 and
+x86_64, 4 cores each, Debian, the project's VM release
+`linux-pharo-20270101-884efbe`, Pharo 15 build 394. The kernel (7,465
+functions) is in the tool image and boots to the shell of busybox 1.38.0
+(`hush`), which the same image translates when it starts. Before is
+llvm2pharo `16302c5`, after is `7150e4e`.
+
+The work: a shell loop of 10,000 rounds that do nothing (four nested `for`,
+body `:`), and `grep -c` over 267 KB of text. CPU time of the thread that
+runs the image, in ms; the least of 8 and of 6 repetitions in a run, then the
+median of 5 runs, with the versions in turn; in brackets the least and the
+most of the 5. The clock there counts in steps of 10 ms.
+
+| | arm64, before | arm64, after | x86_64, before | x86_64, after |
+|---|---|---|---|---|
+| Shell loop | 300 (290 to 310) | 230 (230 to 230) | 550 (480 to 590) | 380 (380 to 390) |
+| `grep -c` | 420 (420 to 430) | 380 (380 to 390) | 630 (620 to 650) | 630 (620 to 650) |
+| Ten times `/bin/true` | 60 (60 to 60) | 60 (60 to 70) | 70 (60 to 70) | 70 (60 to 70) |
+| `ls /`, wall time | 9.3 (8.3 to 10.8) | 10.1 (8.2 to 10.7) | 10.2 (8.7 to 11.5) | 9.1 (8.6 to 13.6) |
+| Boot to the prompt, busybox translated on the way | 3,170 (3,030 to 3,250) | 3,130 (3,060 to 3,250) | 2,030 (2,000 to 2,270) | 2,140 (2,030 to 2,250) |
+
+All of these with 8 MB for machine code (next section); with the VM's 1.25 MB
+the loop goes from 310 to 250 ms on arm64 and from 540 to 400 on x86_64.
+
+Change by change, 4 runs each, 1.25 MB, each version with those above it
+(and with the change to the frame described below, which made no
+difference):
+
+| With | Loop, arm64 | `grep`, arm64 | Loop, x86_64 | `grep`, x86_64 |
+|---|---|---|---|---|
+| Nothing | 305 | 445 | 535 | 640 |
+| `llvm.memset` as stores or one copy of zeros | 305 | 440 | 530 | 660 |
+| Minimum and maximum as a comparison and a jump | 295 | 445 | 535 | 675 |
+| 64-bit words in memory compared in halves | 280 | 430 | 505 | 650 |
+| Temporaries numbered by use | 255 | 410 | 420 | 650 |
+
+Single runs differ by 10 to 60 ms, so the first two rows do not show in
+these programs. They show in functions that do only that, called from a loop
+(ns per call, the least of 27; a call of an empty function of this kind takes
+10 on arm64 and 7 on x86_64):
+
+| One call | arm64, before | after | x86_64, before | after |
+|---|---|---|---|---|
+| Clear 16 bytes | 92 | 22 | 90 | 13 |
+| Clear 64 bytes | 146 | 64 | 144 | 36 |
+| Clear 144 bytes | 214 | 86 | 210 | 74 |
+| Clear 4,096 bytes | 2,040 | 1,787 | 1,698 | 1,411 |
+| Unsigned minimum | 11 | 7 | 10 | 6 |
+| Signed maximum | 13 | 9 | 11 | 8 |
+| Are two 64-bit words in memory equal, both beyond 2^60 | 274 | 28 | 420 | 28 |
+
+- **Large integers.** In 10,000 rounds of the loop 91,000 shifts to the left
+  left the range of small integers. Nearly all were loads of 64-bit words by
+  musl's allocator, which compares a random secret in each of its pages with
+  its own copy, and the other 400 loads of times in the kernel; none was a
+  shift in the C source.
+- **Length of the methods.** The JIT leaves a method of more than about 2,170
+  bytes of bytecode to the interpreter, which is 6 to 7 times slower
+  (a limit on the instructions it makes room for).
+
+| | busybox, before | after | The kernel, before | after |
+|---|---|---|---|---|
+| Methods | 701 | 701 | 7,465 | 7,465 |
+| Bytes of bytecode | 236,268 | 224,582 | 1,198,019 | 1,173,349 |
+| Methods over the JIT's limit | 20 | 17 | 36 | 35 |
+| Methods that make an Array for their values | 18 | 18 | 26 | 26 |
+
+  The stores that clear memory made one method of the kernel too long
+  (`vsscanf`), and the numbering made it short enough again. No method is
+  over the limit that was not before. In busybox `run_list`, which runs the
+  loops of the shell, got under it: 2,352 to 1,958 bytes.
+
+Tried and not kept:
+
+- **More than 40 temporaries in the frame.** Giving a function 46 to 51
+  slots, and less room to the expression stack, leaves 12 methods of busybox
+  and 14 of the kernel that make an Array, from 18 and 26. The loop, `grep`
+  and the boot took the same time or a little more: the Array costs little
+  next to what such a long function does.
+- **Dropping the lost bits before a shift by a variable amount**, as is done
+  for constant amounts, so that a 32-bit value never passes 2^60. A function
+  of seven such shifts takes 60 ns instead of 40 on arm64 when no bits would
+  pass 2^60, and 800 instead of 925 when they do. In a whole boot fewer than
+  100 such shifts leave the range, in the shell loop and in `grep` none.
+
+The boot prints the same lines before and after.
+
+## Room for machine code
+
+The same machines and programs, llvm2pharo `16302c5`. The VM keeps the
+machine code of the JIT in 1.25 MB unless `--codeSize` says otherwise. When
+it is full, the VM throws out a part, moves the rest together, and compiles
+again what is needed again. CPU time in ms, except where it says wall; the
+median of 4 runs.
+
+| | arm64, 1.25 MB | 2 MB | 4 MB | 8 MB | x86_64, 1.25 MB | 2 MB | 4 MB | 8 MB |
+|---|---|---|---|---|---|---|---|---|
+| `ls /`, wall | 33.7 | 17.4 | 10.1 | 9.6 | 33.2 | 14.0 | 10.1 | 10.1 |
+| Ten times `/bin/true` | 220 | 100 | 70 | 70 | 170 | 100 | 70 | 70 |
+| Shell loop | 305 | 260 | 290 | 275 | 535 | 520 | 560 | 540 |
+| `grep -c` | 455 | 430 | 420 | 430 | 660 | 645 | 655 | 650 |
+| Boot, busybox translated on the way | 2,885 | 2,840 | 3,305 | 3,165 | 2,050 | 2,025 | 2,125 | 2,135 |
+| Times the room was full: boot | 28 | 9 | 2 | 0 | 17 | 8 | 1 | 0 |
+| The same, loop and `grep` in 4 runs | 297 | 48 | 0 | 0 | 145 | 24 | 0 | 0 |
+
+- Starting a program is what gains, 3 to 4 times: the kernel's methods for
+  it had been thrown out by the time it was needed again.
+- **Translating gets slower.** `tools/boot/boot.sh`, which translates the
+  kernel and boots it: 18.5 to 19.5 s with 1.25 MB and 19.8 to 20.9 s with
+  8 MB on arm64, 12.1 to 12.5 s and 12.9 to 13.4 s on x86_64. The garbage
+  collector goes with it: after every collection of young objects that
+  changed a method, the VM flushes the instruction cache for all of the
+  machine code, not for what changed (`mapObjectReferencesInMachineCodeForYoungGC`
+  in the VM's `Cogit`; read in its source). That this is the cause is
+  reasoning. On a busy
+  Neoverse-N1 translating was slowed by much more, from 3.7 to 7 s for
+  busybox.
+- With 64 MB for young objects as well (`--edenSize=64m`) there are 33
+  collections in the boot instead of 101, and the boot with 8 MB takes 2,920
+  and 2,025 ms.
+- The run image: the kernel alone, from the start of the VM to the panic for
+  want of an init, takes 97 ms with 8 MB and 136 with 1.25 on arm64, 118 and
+  138 on x86_64 (wall time, the least of 8).
+- `checks/small-kernel/check.sh` takes the same time with both.
+- The image can carry the size too: `Smalltalk vm parameterAt: 47 put:
+  8388608` and saving it works at the next start. The image loses it when it
+  is saved again without setting it again, so the scripts pass the argument.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on
