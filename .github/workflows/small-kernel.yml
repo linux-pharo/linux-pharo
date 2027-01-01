@@ -9,6 +9,8 @@ on:
     paths:
       - 'src/LinuxPharo-Machine/**'
       - 'src/LinuxPharo-Machine-Tests/**'
+      - 'src/LinuxPharo-User/**'
+      - 'src/LinuxPharo-User-Tests/**'
       - 'checks/small-kernel/**'
       - 'versions.lock'
       - '.github/workflows/small-kernel.yml'
@@ -16,6 +18,8 @@ on:
     paths:
       - 'src/LinuxPharo-Machine/**'
       - 'src/LinuxPharo-Machine-Tests/**'
+      - 'src/LinuxPharo-User/**'
+      - 'src/LinuxPharo-User-Tests/**'
       - 'checks/small-kernel/**'
       - 'versions.lock'
       - '.github/workflows/small-kernel.yml'

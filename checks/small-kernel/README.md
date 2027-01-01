@@ -51,6 +51,7 @@ the machine is tried before the real kernel sees it.
 | Dropping a task's C calls (for `exec`) | `unwindTaskAndDo:` from 20 calls deep |
 | An interrupt reaches a task that runs user code | A loop that never enters the kernel: each tick is brought into it by a call put on top of the task's process, and the other task runs only when that call switches to it. The same with a megabyte copied in one primitive in every round, with a wait in the image in every round, and after a wait of 30 ms that did not say it left user code: no wait ends early |
 | `memcpy`, `memmove`, `memset` answered by the machine | Without the small kernel (`LPMemoryFunctionsTest`): against the loops of the C functions, moves by every distance from 20 down to 20 up, a length of 0 at any address, and ranges that end outside of the memory, which are errors before anything is written |
+| User programs in an image without the translator | Without the small kernel (`LPProgramLoaderTest`): bitcode is answered as no program, a damaged file too, and no method of `src/` names a class of the translator |
 | Saving the image | Saved and closed twice while the kernel runs: once while it sleeps between ticks, once in the middle of a loop, by a process above the tasks. Opened again, it goes on; the three seconds the image stayed closed are not on the kernel's clock |
 
 It needs what llvm2pharo needs (a Pharo VM, the Pharo 15 image, libLLVM),
