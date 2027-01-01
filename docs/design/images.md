@@ -186,6 +186,37 @@ small program in bitcode. Same machine, same way of measuring.
   13.7 MB; translating took 18.7 s, writing the file 0.15 s, loading it
   0.84 to 1.14 s. `run-image.sh` did all of it in 23.7 s.
 
+### An init and a shell in the run image
+
+On 2027-01-01 the run image started user programs
+([0021](../decisions/0021-programs-as-method-files.md)). The kernel is a
+build of `arch/pharo` with 7,465 functions; its method file is 2.94 MB and
+the run image with it 14.0 MB. The programs are the ones the boot in CI
+runs ([tools/user](../../tools/user/README.md)), each translated once and
+written as a method file of kind 1:
+
+| Program | Functions | Bitcode | Method file | Data | Words of it that hold addresses |
+|---|---|---|---|---|---|
+| `init`, without a C library | 1 | 4.3 kB | 1.1 kB | 109 bytes | 0 |
+| `hello`, with musl | 48 | 42.1 kB | 32.4 kB | 4,372 bytes | 2 |
+| `tests`, which runs the others | 58 | 46.1 kB | 35.1 kB | 4,532 bytes | 10 |
+| busybox 1.38.0 | 668 | 445 kB | 369 kB | 27,012 bytes | 49 |
+
+- With these in the initramfs, the run image prints what the tool image
+  prints with bitcode: `/init`, then `/tests`, which starts `hello`,
+  `signals`, `jump`, `spawn`, `alarm` and `echo`, the shell script and a
+  busybox shell that takes typed commands, and ends with
+  `tests: 8 programs, 0 failed`. All 24 lines that the check in CI looks
+  for ([expected-lines.txt](../../tools/boot/expected-lines.txt)) are
+  there.
+- Started with `rdinit=/bin/sh`, the run image is at the shell's prompt
+  after 0.14 s on a rented arm64 machine and after 0.25 s on an x86_64 one
+  (medians of five). The tool image needs 3.2 and 2.6 s there, most of it
+  for translating busybox.
+- A file is loaded once. Every later start of the same program, at any
+  address, copies its data and adjusts the listed words
+  ([measurements](../measurements.md#programs-as-method-files)).
+
 ## What the run image cannot do
 
 - **Run bitcode.** A program that arrives as bitcode is not a program
@@ -193,18 +224,17 @@ small program in bitcode. Same machine, same way of measuring.
   unknown file. Programs are made into method files where the translator
   is ([`tools/user/method-files.sh`](../../tools/user/method-files.sh)).
 
-Four things stopped it before and do not any more. It could not start a
-user program: the image translated executables from bitcode when they were
-started, and the run image has no translator. Executables are method files
-now ([0021](../decisions/0021-programs-as-method-files.md)). It was not
-made by `build.sh`, which now makes and boots it with `METHOD_FILES=1`.
-Storing a 64-bit value beyond the SmallInteger range failed, because the VM's primitives for it
-refuse such a value and Pharo's fallback goes through the FFI, which the
-minimal image lacks: 15,949 of the 17,000 calls of the `lib/` check
-answered like the reference. The runtime now brings a store of its own for
-images without the FFI (`L2PMemoryBackend`). And a machine class held the
-whole linear memory, 64 MiB for this kernel, which a saved image would have
-carried.
+Four things stopped it before and do not any more. It could not start a user
+program: the image translated executables from bitcode when they were started,
+and the run image has no translator. Executables are method files now
+([0021](../decisions/0021-programs-as-method-files.md)). It was not made by
+`build.sh`, which now makes and boots it with `METHOD_FILES=1`. Storing a
+64-bit value beyond the SmallInteger range failed, because the VM's primitives
+for it refuse such a value and Pharo's fallback goes through the FFI, which the
+minimal image lacks: 15,949 of the 17,000 calls of the `lib/` check answered
+like the reference. The runtime now brings a store of its own for images
+without the FFI (`L2PMemoryBackend`). And a machine class held the whole linear
+memory, 64 MiB for this kernel, which a saved image would have carried.
 
 ## Options that were considered
 

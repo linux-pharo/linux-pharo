@@ -1,7 +1,8 @@
 # 0021 User programs as method files: the base is added where a variable is used
 
 - Date: 2027-01-01
-- Status: Working plan, option 1; built on 2027-01-01 ([below](#what-was-built))
+- Status: Working plan, option 1; built and measured on 2027-01-01
+  ([below](#what-was-built))
 - Decided by: two independent reviews that agreed (the maintainer delegates
   choices of this kind to them); proposed when the kernel first booted in
   the run image and stopped at its init
@@ -217,8 +218,12 @@ The two precautions:
   laid out from 0, so there a forgotten base would read low memory and
   not stop; the check is in the tests, not in the running system.
 
-What it changed is in
-[measurements](../measurements.md#programs-as-method-files).
+What it changed was [measured](../measurements.md#programs-as-method-files)
+on a quiet arm64 and a quiet x86_64 machine: the first `ls /` of a shell
+takes 10 and 14 ms where it took 2.7 and 2.1 s, and a loop of the shell
+takes the same time with the base added (ratio 1.003 and 1.000). Only a
+loop made of nothing but uses of global variables shows the addition, 8%
+and about 18%. Option 2 was therefore not needed.
 
 ## If it does not work out
 

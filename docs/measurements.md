@@ -613,6 +613,104 @@ On the same machine, with the same versions as the first table:
 - `checks/kernel-lib/run.sh`: 17 functions, 17,000 of 17,000 calls answer
   like the reference.
 
+## Programs as method files
+
+2027-01-01, on two rented machines with 4 cores and nothing else running,
+one arm64 and one x86_64, with the project's VM release
+`linux-pharo-20270101-884efbe`, Pharo 15 build 394, and 8 MB for machine
+code, as the boot scripts set it. What was built is in
+[decisions/0021](decisions/0021-programs-as-method-files.md).
+
+A kernel of 7,465 functions was booted with `console=pharo rdinit=/bin/sh`
+and an initramfs that holds busybox 1.38.0 (668 functions; 445 kB of
+bitcode, 369 kB as a method file) and a link for each of its commands. A
+process in the image typed the same lines on the console and waited for the
+prompt after each. Three forms of the same program, with the same kernel
+and the same translator (llvm2pharo `7150e4e`):
+
+- **Addresses in the methods**: the tool image with this repository at
+  `fe95654`, one class for every address of the variables.
+- **One class**: the tool image with this repository at `a398577`; the
+  methods add the base, and busybox is translated from bitcode when the
+  shell starts.
+- **Method files**: the run image, Pharo's minimal image with the kernel and
+  busybox loaded from method files.
+
+Five starts of Pharo each, taking turns. Wall time in ms from typing the
+line to the next prompt: the median, and in brackets the smallest and the
+largest.
+
+| arm64 | Addresses in the methods | One class | Method files |
+|---|---|---|---|
+| The boot, to the first prompt | 3,212 [3,062 to 3,342] | 3,183 [3,030 to 3,351] | 139 [137 to 142] |
+| `ls /`, the first program the shell starts | 2,669 [2,641 to 2,817] | 10 [9 to 11] | 13 [8 to 13] |
+| `ls /` again, 6 times | 8 [4 to 11] | 5 [3 to 12] | 4 [4 to 10] |
+| `/bin/true` ten times in a loop of the shell, 6 times | 26 [22 to 2,880] | 22 [18 to 27] | 19 [16 to 23] |
+| `cat` of four copies of busybox into a file, 3 times | 17 [14 to 2,917] | 16 [14 to 19] | 14 [12 to 17] |
+| Two `ls -l` at once (`&`, then `wait`), twice | 4,333 [2,882 to 5,915] | 11 [9 to 12] | 9 [7 to 11] |
+| Two `sleep 1` and an `ls /` at once | 2,967 [2,897 to 3,918] | 1,012 [1,011 to 1,018] | 1,015 [1,008 to 1,016] |
+
+| x86_64 | Addresses in the methods | One class | Method files |
+|---|---|---|---|
+| The boot, to the first prompt | 2,661 [2,315 to 3,447] | 2,630 [2,173 to 3,298] | 251 [235 to 291] |
+| `ls /`, the first program the shell starts | 2,115 [1,905 to 2,270] | 14 [12 to 18] | 17 [12 to 19] |
+| `ls /` again, 6 times | 10 [6 to 16] | 8 [5 to 14] | 9 [4 to 14] |
+| `/bin/true` ten times in a loop of the shell, 6 times | 37 [27 to 2,619] | 34 [28 to 46] | 29 [26 to 35] |
+| `cat` of four copies of busybox into a file, 3 times | 31 [26 to 2,518] | 28 [22 to 34] | 25 [20 to 31] |
+| Two `ls -l` at once (`&`, then `wait`), twice | 3,539 [2,382 to 5,388] | 14 [11 to 16] | 15 [12 to 18] |
+| Two `sleep 1` and an `ls /` at once | 3,479 [2,586 to 3,683] | 1,019 [1,015 to 1,020] | 1,019 [1,011 to 1,020] |
+
+The boots to the prompt in the tool image are 29 of each form, those of the
+run image 5.
+
+- **Translations.** One such session starts busybox 89 times. With addresses
+  in the methods the image translated it 8 to 10 times in the sessions
+  looked at, once for each address the kernel chose for its variables; the
+  wide ranges in the first column are the lines that happened to meet a new
+  address. With one class it is translated once, for 8 to 11 addresses, and
+  that once is in the boot, which starts the shell. In the run image it is
+  loaded once and never translated.
+- **Two at once.** The two `ls -l /bin /dev` write to two files while the
+  shell that started them lives: three processes of one class at three
+  addresses. In every session the two files hold the same 742 bytes.
+- **What the addition costs a shell.** A loop of the shell, 10,000 turns,
+  that starts no program: 15 times in each of 24 further starts and 6 times
+  in each of the 5 above, the order of the forms changing from turn to
+  turn. Medians of all, and of the ratio of the two medians of one turn:
+
+  | | Addresses in the methods | Base added | Ratio by turn, median [least to most] |
+  |---|---|---|---|
+  | arm64 | 245.2 ms | 245.9 ms | 1.003 [0.981 to 1.026] |
+  | x86_64 | 461.1 ms | 460.3 ms | 1.000 [0.947 to 1.137] |
+
+  That is nothing these machines can show. The state of this repository
+  that runs method files was a third form in the same turns; it translates
+  busybox the same way in the tool image, and differs from the second by as
+  much (1.002 and 1.011). In the run image the loop took 254 ms on arm64
+  (250 to 260, 5 starts) and 507 on x86_64 (440 to 576): a little more
+  than in the tool image, for a reason that was not looked into.
+- **The smallest loop that does nothing but name variables** does pay. A C
+  function whose loop reads and writes two global arrays and reads a global
+  at each of 2,000,000 turns took 73 to 74 ms on arm64 with the addresses
+  in the methods and 79 ms with the base added (8% more), and 88 to 94 ms
+  and 104 to 109 ms on x86_64 (about 18% more). The same kind of loop over
+  local variables took the same time both ways.
+- **The kernel is untouched.** Its method file, 2,937,250 bytes, is the same
+  file byte for byte in all three forms, on each of the two machines.
+- **Size of the code.** Counted when the base was added (llvm2pharo
+  `16302c5`), two builds of busybox of 701 and 671 functions: 236,268 to
+  238,975 and 220,625 to 222,988 bytes of bytecode, 1.1% more; 160 to 161
+  and 148 to 149 methods with the large frame; no function that stopped
+  fitting into a method.
+
+On both machines, with the versions that `versions.lock` names: both boots,
+`./build.sh boot` and `METHOD_FILES=1 ./build.sh boot`, printed all 24
+expected lines; the tool's tests passed (71 of 71), and so did the
+small-kernel check (33 of 33 tests and both savings) and the kernel-lib
+check (18,000 of 18,000 calls, twice). The tool's tests run two machines of
+one class in one memory with their variables at 64 KiB and at 288 KiB, for
+every call of the reference, and the same through a method file of kind 1.
+
 ## Fork on a stand-in for the kernel
 
 2027-01-01. [experiments/fork-copy](../experiments/fork-copy): a program

@@ -426,6 +426,15 @@ Entries up to here correspond to llvm2pharo commit `5dc5939`.
   and where they go; the rest of the memory starts as zeros. A caller can
   also say where a program's data and function numbers start, which loading
   user programs needed.
+- **A program that can be placed**
+  ([0021](decisions/0021-programs-as-method-files.md)). With a setting of
+  the module compiler the methods add a base, a variable of the running
+  machine, to the address of every global they name, and the class lists
+  the words of the initial data that hold such addresses. The method file
+  got its kind 1 for such programs. The kernel is translated as before,
+  and its method file did not change by a byte. The compiler's own list
+  of used variables (`llvm.used`) is laid out like any other variable and
+  so has its addresses listed too; that was left alone.
 - **Shorter methods were worth more than cheaper operations.** Four changes
   to what is emitted, measured with a shell loop and a `grep` in busybox
   under the kernel: `llvm.memset` as stores or one copy of zeros, minimum and
@@ -681,6 +690,29 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
     process` there, with the same lines, and stops: the image translates
     the init from bitcode when it is started, and the minimal image has no
     translator. Programs have to become method files too.
+- **Programs are method files, and one class each**
+  ([0021](decisions/0021-programs-as-method-files.md)). The image kept a
+  class for every address the kernel had put a program's variables at, and a
+  shell found busybox at a new address again and again: 2 to 3 s of
+  translating each time. The methods of a program now take the addresses of
+  its variables from the process, so one class serves all of them: the first
+  `ls /` went from 2.7 s to 10 ms on arm64 and from 2.1 s to 14 ms on x86_64.
+  The same change made the executable kind of the method file possible, and
+  the minimal image now runs the init, the test programs and the busybox
+  shell to `tests: 8 programs, 0 failed`
+  ([images.md](design/images.md#an-init-and-a-shell-in-the-run-image)).
+  - The first runs after the change showed the shell's loop 15% slower. They
+    had been made on a busy machine: on quiet ones, 29 turns each, the
+    ratio is 1.003 and 1.000
+    ([measurements](measurements.md#programs-as-method-files)).
+  - The loader named two classes of the translator. The run image does not
+    hold them, and a kernel that was given an initramfs there stopped with
+    an error of the image, not of the kernel. The classes are looked up by
+    name now, and a test looks for such names.
+  - The first version of the test function that reads pointers from the
+    data read outside an array, which the reference and the translation
+    lay out differently; 231 of 1,000 calls differed for a reason that
+    had nothing to do with the change.
 - **8 MB for machine code.** `tools/boot/run.sh` and `boot.sh` start the VM
   with `--codeSize=8m` (`CODE_SIZE` changes it). With the VM's 1.25 MB the
   kernel and a shell threw each other's methods out: `ls /` takes 10 ms
