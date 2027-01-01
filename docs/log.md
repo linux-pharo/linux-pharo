@@ -728,6 +728,18 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
   from 34. Translating a kernel in the same image takes 5 to 8% longer, so
   the steps that only translate keep the default
   ([measurements](measurements.md#room-for-machine-code)).
+- **The sizes of the VM and the kernel were measured one by one.** The
+  concern was that defaults made for ordinary Pharo programs hold the kernel
+  back. They do not, much: of eleven sizes three were changed, and
+  `tools/boot/run.sh` gains 6 to 9% in a loop of the shell. Code gets 16 MB
+  everywhere. Larger pieces of stack alone made translating up to three times
+  slower, in the garbage collector, so they go only to the script that does
+  not translate, together with more room for new objects. Counting first found
+  more than the sizes did: on arm64 every send that meets many classes missed
+  the VM's lookup cache, and the repair, one word, makes translating 1.7
+  times as fast. The second find was an integer that changes: the JIT took it
+  for an address. Both repairs are in the VM now
+  ([measurements](measurements.md#the-sizes-of-the-vm-and-the-kernel)).
 - **Two machines in one image reach each other.** `LPNetworkDevice` is the
   image's side of the kernel's new network device, and the package
   `VirtualSwitch`, which knows nothing of Linux, joins devices by a table of

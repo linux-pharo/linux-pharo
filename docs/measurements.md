@@ -1169,6 +1169,100 @@ pushes small integers without literals in methods with more than 255.
   arm64 has the same order at the top. `tcc_assemble_internal` is still
   interpreted: its 18,199 bytes are more than the 17,465 the JIT takes.
 
+## The sizes of the VM and the kernel
+
+The VM's sizes are made for ordinary Pharo programs. Here a kernel of 11,693
+methods runs, with programs on top. Each size was changed alone, 2027-01-01.
+Rented machines with 4 cores and nothing else running, aarch64 (Neoverse-V1)
+and x86_64; this repository at `865f78d`, the kernel with `net` and `proc`, the VM
+at `ad14801`, which has the two repairs at the end of this section. Wall time in
+ms, the median of 3 runs, the order reversed in every second round. The loop is
+10,000 turns in the shell, `true` starts `/bin/true` 100 times, the boot
+translates busybox on the way, TCP is two processes and 64 KB at a time.
+
+First the counts, for one loop unless it says more:
+
+| | How often | Cost |
+|---|---|---|
+| New objects collected (`--edenSize`, 16 MB) | once; in the boot 99 times, while the kernel is translated 1,016 | 4 to 6 ms of 173 or 185; 0.5 s of 2.3 or 2.6; 4 to 8 s of 25 to 28 |
+| A process leaves its piece of stack (`--stackPageSize`, 2 KB) | 16,500 times; with TCP 46,000 a second | see below |
+| No free piece of stack (32 pieces) | 70 to 80 | see below |
+| The code zone is full (`--codeSize`, 8 MB) | never; with TCP and pipes 2 to 4 times | 4 ms each |
+| A method is not in the lookup cache (1,024 entries) | 45 to 86; with TCP 8,000 a second | under 0.5% |
+| An inline cache grows (6 cases) | 0 to 2 | none |
+| The heap grows (by 16 MB) | never | none |
+| Timer interrupts (`CONFIG_HZ`, 100) | 100 a second | 0.5 to 3%, from a kernel with 250 |
+
+Then the sizes that are left. arm64 / x86_64:
+
+| | Loop | `grep` | `true` | Boot | TCP, MB/s |
+|---|---|---|---|---|---|
+| As it was: 8 MB of code, 2 KB of stack, 32 pieces, 16 MB of eden | 173 / 185 | 188 / 153 | 197 / 189 | 2,574 / 2,265 | 222 / 224 |
+| Code 4 MB | 179 / 207 | 193 / 169 | 198 / 217 | 2,541 / 2,398 | 239 / 203 |
+| Code 16 MB | 174 / 193 | 192 / 156 | 203 / 220 | 2,697 / 2,562 | 217 / 213 |
+| Stack 8 KB | 174 / 175 | 189 / 154 | 228 / 233 | 3,123 / 2,768 | 240 / 216 |
+| Stack 16 KB | 162 / 171 | 190 / 164 | 225 / 231 | 3,244 / 2,730 | 256 / 218 |
+| 128 pieces | 180 / 203 | 190 / 162 | 230 / 227 | 3,161 / 2,640 | 246 / 218 |
+| Eden 32 MB | 174 / 186 | 192 / 149 | 198 / 222 | 2,478 / 2,279 | 214 / 233 |
+| Eden 64 MB | 170 / 185 | 189 / 148 | 201 / 227 | 2,496 / 2,362 | 213 / 194 |
+| Eden 128 MB | 171 / 181 | 193 / 152 | 202 / 212 | 2,407 / 2,223 | 220 / 213 |
+| **Code 16 MB, stack 8 KB, eden 64 MB** | 162 / 169 | 190 / 153 | 196 / 213 | 2,530 / 2,285 | 226 / 207 |
+| `CONFIG_HZ=250` | 176 / 186 | 191 / 157 | 201 / 215 | 2,669 / 2,313 | 239 / 199 |
+| 256 MiB of linear memory | 173 / 184 | 190 / 152 | 199 / 189 | 2,649 / 2,272 | 222 / 204 |
+| The VM without the repairs, sizes as they were | 175 / 186 | 191 / 153 | 200 / 194 | 4,750 / 2,261 | 227 / 206 |
+
+The loop and `grep` differ by 3% between runs on arm64 and up to 10% on
+x86_64, `true` by 15, TCP by 20.
+
+- **Most sizes do not matter** here. What the three together gain is 6 to 9%
+  of the loop. TCP gains nothing that shows above its spread.
+- **Larger pieces of stack need the larger eden.** While the kernel is
+  translated, 8 KB with 32 MB of eden or less takes 62 to 73 s in place of 28
+  on arm64 and 63 to 86 in place of 26 to 28 on x86_64. All of it is in the
+  collector: as many collections, each seven to ten times as long. With 64 MB or 128
+  there is nothing of it. Why is not known. So `tools/boot/run.sh`, which
+  does not translate, takes the three, and the scripts that translate take
+  only the 16 MB for code.
+- **16 MB for code.** After the shell, `grep` and `printf` an image that
+  translates has filled 7.9 of its 8.4 million bytes, 4.9 of them with 1,512
+  translated C functions. A byte of their bytecode becomes 11 to 12 bytes of
+  machine code, and the 11,693 functions of the kernel would be 26 MB.
+- Larger buffers for sockets (1 MB, 4 at most) change nothing that shows. 1 GiB of
+  linear memory does not slow anything down.
+- The counts of the lookup cache and the inline caches are from a VM that
+  compiles neither big methods nor those with more than 60 literals.
+
+**A long run**: TinyCC compiles Linux 2.4.26 inside
+([above](#a-kernel-compiled-inside)), in the run image, twice each, in turn.
+Seconds; all results have the same bytes.
+
+| | arm64 | x86_64 |
+|---|---|---|
+| The VM without the repairs, sizes as they were | 31.1, 30.7 | 29.3, 27.5 |
+| With the repairs, sizes as they were | 30.2, 29.9 | 28.5, 28.1 |
+| Code 16 MB | 30.3, 30.4 | 28.8, 29.1 |
+| Code 16 MB, stack 8 KB, eden 64 MB: what `run.sh` takes | 28.9, 28.1 | 25.4, 25.7 |
+
+### Two mistakes of the VM, found on the way
+
+Both are repaired in the VM of `versions.lock`, and no longer in the numbers
+above, except for the last row.
+
+- **On arm64 every megamorphic send was a miss.** The machine code for a send
+  that meets many classes looks into the lookup cache at a place it computes
+  with `XorCwR`, and that instruction left its result in the wrong register.
+  The send then went through C and found the method there; in the boot that
+  happened 53 million times. With the repair the boot takes 2,574 ms in
+  place of 4,750, and translating the kernel 28 s in place of 47. One such
+  send takes 13 ns in place of 63. Warm C code does not change: it sends to
+  one class.
+- **On arm64 a constant could change.** The JIT took an integer for an address
+  when it looked like one in the code zone: from 1,677,721,600 on, for an
+  eighth of the size of the zone. The method `^ 1677871600` answered
+  another number after the code zone had been compacted, and with 8 MB the
+  same happening stopped the VM. The larger the zone, the more numbers, so the 16 MB
+  came with the repair. No constant of the kernel is in that range.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on
