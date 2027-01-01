@@ -140,7 +140,8 @@ five runs. Two VMs were built from source and timed alternately, twice
   comment that repeats it.
 - The changed VM starts an image and evaluates `1000 factorial printString
   size` (2568) and a sum over `1 to: 100000` (5000050000) correctly.
-  Upstream's test suite (`VMMakerTests`) has **not** been run against it.
+  Upstream's test suite (`VMMakerTests`) was run later, with the other
+  changes on top, and passes ([list](design/vm-changes.md#what-is-on-the-branch)).
 - The released VM 10.0.5 showed the same step between 60 and 61 literals in
   an earlier run on a busier machine (248 ms and 763 ms).
 
