@@ -1558,6 +1558,47 @@ above, except for the last row.
   same happening stopped the VM. The larger the zone, the more numbers, so the 16 MB
   came with the repair. No constant of the kernel is in that range.
 
+## What survives while a kernel is translated
+
+2027-01-02, rented machines with 2 cores, x86_64 and arm64 (Neoverse-V1), this
+repository at `23ecb35`, with a kernel of 7,478 functions from shortly before the
+one in `versions.lock`. The VM looks for living
+objects in the space for new ones 520 times while it translates the kernel, and
+each time takes 3.6 ms on x86_64 and 6 ms on arm64. What takes the time is
+moving the survivors, 20,000 to 120,000 of them.
+
+Nearly all of them are the same ones again. Objects born since the collection
+before were 3,400 and 7,100 while the bitcode is read, and 600 to 1,600 while
+methods are made (counted at six collections, x86_64):
+
+| Born while | Of 100 survivors | Still alive 16 collections later | At the end of the translation |
+|---|---|---|---|
+| the bitcode is read | 67 `Association`, 13 `L2PBlock`, 13 `L2PInstruction`, 5 `ByteString` | 99 | 32 |
+| methods are made | 39 `Association`, 16 `Array`, 7 `OrderedCollection`, 7 `IdentitySet`, 2 `CompiledMethod`, the builder's `OCIR...` | 4 | 2 |
+
+The VM moves the survivors between two spaces and gives some to old space only
+when one is more than nine tenths full, and then the oldest tenth. So what the
+reader made went back and forth until the kernel was done. Parameter 6 of the VM
+says how much stays; llvm2pharo's `scripts/load.st` sets it to 0.
+
+Median of ten rounds on x86_64 and eight on arm64, the forms in turn on one
+machine; in brackets the 95% interval of the ratio to the VM as it is:
+
+| | Translating, x86_64 | Boot, x86_64 | Peak memory | Translating, arm64 |
+|---|---|---|---|---|
+| As it is | 13.9 s | 2.17 s | 485 MB | 14.7 s |
+| **Parameter 6 at 0** | 12.6 s, 0.90 [0.88, 0.94] | 0.92 [0.86, 0.98] | 1.00 | 12.1 s, 0.83 [0.79, 0.85] |
+| and parameter 55 (growth before a full collection) at 1.0 | 0.89 [0.86, 0.95] | 0.87 [0.82, 0.91] | 1.03 | 0.81 [0.77, 0.84] |
+| and 64 MB of eden | 0.94 [0.88, 0.99] | 0.88 [0.86, 0.95] | 1.11 | |
+| The reader's objects made in old space from the start | 0.97 [0.91, 1.01] | 1.02 [0.94, 1.04] | 1.00 | |
+| The same, with parameter 6 at 0 | 0.90 [0.86, 0.92] | 0.91 [0.82, 0.94] | 0.95 | |
+
+On arm64 the peak is 11% higher with parameter 6 at 0, 480 MB in place of 433.
+
+**A larger eden alone makes it slower**: 32, 64 and 128 MB took 1.11, 1.16 and
+1.12 of the time (three rounds). The survivor spaces grow with it, so they are
+full less often, and more is moved back and forth.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

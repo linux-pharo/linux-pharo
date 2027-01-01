@@ -8,7 +8,7 @@ PHARO_VM_RELEASE=linux-pharo-20270101-429f56d
 LINUX_REF=d7ac42337fc7e74213bb32ab095bb8542ada7cc2
 # linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
 # (scripts/pharo-version), which is the image the kernel boots in for now.
-LLVM2PHARO_REF=74e9ca275c0db25fac57c96ed262c3ceebbed09c
+LLVM2PHARO_REF=229a9a5ea514e61cfcf7d1cffd3611e010f96016
 # linux-pharo/musl-pharo, branch pharo: musl with the port to this machine.
 MUSL_REF=0cb00dceb9916e1697747134160db4929bfc54a6
 # linux-pharo/mininet-pharo, branch main: the switch and the cables between
