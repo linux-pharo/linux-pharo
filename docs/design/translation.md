@@ -182,8 +182,13 @@ Values share temporaries: liveness is computed per block, each value gets one
 interval of positions, and a linear scan hands out slots. The limit that
 bites first is the frame (56 slots for temporaries and expression stack
 together), so 40 slots are method temporaries and the rest, up to 256, live
-in a temp vector. Of the 262 kernel functions translated so far, one needs
-the vector.
+in a temp vector, which the method makes at every call. Of the 262 kernel
+functions translated so far, one needs the vector.
+
+Slots are numbered by how often the code names them: the bytecodes for the
+first temporaries are one byte, for the others two, for the temp vector
+three, and a method whose bytecode is too long is left to the interpreter
+([measured](../measurements.md#shorter-and-cheaper-code-from-the-translator)).
 
 ## What building it changed
 
