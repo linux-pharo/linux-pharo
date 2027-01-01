@@ -2,8 +2,8 @@
 # build.sh fetches exactly these; .github/workflows/boot.yml checks that they
 # still boot together.
 # PHARO_VM_REF is what .github/workflows/vm.yml builds when this file changes.
-PHARO_VM_REF=9164d9c3dc8c16d2ee5f6e34dc4e8d846318d3cd
-PHARO_VM_RELEASE=linux-pharo-20270101-9164d9c
+PHARO_VM_REF=ad14801758be93905fb92630e8fb5f42798d7d9f
+PHARO_VM_RELEASE=linux-pharo-20270101-ad14801
 # linux-pharo/linux, branch pharo-7.4, on top of v7.4.
 LINUX_REF=687f044b0288bce4fb536eaaaaf65fec0cd6d6d1
 # linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
