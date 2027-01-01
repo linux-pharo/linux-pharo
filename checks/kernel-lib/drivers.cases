@@ -3,6 +3,7 @@ check_lengths    i32 i32      -> i32
 check_compare    i32 i32 i32  -> i32
 check_search     i32 i32 i32  -> i32
 check_copy       i32 i32 i32  -> i32
+check_blocks     i32 i32 i32  -> i32
 check_trim       i32 i32      -> i32
 check_sort       i32 i32      -> i32
 check_list_sort  i32 i32      -> i32

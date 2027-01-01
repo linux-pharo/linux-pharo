@@ -10,6 +10,8 @@
 # 3. Build the same module as WebAssembly and let node call every function listed in
 #    drivers.cases with generated arguments: the reference answers.
 # 4. Let llvm2pharo translate all.bc to Pharo methods, make the same calls, and compare.
+# 5. Take memcpy, memmove and memset out of the module, as arch/pharo and the C library
+#    leave them out, and compare again: now the machine answers them (src/LinuxPharo-Machine).
 #
 # Exits with 0 only when every call answered what the reference answered.
 # Needs clang with the wasm32 target, llvm-link, llvm-extract, wasm-ld, node, bc, a
@@ -50,3 +52,11 @@ node "$LLVM2PHARO/tests/reference/make-expected.mjs" "$BUILD/all.wasm" "$HERE/dr
 	"$CASES_PER_FUNCTION" > "$BUILD/all.expected"
 
 "$LLVM2PHARO/scripts/compare.sh" "$BUILD/all.bc" "$BUILD/all.expected"
+
+echo "== the same, with memcpy, memmove and memset answered by the machine"
+llvm-extract --delete --func=memcpy --func=memmove --func=memset "$BUILD/all.bc" -o "$BUILD/machine.bc"
+export LLVM2PHARO_ROOT="$(cd "$LLVM2PHARO" && pwd)"
+export LINUX_PHARO_SRC="$HERE/../../src"
+export LLVM2PHARO_BITCODE="$BUILD/machine.bc" LLVM2PHARO_EXPECTED="$BUILD/all.expected"
+"${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}" --headless "${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" \
+	--no-default-preferences st "$LLVM2PHARO/scripts/load.st" "$HERE/load-machine.st" "$LLVM2PHARO/scripts/compare.st"

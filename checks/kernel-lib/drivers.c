@@ -228,6 +228,28 @@ u32 check_copy(u32 seed, u32 length, u32 offset)
 	return mix_bytes(hash, bytes_b, 100);
 }
 
+/*
+ * memcpy, memmove and memset by themselves: every distance of an overlapping
+ * move from 16 down to 16 up, one byte included, lengths on both sides of
+ * where a block operation takes over, a fill value wider than a byte, and
+ * what the functions return.
+ */
+u32 check_blocks(u32 seed, u32 length, u32 distance)
+{
+	u32 hash = 23;
+	u32 n = length % 5 ? length % 33 : length % 200;
+	u8 *to = bytes_a + 20 + distance % 33 - 16;
+
+	make_bytes(bytes_a, seed, 256);
+	make_bytes(bytes_b, ~seed, 256);
+	hash = mix(hash, (u8 *)memmove(to, bytes_a + 20, n) - bytes_a);
+	hash = mix_bytes(hash, bytes_a, 256);
+	hash = mix(hash, (u8 *)memcpy(bytes_b + seed % 50, bytes_a + distance % 50, n) - bytes_b);
+	hash = mix_bytes(hash, bytes_b, 256);
+	hash = mix(hash, (u8 *)memset(bytes_a + seed % 50, (int)seed, n) - bytes_a);
+	return mix_bytes(hash, bytes_a, 256);
+}
+
 u32 check_trim(u32 seed, u32 length)
 {
 	static const char * const words[] = { "ab", "abc", "ba", "c", "" };

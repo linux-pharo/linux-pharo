@@ -22,6 +22,13 @@ folds everything they answered into one integer. `drivers.cases` lists those
 functions; each is called 1,000 times with generated arguments, on the
 reference and on the translation, and the answers must be equal.
 
+The calls are made twice: with the kernel's own `memcpy`, `memmove` and
+`memset`, and with these three taken out of the module, so that the machine
+answers them ([src/LinuxPharo-Machine](../../src/LinuxPharo-Machine)), as it
+does for `arch/pharo`. `check_blocks` is about them alone: overlapping moves
+by every distance from 16 down to 16 up, lengths from 0 to 199, and what the
+functions return.
+
 `not-yet.txt` lists functions the translator does not handle yet; they are
 taken out of the module before it is translated.
 
