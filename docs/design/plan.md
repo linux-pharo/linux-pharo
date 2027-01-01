@@ -127,6 +127,13 @@ One heap means that every Smalltalk program can use the threads, as with
 [RoarVM](https://stefan-marr.de/2010/11/roarvm-the-manycore-squeakvm/). It also
 means changes to the garbage collector and the JIT.
 
+The VM's collector for young objects is David Ungar's
+[Generation Scavenging](https://people.cs.umass.edu/%7Eemery/classes/cmpsci691s-fall2004/papers/p157-ungar.pdf)
+(1984), which was first built for Berkeley Smalltalk. The work that became
+OCaml 5 [compared two collectors](https://arxiv.org/abs/2004.11663) for young
+objects: one that runs beside the program but breaks the C interface, and one
+that stops all threads and keeps it. OCaml 5 uses the second.
+
 The way back is an object memory for each processor, where only the linear
 memory of the Linux is shared. Ordinary objects then do not cross from one
 processor to another. That is enough for the Linux: its processors share
