@@ -17,14 +17,17 @@ executable into a method file, the same program as finished methods.
 | `signals.c` | Signal handlers: one and three arguments, blocked signals, a handler inside a handler, system calls that a signal ends or that go on after it |
 | `jump.c` | `setjmp` and `longjmp`: from several calls deep, from a loop, out of a signal handler |
 | `spawn.c` | A second process: `vfork` with a child that exits, one that becomes another program, and `posix_spawn` |
+| `fork.c` | `fork`: what the child writes stays with the child; a child that becomes another program, a child of a child, eight children at once, 200 one after the other |
 | `alarm.c` | A loop without system calls that an alarm ends |
 | `echo.c` | Reads a line from the console and prints it back |
 | `tests.c` | Runs the programs above one after the other as children, then the script and the shell below |
 | `shell.sh` | A script for the busybox shell: mounts `/proc`, lists it, a pipe, command substitution |
+| `forks.sh` | A script for busybox's `ash`, the shell that needs `fork`: a subshell, a pipe, command substitution, commands in the background, `wait`, 200 subshells |
 | `typed.txt` | What is typed on the console for a boot that is checked: the line for `echo`, then commands for the shell |
 | `build.sh` | Compiles the programs, and packs them into an initramfs |
 | `musl.sh` | Builds the C library, musl with its port to this machine, as bitcode |
 | `busybox.sh`, `busybox.config` | Build busybox, unchanged, as bitcode: the hush shell for a kernel without an MMU and a few commands |
+| `busybox-fork.config` | The configuration of a second busybox, `/bin/busybox-fork`, built as for a kernel with `fork`: `ash` (`/bin/ash`) and the same few commands |
 | `link.py` | Joins a program's bitcode files with `crt1.o` and the members of `libc.a` it needs, and drops what nothing reaches |
 | `method-files.sh`, `method-files.st` | Turn executables from bitcode into method files, which an image without the translator loads |
 | `run.sh`, `run.st` | Run a program without a kernel, on a stand-in that answers a few system calls (`LPFakeKernel`) |
@@ -92,7 +95,8 @@ Both kinds of file run in the image that holds the translator, and
 `run.sh` and `pair.sh` of this directory take either.
 
 For a shell to type into, start the kernel from a terminal without `INPUT`
-and with `rdinit=/bin/sh` after `console=pharo`. busybox is the release
+and with `rdinit=/bin/ash` after `console=pharo`, or `rdinit=/bin/sh` for
+the shell that starts its children with `vfork` only. busybox is the release
 that `versions.lock` names, from
 [a mirror of its repository](https://github.com/mirror/busybox); nothing
 in it is changed.
@@ -106,6 +110,6 @@ tools/user/link.py -o program --libc out/musl/lib program.o
 ```
 
 What does not work yet: computing with floating point (a program stops where
-it would; `printf` of integers and strings is fine), threads,
-`fork`. A `main` that takes `envp` as a third parameter is not
+it would; `printf` of integers and strings is fine), threads, memory
+shared between processes. A `main` that takes `envp` as a third parameter is not
 called correctly; use `environ`.

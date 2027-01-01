@@ -16,13 +16,28 @@ signals: done
 jump: out of the handler of signal 10, which is not blocked any more
 was started by vfork and execve
 was started by posix_spawn
+fork: the child saw 101 110 child c and exited with 7
+fork: the parent still has 1 10 parent p
+was started by fork and execve
+fork: a child of a child: 41
+fork: 8 children at once, 0 wrong, the parent has 1
+fork: 200 children one after the other, 0 wrong
 alarm: signal 14 ended the loop after some rounds
 echo: read "a line for the echo", 19 characters
 shell: hello from a script that /bin/sh runs
 shell: a pipe found meminfo 1 time
 shell: this is Linux
 shell: done
+forks: a subshell has child
+forks: and the shell still has parent
+forks: a pipe counted 1 bin
+forks: / is where a subshell behind a pipe went
+forks: from a child of a child in the background
+forks: a background child exited with 3
+forks: 200 of 200 children exited with 0
+forks: read three two one in a loop behind a pipe
+forks: done
 / # typed at the prompt
 / # Linux pharo
 tests: /bin/sh exited with 0
-tests: 8 programs, 0 failed
+tests: 10 programs, 0 failed

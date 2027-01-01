@@ -11,6 +11,9 @@
 # allnoconfig plus busybox.config next to this script: the hush shell,
 # built for a kernel without an MMU, and a few commands.
 #
+#   CONFIG    another file in place of busybox.config, for a second
+#             busybox: busybox-fork.config has the ash shell, built for
+#             a kernel with fork
 #   CLANG     the compiler (default: clang). It needs the wasm32 target.
 #   HOSTCC    a compiler for the build's own tools (default: cc)
 #   LLVM_AR, LLVM_LINK  (default: llvm-ar, llvm-link)
@@ -33,7 +36,7 @@ run() {
 if [ ! -e "$BUILD/.config" ]; then
 	run allnoconfig > "$OUT/config.log" 2>&1
 	# The list is split at its spaces.
-	cat "$HERE/busybox.config" ${FRAGMENTS:-} | while IFS= read -r line; do
+	cat "${CONFIG:-$HERE/busybox.config}" ${FRAGMENTS:-} | while IFS= read -r line; do
 		case "$line" in
 			CONFIG_*=*) key=${line%%=*} ;;
 			'# CONFIG_'*' is not set') key=${line#\# }; key=${key%% *} ;;

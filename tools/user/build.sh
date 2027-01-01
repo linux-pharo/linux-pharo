@@ -8,8 +8,8 @@
 #           triple the project borrows; nothing is linked.
 #   MUSL    a C library built by musl.sh (its PREFIX). When set, the
 #           programs that need one are built too, each joined with the
-#           library by link.py: hello, signals, jump, spawn, alarm, echo,
-#           and tests, which runs the others.
+#           library by link.py: hello, signals, jump, spawn, fork, alarm,
+#           echo, and tests, which runs the others.
 #   LINUX   a Linux source tree. When set, OUT/initramfs.cpio is written with
 #           the tree's own scripts/gen_init_cpio.c: /dev/console, /init and,
 #           next to the small init, the programs with a C library; the
@@ -18,6 +18,11 @@
 #           initramfs of the small init also gets /bin/busybox, a link for
 #           each of its commands, /proc to mount on, and /shell, the
 #           script shell.sh; /tests then runs the script and a shell.
+#   BUSYBOX_FORK  a second busybox, built by busybox.sh with
+#           busybox-fork.config (its OUT). When set with BUSYBOX, the
+#           initramfs also gets /bin/busybox-fork, /bin/ash and the
+#           commands that the first one does not have as links to it,
+#           and /forks, the script forks.sh, which /tests runs.
 #   INIT    the program that becomes /init: init (default) or one of
 #           the others
 #   METHOD_FILES  when set to 1, the initramfs holds every program as a
@@ -34,7 +39,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 OUT=$(cd "$1" && pwd)
 INIT=${INIT:-init}
-PROGRAMS="hello signals jump spawn alarm echo tests"
+PROGRAMS="hello signals jump spawn fork alarm echo tests"
 
 # The kernel's own three -f flags, so that user code is the same C dialect.
 compile() {
@@ -59,15 +64,23 @@ fi
 # Where the initramfs takes its executables from: as compiled, or as method files.
 BIN=$OUT
 BUSYBOX_BIN=${BUSYBOX:+$(realpath "$BUSYBOX")}
+# The second busybox under a name of its own, so that both can be in one
+# directory of method files.
+if [ -n "${BUSYBOX_FORK:-}" ]; then
+	cp "$(realpath "$BUSYBOX_FORK")/busybox" "$OUT/busybox-fork"
+	BUSYBOX_FORK_BIN=$OUT
+fi
 if [ "${METHOD_FILES:-}" = 1 ]; then
 	BIN=$OUT/method-files
 	set -- "$OUT/$INIT"
 	if [ "$INIT" = init ] && [ -n "${MUSL:-}" ]; then
 		for program in $PROGRAMS; do set -- "$@" "$OUT/$program"; done
 		[ -z "${BUSYBOX:-}" ] || set -- "$@" "$BUSYBOX_BIN/busybox"
+		[ -z "${BUSYBOX_FORK:-}" ] || set -- "$@" "$BUSYBOX_FORK_BIN/busybox-fork"
 	fi
 	"$HERE/method-files.sh" "$BIN" "$@"
 	[ -z "${BUSYBOX:-}" ] || BUSYBOX_BIN=$BIN
+	[ -z "${BUSYBOX_FORK:-}" ] || BUSYBOX_FORK_BIN=$BIN
 fi
 "${HOSTCC:-cc}" -O1 -o "$OUT/gen_init_cpio" "$LINUX/scripts/gen_init_cpio.c"
 cat > "$OUT/initramfs.list" <<LIST
@@ -94,6 +107,16 @@ if [ "$INIT" = init ] && [ -n "${MUSL:-}" ]; then
 			echo "file /bin/busybox $BUSYBOX_BIN/busybox 0755 0 0"
 			sed 's|.*|slink & /bin/busybox 0777 0 0|' "$BUSYBOX/busybox.links"
 			echo "file /shell $HERE/shell.sh 0755 0 0"
+			if [ -n "${BUSYBOX_FORK:-}" ]; then
+				# ash gives a command in the background /dev/null to read from.
+				echo "nod /dev/null 0666 0 0 c 1 3"
+				echo "file /bin/busybox-fork $BUSYBOX_FORK_BIN/busybox-fork 0755 0 0"
+				echo "slink /bin/ash /bin/busybox-fork 0777 0 0"
+				# Its commands that the first one does not have, such as wc.
+				grep -v -x -F -f "$BUSYBOX/busybox.links" "$BUSYBOX_FORK/busybox.links" |
+					sed 's|.*|slink & /bin/busybox-fork 0777 0 0|'
+				echo "file /forks $HERE/forks.sh 0755 0 0"
+			fi
 		} | awk '!seen[$0]++' >> "$OUT/initramfs.list"
 	fi
 fi

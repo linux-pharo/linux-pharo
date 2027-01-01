@@ -9,7 +9,8 @@
 #           the Pharo image
 #   build   compile the kernel to vmlinux.bc (tools/boot/build.sh)
 #   boot    build the C library (tools/user/musl.sh) and busybox
-#           (tools/user/busybox.sh), compile the small init and the
+#           (tools/user/busybox.sh; twice, the second time with the
+#           shell that needs fork), compile the small init and the
 #           programs it runs and pack all of it into an initramfs
 #           (tools/user/build.sh), translate the kernel, call start_kernel
 #           with that initramfs (tools/boot/boot.sh), keep the console in
@@ -271,9 +272,14 @@ make_initrd() {
 	started=$(date +%s)
 	CLANG=$(llvm_tool clang) HOSTCC=gcc LLVM_AR=$(llvm_tool llvm-ar) LLVM_LINK=$(llvm_tool llvm-link) \
 		"$HERE/tools/user/busybox.sh" "$BUSYBOX_SRC" "$WORK/libc" "$WORK/busybox" > /dev/null || stop "busybox did not build"
-	echo "built busybox in $(( $(date +%s) - started )) s"
+	CONFIG=$HERE/tools/user/busybox-fork.config \
+		CLANG=$(llvm_tool clang) HOSTCC=gcc LLVM_AR=$(llvm_tool llvm-ar) LLVM_LINK=$(llvm_tool llvm-link) \
+		"$HERE/tools/user/busybox.sh" "$BUSYBOX_SRC" "$WORK/libc" "$WORK/busybox-fork" > /dev/null ||
+		stop "the busybox with ash did not build"
+	echo "built busybox, and a second one with ash, in $(( $(date +%s) - started )) s"
 	user=$WORK/user${METHOD_FILES:+-method-files}
-	CLANG=$(llvm_tool clang) HOSTCC=gcc LINUX=$LINUX_SRC MUSL=$WORK/libc BUSYBOX=$WORK/busybox METHOD_FILES=${METHOD_FILES:-} \
+	CLANG=$(llvm_tool clang) HOSTCC=gcc LINUX=$LINUX_SRC MUSL=$WORK/libc BUSYBOX=$WORK/busybox \
+		BUSYBOX_FORK=$WORK/busybox-fork METHOD_FILES=${METHOD_FILES:-} \
 		"$HERE/tools/user/build.sh" "$user" > /dev/null ||
 		stop "the programs of the initramfs did not build"
 	INITRD=$user/initramfs.cpio
