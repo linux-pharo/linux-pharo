@@ -20,14 +20,17 @@ was run on 2027-01-01, except where it says "not tried".
 | It stands still | [The open calls of every task](#what-every-task-does) | [Stop](#stop-and-look) at the function that should have run |
 | A value is wrong | [Watch](#watch-memory) the address: who writes it? | Stop at that function |
 | It panics or stops with an error | The console names the C functions that were open | Boot again and stop at the innermost of them |
+| One program ends with "Segmentation fault" | The kernel's log has a line such as `fault[481]: segfault at 7ffffff0 in write_there`: the address, and the C function of the program | Look at that function in the program's source |
 | Two machines do not reach each other | `printTableOn:` of their switch: the [counts](../../docs/design/network.md#what-the-switch-does-with-a-frame) of each rule and port say how far frames come | Count `eth_type_trans` (received) and `pharo_net_start_xmit` (sent); machines of one kernel are counted together |
 | You have a guess | [Replace](#replace-a-function) the function while the kernel runs | Write the change in C |
 | It looks like none of the kernel's business | [From both sides](#from-both-sides) | |
 
 ## Start
 
-`tools/debug/debug.sh` boots a kernel as `tools/boot/boot.sh` does, and
-evaluates a script of yours above the kernel's tasks while it runs:
+Run `./build.sh` once. It leaves the kernel in `work/build` and the programs
+in `work/user/initramfs.cpio`. Then `tools/debug/debug.sh` boots this kernel
+as `tools/boot/boot.sh` does, and evaluates a script of yours above the
+kernel's tasks while it runs:
 
 ```sh
 LLVM2PHARO=work/llvm2pharo PHARO_VM=work/vm/pharo INITRD=work/user/initramfs.cpio \
@@ -47,8 +50,15 @@ Print with `nextPutAll: x printString`: `Stdio stdout` does not understand all
 that `print:` sends for a collection.
 
 Booting takes a second or two. Translating the kernel before it takes 40
-seconds to a minute on a quiet machine. A complete script is
-[experiments/network/debug.st](../../experiments/network/debug.st).
+seconds to a minute on a quiet machine. When your script ends, the kernel
+ends too.
+
+The examples below are about TCP, and the kernel of `build.sh` has no
+network. They need the kernel and the programs that
+[experiments/network/run.sh](../../experiments/network/run.sh) builds: `build`
+and `speed.cpio` in its work directory. The complete script is
+[experiments/network/debug.st](../../experiments/network/debug.st); its first
+lines say what to put on the command line.
 
 ## One example from beginning to end
 
@@ -78,7 +88,8 @@ So the kernel was not the place to look.
 needs with two processes did not fit into 1.25 MB on aarch64, so the VM kept
 throwing away code it needed again a moment later. Nothing else was changed
 between the two columns. x86-64 was just below that edge, and a later
-translator took it over: 61 MB/s and 128 MB/s. `boot.sh` asks for 8 MB now.
+translator took it over: 61 MB/s and 128 MB/s. The scripts ask for 16 MB now
+(`CODE_SIZE` changes it).
 
 **What the flat profile meant.** When every function is a little slow, look
 below the functions.
@@ -280,7 +291,7 @@ Tools inside the Linux that runs here:
 | Watch memory | Any range | A few words | A few words | No |
 | Replace a function that runs | One line | No such command | No such command | No; [livepatch](https://www.kernel.org/doc/html/latest/livepatch/livepatch.html) does, with a module |
 | Real hardware, several CPUs | No | No hardware | Emulated, several CPUs | Yes |
-| Speed | 10 to 150 times slower than native code | Near native for computing | Near native with KVM | Native |
+| Speed | Slow: a compiler takes 10 to 11 times as long as native code ([performance](../../docs/design/performance.md#real-programs)) | Near native for computing | Near native with KVM | Native |
 
 What this cannot do: drivers of real hardware, races between CPUs (there is
 one), anything that depends on real speed, and mistakes of the compiler for
