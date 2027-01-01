@@ -46,5 +46,8 @@ looked for. That is not a claim that it does not exist.
 | [prior-art.md](prior-art.md) | Who has put a hosted kernel into `arch/`, or run C on another VM, and what do we take from them? |
 | [plan.md](plan.md) | In which order is this built, how is each stage checked, and what has to be measured? |
 
+How to look into a kernel that runs is in
+[skills/debugging](../../skills/debugging/SKILL.md).
+
 The reasons for the choices the design builds on are in
 [decisions](../decisions/README.md).

@@ -242,6 +242,7 @@ The same pages can be read as a site with search:
 |---|---|
 | [docs/design/](docs/design/README.md) | The design. Start with the [overview](docs/design/overview.md). Every statement is marked as checked against a source or as not verified |
 | [docs/decisions/](docs/decisions/README.md) | One record per decision: date, reasons, options not taken, when to turn back |
+| [skills/debugging/](skills/debugging/SKILL.md) | How to debug the kernel like an ordinary program: count, stop, watch and replace its functions while it runs. Agents can read it as a skill |
 | [docs/log.md](docs/log.md) | Dated notes per repository, including the turns the project took and what failed |
 | [docs/measurements.md](docs/measurements.md) | Numbers measured so far, with the commands. They are single runs and only rough guides |
 

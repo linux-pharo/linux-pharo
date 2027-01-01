@@ -15,6 +15,7 @@ LLVM2PHARO=work/llvm2pharo MUSL=work/musl-pharo PHARO_VM=work/vm/pharo \
 | `run.sh` | Build a kernel with the `net` features, boot it three times, then boot it with the sampler; for several sizes of the VM's room for machine code if asked |
 | `sampled.st` | The boot with a sampler: which C functions run, and how often the VM compacts its machine code |
 | `report.py` | The logs as a table |
+| `debug.st` | The questions of [skills/debugging](../../skills/debugging/SKILL.md), asked of TCP |
 
 ## Results, 2027-01-01, with 1.25 MB for machine code
 

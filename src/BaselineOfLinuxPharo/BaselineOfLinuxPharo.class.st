@@ -18,6 +18,10 @@ BaselineOfLinuxPharo >> baseline: spec [
 		spec
 			package: 'LinuxPharo-Machine';
 			package: 'LinuxPharo-Kernel' with: [ spec requires: #( 'LinuxPharo-Machine' ) ];
-			package: 'LinuxPharo-User' with: [ spec requires: #( 'LinuxPharo-Kernel' ) ].
-		spec group: 'default' with: #( 'LinuxPharo-User' ) ]
+			package: 'LinuxPharo-User' with: [ spec requires: #( 'LinuxPharo-Kernel' ) ];
+			package: 'LinuxPharo-Debugging' with: [ spec requires: #( 'LinuxPharo-User' ) ];
+			package: 'LinuxPharo-Debugging-Tests' with: [ spec requires: #( 'LinuxPharo-Debugging' ) ].
+		spec group: 'default' with: #( 'LinuxPharo-User' );
+			group: 'debugging' with: #( 'LinuxPharo-Debugging' );
+			group: 'tests' with: #( 'LinuxPharo-Debugging-Tests' ) ]
 ]
