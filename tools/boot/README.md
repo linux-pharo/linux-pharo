@@ -14,7 +14,7 @@ LLVM2PHARO=/path/to/llvm2pharo tools/boot/boot.sh BUILD "the kernel command line
 fetches the kernel (and the Pharo VM and image, through llvm2pharo), builds
 and boots. That is the form used on rented CPUs
 ([decision 0014](../../docs/decisions/0014-where-heavy-work-runs.md)): on
-16 arm64 cores a round takes two to three minutes, most of it the boot.
+16 arm64 cores a round takes two to three minutes.
 
 `vmlinux.bc` is the whole kernel as one LLVM bitcode module, and
 `arch/pharo/kernel/vmlinux.sections` is the table that tells the translator

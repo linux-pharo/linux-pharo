@@ -61,7 +61,7 @@ process with both ends, "two" a writer and a reader that block.
 The VM keeps the JIT's machine code in a place of fixed size, 1.25 MB unless
 told otherwise. What TCP needs with two processes did not fit on aarch64. The
 VM threw code away to make room and had to make it again a moment later. With
-`e11cb48`, `boot.sh` asks for 8 MB.
+`e11cb48`, `boot.sh` asked for 8 MB; now it asks for 16 MB.
 
 `a398577`, which has that change, `memcpy` in the image and a newer
 translator. Both sizes on the same machine, taking turns, three boots each,

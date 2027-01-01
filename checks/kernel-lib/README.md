@@ -34,14 +34,14 @@ taken out of the module before it is translated.
 
 ## How the files are compiled without the kernel's build system
 
-There is no `arch/pharo` yet, so there is nothing for Kbuild to build.
+This check does not need `arch/pharo` or the kernel's build system.
 `compile.sh` calls clang directly, for the `wasm32` triple, with the flags the
 kernel's Makefile sets for every file, and finds headers in three places:
 
 1. `shim/`: the few headers an architecture must provide itself, written here
    for a 32-bit machine with one CPU and no MMU, and a hand-written
-   `generated/autoconf.h`. These are the first lines of what `arch/pharo` will
-   need.
+   `generated/autoconf.h`. The headers of `arch/pharo` itself are in the
+   kernel fork.
 2. Wrappers `asm/X.h` for every `include/asm-generic/X.h`, generated into the
    build directory the way Kbuild's `generic-y` does, and the headers Kbuild
    generates (`timeconst.h`, `bounds.h`, the CRC table).

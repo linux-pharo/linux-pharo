@@ -81,9 +81,9 @@ Works today:
   their own.
 - Real kernel code runs as Pharo methods: nineteen files of the kernel's
   `lib/` (strings, sorting, number parsing, `vsnprintf`, CRCs, 64-bit
-  division, bitmaps; 262 functions), compiled by an unpatched clang without
-  the kernel's build system, give the same answers as the reference for
-  17,000 calls ([checks/kernel-lib](checks/kernel-lib)).
+  division, bitmaps), compiled by an unpatched clang without the kernel's
+  build system, give the same answers as the reference for 18,000 calls
+  ([checks/kernel-lib](checks/kernel-lib)).
 - The VM has eleven commits on top of upstream, on the `linux-pharo` branch
   of [the fork](https://github.com/linux-pharo/pharo-vm). The JIT compiles
   methods with up to 255 literals (60 before) and 17,465 bytes of bytecode

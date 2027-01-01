@@ -1398,8 +1398,8 @@ of the kernel's messages.
   times it is compacted 39 times before and 70 after. With 2 MB it is 5 and
   21 times, with 4 MB never. Smaller limits lose less there and gain less:
   none keeps the gain of the loop and of `grep` and the speed of starting.
-  Every script that runs the kernel or a user program passes
-  `--codeSize=8m`.
+  The scripts passed `--codeSize=8m` when this was measured and pass 16 MB
+  now ([below](#the-sizes-of-the-vm-and-the-kernel)).
 - **Together with the numbering of temporaries.** The same with the
   llvm2pharo before it (`f75332f`), 8 MB, arm64: the loop takes 250 ms
   before and 120 after, `grep` 410 and 150. So of the two changes the VM's

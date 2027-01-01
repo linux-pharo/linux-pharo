@@ -24,13 +24,11 @@ instructions, read and translated in 1 minute 35 seconds on two busy CPUs.
 ## Which tree, which configuration
 
 - **Tree**: Linux/Wasm, `joelseverin/linux` branch `wasm-7.0` at a fixed
-  commit. Mainline has no architecture that compiles for a wasm32 triple,
-  and `arch/pharo` does not exist yet. Using this tree for counting is the
-  working plan of the design ("base kernel", in the decisions' open list).
+  commit. It was chosen before `arch/pharo` existed. That kernel is built and
+  counted by [tools/boot](../boot) now.
 - **Configuration**: `wasm32_nommu_defconfig`, the port's own: no MMU, built
-  up from `tinyconfig`. It is close to what `arch/pharo` will select. Linux/Wasm
-  builds for many CPUs where `arch/pharo` will have one, so SMP code is
-  counted that will not be needed; the counts are an upper bound.
+  up from `tinyconfig`. Linux/Wasm builds for many CPUs where `arch/pharo` has
+  one, so SMP code is counted that `arch/pharo` does not need.
 - **Compiler**: an unpatched clang 21 through the wrappers of
   `joelseverin/linux-wasm` (`tools/fake-llvm`), which turn the kernel's
   options into ones clang accepts for WebAssembly. Linux/Wasm's patches to
