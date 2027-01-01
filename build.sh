@@ -5,7 +5,7 @@
 #   ./build.sh [--local] [fetch|build|boot|all]      (default: all)
 #
 #   fetch   get what versions.lock names: the kernel fork, llvm2pharo, the
-#           C library, mininet-pharo and busybox at their commits, the Pharo VM release,
+#           C library, mininet-pharo, gns3-pharo and busybox at their commits, the Pharo VM release,
 #           the Pharo image
 #   build   compile the kernel to vmlinux.bc (tools/boot/build.sh)
 #   boot    build the C library (tools/user/musl.sh) and busybox
@@ -18,7 +18,7 @@
 #
 #   --local   do not fetch the sources: use the clones next to this
 #             repository (../linux, ../llvm2pharo, ../musl-pharo,
-#             ../mininet-pharo and ../busybox) as they are
+#             ../mininet-pharo, ../gns3-pharo and ../busybox) as they are
 #
 #   WORK          where everything goes (default: ./work)
 #   LINUX_SRC     with --local, the kernel checkout     (default: ../linux)
@@ -26,6 +26,7 @@
 #   MUSL_SRC      with --local, the C library checkout  (default: ../musl-pharo)
 #   MININET_SRC   with --local, the mininet-pharo checkout
 #                 (default: ../mininet-pharo)
+#   GNS3_SRC      with --local, the gns3-pharo checkout (default: ../gns3-pharo)
 #   BUSYBOX_SRC   with --local, the busybox source      (default: ../busybox)
 #   PHARO_VM      a Pharo VM launcher to use instead of the release
 #   INITRD        a cpio archive to boot with instead of the one built here
@@ -73,12 +74,14 @@ if [ -n "$local" ]; then
 	LLVM2PHARO=${LLVM2PHARO:-$HERE/../llvm2pharo}
 	MUSL_SRC=${MUSL_SRC:-$HERE/../musl-pharo}
 	MININET_SRC=${MININET_SRC:-$HERE/../mininet-pharo}
+	GNS3_SRC=${GNS3_SRC:-$HERE/../gns3-pharo}
 	BUSYBOX_SRC=${BUSYBOX_SRC:-$HERE/../busybox}
 else
 	LINUX_SRC=$WORK/linux
 	LLVM2PHARO=$WORK/llvm2pharo
 	MUSL_SRC=$WORK/musl-pharo
 	MININET_SRC=$WORK/mininet-pharo
+	GNS3_SRC=$WORK/gns3-pharo
 	BUSYBOX_SRC=$WORK/busybox-src
 fi
 BUILD=$WORK/build${KERNEL_FEATURES:+-$KERNEL_FEATURES}
@@ -199,12 +202,14 @@ fetch() {
 		fetch_commit "$LLVM2PHARO" https://github.com/linux-pharo/llvm2pharo.git "$LLVM2PHARO_REF"
 		fetch_commit "$MUSL_SRC" https://github.com/linux-pharo/musl-pharo.git "$MUSL_REF"
 		fetch_commit "$MININET_SRC" https://github.com/linux-pharo/mininet-pharo.git "$MININET_REF"
+		fetch_commit "$GNS3_SRC" https://github.com/linux-pharo/gns3-pharo.git "$GNS3_REF"
 		fetch_busybox
 	fi
 	[ -d "$LINUX_SRC/arch/pharo" ] || stop "no kernel with arch/pharo in $LINUX_SRC"
 	[ -e "$LLVM2PHARO/scripts/load.st" ] || stop "no llvm2pharo in $LLVM2PHARO"
 	[ -d "$MUSL_SRC/arch/pharo" ] || stop "no musl with arch/pharo in $MUSL_SRC"
 	[ -d "$MININET_SRC/src/VirtualSwitch" ] || stop "no mininet-pharo in $MININET_SRC"
+	[ -d "$GNS3_SRC/src/NetworkLab" ] || stop "no gns3-pharo in $GNS3_SRC"
 	[ -e "$BUSYBOX_SRC/shell/hush.c" ] || stop "no busybox in $BUSYBOX_SRC"
 	[ "$PHARO_VM" != "$WORK/vm/pharo" ] || fetch_vm
 	# The image is the one llvm2pharo pins for itself (scripts/pharo-version).

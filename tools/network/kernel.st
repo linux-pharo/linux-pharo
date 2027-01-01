@@ -6,7 +6,7 @@ Smalltalk at: #LPKernel ifAbsent: [
 	Metacello new
 		baseline: 'LinuxPharo';
 		repository: 'tonel://' , (OSEnvironment current at: 'LINUX_PHARO_SRC');
-		load: #( 'network' 'debugging' ) ] ]
+		load: #( 'debugging' ) , ((OSEnvironment current at: 'LINUX_PHARO_GROUPS' ifAbsent: [ 'network' ]) substrings: ' ') ] ]
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !

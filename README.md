@@ -71,8 +71,8 @@ Works today:
 - Several machines run in one image, each with an `eth0` on a switch
   written in Pharo: they `ping` each other and send files with `nc`, and a
   rule in the switch's table delays or drops what you choose
-  (`tools/network/pair.sh`, [network](docs/design/network.md)). There is no
-  way out of the image yet.
+  (`tools/network/pair.sh`, [network](docs/design/network.md)). A Linux in
+  QEMU can be on the same switch (`tools/network/qemu.sh`).
 - Real kernel code runs as Pharo methods: nineteen files of the kernel's
   `lib/` (strings, sorting, number parsing, `vsnprintf`, CRCs, 64-bit
   division, bitmaps; 262 functions), compiled by an unpatched clang without

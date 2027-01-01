@@ -23,7 +23,8 @@
 #   LINUX_PHARO_MEMORY  of each machine, in bytes (default: 64 MiB)
 #
 #   START        another script than pair.st, which starts machines of its own
-#                (pingall.sh)
+#                (pingall.sh, qemu.sh)
+#   LINUX_PHARO_GROUPS  what to load of this repository (default: network)
 #
 # Needs what build.sh needs, clang and its tools by their plain names.
 set -eu

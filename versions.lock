@@ -14,6 +14,9 @@ MUSL_REF=0cb00dceb9916e1697747134160db4929bfc54a6
 # linux-pharo/mininet-pharo, branch main: the switch and the cables between
 # machines.
 MININET_REF=0dd03f4d5c66c21cb2fd71217c0f670abf094d8d
+# linux-pharo/gns3-pharo, branch main: projects of nodes and links, and a way
+# out of the image by UDP.
+GNS3_REF=325ba248097529cde41c5f3146a123fa3802397a
 # busybox, unchanged: the commit of the release 1.38.0 (tag 1_38_0) in
 # github.com/mirror/busybox, a mirror of git.busybox.net/busybox, and the
 # release's archive at busybox.net/downloads in case the mirror fails.

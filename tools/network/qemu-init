@@ -1,0 +1,25 @@
+#!/usr/bin/busybox sh
+# What the machine in QEMU runs, for qemu.sh: bring the network up, ping the
+# machine in Pharo, take a file from it, say what its hash is, and send it
+# back. Then go on answering.
+b=/usr/bin/busybox
+$b mkdir -p /proc /sys /dev
+$b mount -t proc proc /proc
+$b mount -t sysfs sysfs /sys
+$b mount -t devtmpfs devtmpfs /dev
+for module in virtio_pci failover net_failover virtio_net; do $b modprobe $module 2> /dev/null; done
+for wait in 1 2 3 4 5 6 7 8 9 10; do [ -e /sys/class/net/eth0 ] && break; $b sleep 1; done
+$b ip link set eth0 up
+$b ip address add 10.0.0.2/24 dev eth0
+echo "qemu: $($b uname -srm) is up"
+until $b ping -c 1 -W 2 10.0.0.1 > /dev/null; do $b sleep 1; done
+$b ping -c 4 10.0.0.1
+# This nc ends with the program it runs, and otherwise when its input does.
+printf '#!/usr/bin/busybox sh\n/usr/bin/busybox cat > /received\n' > /receive
+printf '#!/usr/bin/busybox sh\n/usr/bin/busybox cat /received\n' > /send
+$b chmod +x /receive /send
+$b nc -l -p 5000 -e /receive
+$b sha256sum /received
+until $b nc 10.0.0.1 5001 -e /send; do $b sleep 1; done
+echo "qemu: done"
+while :; do $b sleep 1000; done

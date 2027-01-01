@@ -750,6 +750,12 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
   - Its table tried one rule after the other: 24 us for a frame with 100 rules on
     x86-64 and 226 us with 1,000. It finds them in dictionaries now, one
     for each set of fields that rules look at: 1 to 2 us with either.
+- **A Linux in the image and one in QEMU ping each other**, and a megabyte
+  goes there and back over TCP, over a switch in the image and a cable that
+  is UDP ([network.md](design/network.md#a-linux-in-qemu-on-the-same-switch)).
+  The cable is that of [gns3-pharo](https://github.com/linux-pharo/gns3-pharo).
+  - `nc` of Alpine's busybox goes on after the other side has closed, as long
+    as its own input is open; the first tries waited for it for ever.
 
 ## linux
 

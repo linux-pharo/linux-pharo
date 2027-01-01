@@ -76,6 +76,32 @@ the switches holds each frame for 10 ms, in each direction.
 `LPNetworkHost`, in the package `LinuxPharo-Network`, is a machine as such a
 host: it types on the console and reads what appears.
 
+### A Linux in QEMU on the same switch
+
+[qemu.sh](../../tools/network/qemu.sh) boots one machine in the image and one
+in QEMU, and joins them by a switch in the image. The cable to QEMU is UDP at
+127.0.0.1, one frame in each datagram; nothing needs root:
+
+```
+ping -c 4 10.0.0.2
+PING 10.0.0.2 (10.0.0.2): 56 data bytes
+64 bytes from 10.0.0.2: seq=0 ttl=64 time=4.768 ms
+64 bytes from 10.0.0.2: seq=1 ttl=64 time=17.808 ms
+64 bytes from 10.0.0.2: seq=2 ttl=64 time=57.123 ms
+64 bytes from 10.0.0.2: seq=3 ttl=64 time=14.974 ms
+
+--- 10.0.0.2 ping statistics ---
+4 packets transmitted, 4 packets received, 0% packet loss
+round-trip min/avg/max = 4.768/23.668/57.123 ms
+```
+
+Then a megabyte goes there and back with `nc`, and the hashes are compared.
+What leaves the image gets its checksums finished and is cut to what an
+Ethernet carries. That part, and the description of the network as a project
+in a file, is [gns3-pharo](https://github.com/linux-pharo/gns3-pharo);
+`LPNetworkNode` is a machine as one of its nodes. With `UBRIDGE=` and the path
+of uBridge, the program that GNS3 uses for links, that stands in between.
+
 ## Joining machines
 
 ```smalltalk
@@ -172,7 +198,7 @@ one message send.
 device does, and that it has verified those of what arrives: a frame is
 copied inside one image, and nothing can damage it. In a frame that you look
 at in the switch, the checksum is therefore not finished, and whoever takes
-frames out of the image has to finish it.
+frames out of the image has to finish it, as gns3-pharo does.
 
 **In the image**, `LPNetworkDevice` (package `LinuxPharo-Kernel`) is the
 device. What lies behind it is two messages: it sends `receive:` with a frame
@@ -242,8 +268,8 @@ bytes.
 
 ## Not there yet
 
-- **A way out of the image.** The machines reach each other and nothing
-  else.
+- **The rest of the world.** A cable can lead to QEMU, but not yet to the
+  network of the computer or the Internet.
 - **More than one device** in a machine. The functions take a number for it;
   the driver and the image know only 0.
 - **DHCP and `tcpdump`.** Both use socket filters, and the translator does not

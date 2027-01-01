@@ -12,6 +12,9 @@ Class {
 	#instVars : [
 		'name',
 		'address',
+		'device',
+		'kernelClass',
+		'initrd',
 		'machine',
 		'console',
 		'mark'
@@ -29,10 +32,28 @@ LPNetworkHost class >> start: aKernelClass name: aString number: anInteger initr
 { #category : 'instance creation' }
 LPNetworkHost class >> start: aKernelClass name: aString number: anInteger initrd: aByteArray mtu: aNumber [
 
-	^ self new
-		  setKernel: aKernelClass name: aString number: anInteger initrd: aByteArray mtu: aNumber;
+	^ (self
+		   kernel: aKernelClass
+		   name: aString
+		   address: '10.0.0.' , anInteger printString
+		   hardwareAddress: #[ 2 0 0 0 0 ] , (ByteArray with: anInteger)
+		   initrd: aByteArray
+		   mtu: aNumber)
 		  start;
 		  yourself
+]
+
+{ #category : 'instance creation' }
+LPNetworkHost class >> kernel: aKernelClass name: aString address: anAddress hardwareAddress: bytes initrd: aByteArray mtu: aNumber [
+	"Not started. The network device is there already, so that a cable can be plugged in."
+
+	^ self new
+		  setKernel: aKernelClass
+		  name: aString
+		  address: anAddress
+		  hardwareAddress: bytes
+		  initrd: aByteArray
+		  mtu: aNumber
 ]
 
 { #category : 'accessing' }
@@ -71,7 +92,7 @@ LPNetworkHost >> name [
 { #category : 'accessing' }
 LPNetworkHost >> networkDevice [
 
-	^ machine networkDevice
+	^ device
 ]
 
 { #category : 'pinging' }
@@ -101,25 +122,35 @@ LPNetworkHost >> run: aCommand timeout: seconds [
 ]
 
 { #category : 'initialization' }
-LPNetworkHost >> setKernel: aKernelClass name: aString number: anInteger initrd: aByteArray mtu: aNumber [
+LPNetworkHost >> setKernel: aKernelClass name: aString address: anAddress hardwareAddress: bytes initrd: aByteArray mtu: aNumber [
 
-	| device |
+	kernelClass := aKernelClass.
 	name := aString.
-	address := '10.0.0.' , anInteger printString.
-	device := LPNetworkDevice hardwareAddress: #[ 2 0 0 0 0 ] , (ByteArray with: anInteger).
-	device mtu: aNumber.
-	machine := aKernelClass new.
-	machine
-		commandLine: 'console=pharo ip=' , address , ':::255.255.255.0:' , name , ':eth0:off';
-		initrd: aByteArray;
-		networkDevice: device;
-		output: console
+	address := anAddress.
+	initrd := aByteArray.
+	device := LPNetworkDevice hardwareAddress: bytes.
+	device mtu: aNumber
 ]
 
 { #category : 'running' }
 LPNetworkHost >> start [
+	"A new machine each time. Its console goes on where that of the one before ended."
 
-	machine start: 'start_kernel' withArguments: #(  )
+	mark := console position.
+	machine := kernelClass new.
+	machine
+		commandLine: 'console=pharo ip=' , address , ':::255.255.255.0:' , name , ':eth0:off';
+		initrd: initrd;
+		networkDevice: device;
+		output: console;
+		start: 'start_kernel' withArguments: #(  )
+]
+
+{ #category : 'running' }
+LPNetworkHost >> stop [
+	"As if the power went off"
+
+	machine ifNotNil: [ machine stop ]
 ]
 
 { #category : 'console' }
