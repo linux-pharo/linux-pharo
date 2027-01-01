@@ -298,18 +298,6 @@ one), anything that depends on real speed, and mistakes of the compiler for
 a real architecture. The columns about other tools are from their
 documentation and from experience with them, not from measurements here.
 
-## To come: the same run again
-
-A mistake that shows once in a hundred runs is easiest to find when that run
-can be repeated. The idea is old:
-[ReVirt](https://www.usenix.org/legacy/event/osdi02/tech/dunlap.html) (2002)
-logs what comes into a virtual machine and runs it again, QEMU has
-[record and replay](https://www.qemu.org/docs/master/system/replay.html), and
-[rr](https://github.com/rr-debugger/rr) does it for programs. A kernel with
-one CPU, whose input all passes through a few functions of the image, suits
-it: log what came in and when, and give it in again at the same places, with
-probes this time. That is not in this repository yet.
-
 ## Keep this page true
 
 Use it whenever you look into the kernel. When a line here does not work, or
