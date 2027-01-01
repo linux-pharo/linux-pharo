@@ -109,19 +109,16 @@ workload takes 6% of a core of a server processor and 1.6 GB. If it were ten
 times slower here, it would need more than half of one processor. It is
 written in Go, and how slow a program in Go would be is not known.
 
-**Where it stands.** Two threads of one VM take turns: they hand one lock to
-each other, and only the thread that holds it runs. They do **not** run at the
-same time yet. Eight tests passed with each of seven difficult ways to hand
-the lock over, on arm64 and on x86-64; in one run it changed hands up to 1.02
-million times. This VM is not published yet. The VM in `versions.lock` has one
-thread for Smalltalk.
+**Where it stands.** Two threads of one VM take turns: only one of them runs
+at a time. They do **not** run at the same time yet. This VM is not published
+yet. The VM in `versions.lock` has one thread for Smalltalk.
 
 | Stage | Finished when | Needs | Biggest worry | If it fails |
 |---|---|---|---|---|
 | Two threads take turns | The tests of the Pharo image pass with two threads, and one thread alone is not clearly slower than before | The VM's state split into what belongs to the whole VM and what belongs to one thread. Today it is global variables of the C code | A piece of state that was missed: the signal handlers, the timer and the JIT's code zone all assume one thread | Find the piece with the tests; the released VM stays in use |
 | Two threads at the same time, without the JIT | Two threads do clearly more work in the same time than one. The factor is measured and published | Room for new objects for each thread; a garbage collection that stops all threads first | The heap: two threads that fight over it gain nothing | An object memory for each processor (below) |
 | The same with the JIT | The same check with compiled methods | A safe way to change machine code that another thread may be running | How often all threads have to stop | The JIT on one thread only |
-| Two processors for Linux | One Pharo process boots this Linux with `nproc` printing 2, and two busy programs finish in clearly less than twice the time of one | The stages above; instructions that are atomic across threads; `SMP` in `arch/pharo` | The image's side of the kernel, which assumes that one task runs at a time | Several Pharo processes that map the same linear memory: the same Linux, but not one Pharo |
+| Two processors for Linux | One Pharo process boots this Linux with `nproc` printing 2, and two busy programs finish in clearly less than twice the time of one | The stages above; instructions that are atomic across threads; `SMP` in `arch/pharo` | The image's side of the kernel, which assumes that one task runs at a time | Linux stays with one processor, as today |
 | More than 4 GiB | A program in this Linux fills and checks 8 GiB | Pointers of 64 bits in the translator and the kernel. An address stays far below 2^60, so it is still a SmallInteger | How much slower the code becomes when every pointer is a 64-bit value ([the cliffs](performance.md#the-cliffs)) | Stay with 4 GiB for the kernel and for each process |
 | Kubernetes, pods first | `kubectl get nodes` lists this Linux as ready and `kubectl logs` prints what a busybox pod wrote. The control plane runs on an ordinary Linux | `fork` and a network device, which are there; a way from the switch in the image to the network outside; a small agent beside Pharo that speaks to the cluster for it ([Virtual Kubelet](https://github.com/virtual-kubelet/virtual-kubelet) is the candidate). Images of containers hold machine code, so a pod runs only programs translated beforehand | Keeping pods apart. A program cannot reach the memory of another one, but control groups and namespaces were not tried for this | One pod at a time |
 | Kubernetes, all of it | A Kubernetes API server that runs in the same Pharo answers `kubectl get nodes` | The stages above; threads; control groups and namespaces; programs in Go as methods. Go does not go through LLVM; its compiler has a [WebAssembly output](https://go.dev/wiki/WebAssembly), without threads | Go: its runtime expects threads and a large address space, and its machine code cannot run here | Stop at the stage before, which needs no program in Go inside Pharo |
