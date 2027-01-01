@@ -13,12 +13,13 @@ standard output.
 
 - Every C function of the kernel becomes one Pharo method (Sista V1
   bytecode). There is no CPU emulator in between.
-- Kernel memory is one `ByteArray`. A kernel task is a Pharo `Process`. An
-  interrupt is a high-priority `Process` and a flag. The clock, the console
-  and the disk are Pharo classes.
-- The VM is changed as well: it gets instructions made for the kernel
-  (linear memory access, 32-bit arithmetic). On a VM without them the same
-  kernel still runs, only slower.
+- The kernel's memory is one `ByteArray`, and every process has another one.
+  A kernel task is a Pharo `Process`. An interrupt is a high-priority
+  `Process` and a flag. The clock, the console and the network device are
+  Pharo classes.
+- The VM is changed as well: its JIT accepts bigger methods, and some
+  mistakes are repaired. It has no new instructions, so a method of the
+  kernel is ordinary bytecode.
 - On the kernel side, `arch/pharo` is a port with one CPU, no MMU, no
   preemption and no modules.
 
@@ -32,7 +33,7 @@ README about how to use them and what works there.
 ## Status
 
 **The kernel boots to a shell.** `arch/pharo` exists on mainline v7.4, the
-whole kernel (7,465 functions) is translated, and `start_kernel` prints
+whole kernel (7,480 functions) is translated, and `start_kernel` prints
 the kernel's banner and its boot messages on Pharo's standard output, runs
 the initcalls with kernel threads, interrupts and a timer provided by the
 image, unpacks an initramfs and runs its `/init`. Programs run as child
@@ -45,21 +46,18 @@ pipes and commands in the background
 TinyCC, unchanged, runs there too and compiles a whole Linux 2.4.26 in half
 a minute, the same bytes as outside; the result starts on an emulated PC
 ([tools/tinycc](tools/tinycc)). There is no computing with floating point,
-no shared memory and no disk yet, and it is slow. The project started on
-2026-12-31.
+no memory shared between processes and no disk yet, and it is slow. The
+project started on 2026-12-31.
 
 Works today:
 
 - [llvm2pharo](https://github.com/linux-pharo/llvm2pharo) reads LLVM bitcode
   from Pharo through libLLVM's C API and translates functions into Pharo
-  methods, on a pinned Pharo 15 image. Its small C test functions (loops, a
-  struct on the C stack, function pointers, 64-bit arithmetic, a switch,
-  signed and unsigned comparisons, shifts) give the same results as the same
-  C compiled to WebAssembly and run by node, for 1,000 inputs each. It
-  implements what those functions and the first files of the kernel's `lib/`
-  needed, and it can count what a set of bitcode files needs and what of
-  that is still missing, which is how the next thing to implement is chosen.
-  Its README has the current details.
+  methods, on a pinned Pharo 15 image. It translates every function of this
+  kernel. Its sixteen small C test functions give the same results as the
+  same C compiled to WebAssembly and run by node, for 1,000 inputs each. It
+  can also count what a set of bitcode files needs and what of that is still
+  missing. Its README has the details.
 - The kernel and its programs also run without the translator. They are
   translated once and written to method files, and Pharo's minimal image
   (14 MB with the kernel in it; no FFI, nothing of LLVM) loads the kernel's
@@ -86,18 +84,18 @@ Works today:
   division, bitmaps; 262 functions), compiled by an unpatched clang without
   the kernel's build system, give the same answers as the reference for
   17,000 calls ([checks/kernel-lib](checks/kernel-lib)).
-- The Pharo VM builds from source on Linux aarch64 with a workaround, and
-  the result starts a Pharo 14 image ([log](docs/log.md#pharo-vm)).
-- The first VM change is on the `linux-pharo` branch of
-  [the fork](https://github.com/linux-pharo/pharo-vm): the JIT compiles
-  methods with up to 255 literals instead of 60. A loop in a method with 61
-  to 253 literals ran in about 48 ms instead of about 220 ms
-  ([measurements](docs/measurements.md#the-jit-literal-limit)). Upstream's
-  test suite has not been run against it yet.
-- Small experiments that the design rests on: a loop with two entry points
-  written with raw bytecode jumps runs correctly under the JIT, libLLVM can
-  be called from Pharo over the FFI, and a 256 MiB `ByteArray` can be
-  allocated and pinned ([measurements](docs/measurements.md)).
+- The VM has eleven commits on top of upstream, on the `linux-pharo` branch
+  of [the fork](https://github.com/linux-pharo/pharo-vm). The JIT compiles
+  methods with up to 255 literals (60 before) and 17,465 bytes of bytecode
+  (2,173 before), which made a loop in the shell about twice as fast
+  ([measurements](docs/measurements.md#big-methods-compiled-by-the-jit)).
+  Upstream's VM tests pass on x86_64 and arm64. Most of the commits are also
+  open as pull requests upstream
+  ([list](docs/design/vm-changes.md#what-is-on-the-branch)). GitHub's
+  runners build the VM for both machines, and `build.sh` fetches the result.
+- You can debug the kernel like an ordinary program: count, stop, watch and
+  replace its C functions while it runs
+  ([skills/debugging](skills/debugging/SKILL.md)).
 
 Does not work yet:
 
@@ -106,10 +104,13 @@ Does not work yet:
   [user space](docs/design/user-space.md): programs with musl, signals,
   `setjmp`, `fork`, `vfork` and `execve`, two shells of busybox, and a
   compiler.
-- Speed. The translated test functions run 10 to 100 times slower than the
-  WebAssembly reference.
-- Any VM instruction for the kernel. The VM changes so far are a limit
-  constant and a fix in the JIT.
+- Speed. TinyCC, a real program, takes 10 to 11 times as long here as
+  outside of Pharo ([measurements](docs/measurements.md#a-kernel-compiled-inside)).
+  Other programs can be slower still. What takes the time is in
+  [performance](docs/design/performance.md).
+- More than one processor. This Linux has one, however many the computer has
+  ([plan](docs/design/plan.md#one-pharo-on-a-large-machine)).
+- A way from the network of these machines to the Internet.
 
 The order of the work and the check that ends each stage are in
 [docs/design/plan.md](docs/design/plan.md).
@@ -126,27 +127,27 @@ cd linux-pharo
 
 `build.sh` fetches the versions named in [`versions.lock`](versions.lock)
 (the kernel fork at one commit without its history, llvm2pharo, the C
-library, busybox, the Pharo VM and the Pharo image; about 2.3 GB on disk),
+library, the two network projects, busybox, the Pharo VM and the Pharo
+image; about 2.3 GB on disk),
 compiles the kernel to LLVM bitcode, translates it to Pharo methods, builds
 the C library and busybox, packs them with a small init and a few test
-programs into an initramfs and calls `start_kernel`. On sixteen cores it
-takes three minutes. It installs
+programs into an initramfs and calls `start_kernel`. GitHub's runners do
+this and a second boot in about four minutes. It installs
 nothing; it needs clang 21 with `llvm-link`, `ld.lld` and the shared
 libLLVM (from [apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21
 llvm-21 libllvm21`), and `git make gcc flex bison bc curl unzip python3`,
-and names what is missing. `./build.sh --local` uses clones of the kernel,
-of llvm2pharo, of musl-pharo and of busybox next to this directory instead
-of fetching them.
+and names what is missing. `./build.sh --local` uses the clones of these
+repositories next to this directory instead of fetching them.
 
 What appears, from a run on arm64, without the kernel's own messages in
 the middle and most of the test programs' lines:
 
 ```text
-[pharo] 7465 functions translated in 19 s; 0 stop at an instruction that could not be, 0 could not be at all and stop when called
-[pharo] initrd: 822272 bytes
-[pharo] typed ahead: 69 bytes and the end-of-file key
+[pharo] 7480 functions translated in 13 s; 0 stop at an instruction that could not be, 0 could not be at all and stop when called
+[pharo] initrd: 1367040 bytes
+[pharo] typed ahead: 128 bytes and the end-of-file key
 [pharo] calling start_kernel
-Linux version 7.4.0+ (linux@pharo) (Debian clang version 21.1.8 (...), Debian LLD 21.1.8) #1 Thu Dec 31 18:31:30 UTC 2026
+Linux version 7.4.0+ (linux@pharo) (Ubuntu clang version 21.1.8 (...), Ubuntu LLD 21.1.8) #1 Fri Jan  1 08:25:48 UTC 2027
 ...
 Run /init as init process
 init: hello from user space
@@ -291,8 +292,8 @@ handed to the image, which ends the run. The script ends with success when
 the log contains the lines of
 [`tools/boot/expected-lines.txt`](tools/boot/expected-lines.txt), and the
 [boot workflow](.github/workflows/boot.yml) runs the same on x86_64 and
-arm64 for every change, so a change that stops the kernel earlier is
-noticed.
+arm64 whenever the code changes, so a change that stops the kernel earlier
+is noticed.
 
 To type into a shell yourself, start the kernel from a terminal with
 `rdinit=/bin/ash` ([tools/user](tools/user/README.md#under-the-kernel)).
@@ -301,12 +302,17 @@ To type into a shell yourself, start the kernel from a terminal with
 
 | Repository | What it holds | State |
 |---|---|---|
-| [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Public. Translates its small test functions; implements what the first files of the kernel's `lib/` need |
-| [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The VM changes live on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Public. One change so far: the JIT's literal limit, 60 to 255 |
-| linux-pharo/linux-pharo (this one) | What spans the repositories: the documentation (`docs/`) and the site built from it (`site/`) now; later scripts for jobs across repositories (`tools/`), checks against kernel sources (`checks/`), patches for other projects (`patches/`), the script that fetches and builds everything and the record of version combinations that worked. Also the Pharo side of the kernel (memory, tasks, interrupts, clock, console), the image that runs it, patches for musl and busybox | Public. The documentation and its site, the Pharo side of the kernel and of user programs (`src/`), `build.sh` with `versions.lock`, checks and tools |
-| [linux-pharo/linux](https://github.com/linux-pharo/linux) | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo` and drivers. GPL-2.0 | Public. Branch `pharo-7.4`: the configuration, the build to bitcode, `setup_arch`, the console, tasks, interrupts, the clock and the timer |
+| linux-pharo/linux-pharo (this one) | The documentation (`docs/`) and its site (`site/`), the Pharo side of the kernel and of user programs (`src/`), the script that fetches, builds and boots everything (`build.sh`, `versions.lock`), scripts that need several repositories (`tools/`) and checks (`checks/`). MIT | Boots the kernel to a shell |
+| [linux-pharo/linux](https://github.com/linux-pharo/linux) | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo`, on its branch `pharo-7.4`. GPL-2.0 | Tasks, interrupts, the clock, the console, system calls, signals, processes with `fork`, a network device |
+| [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Translates the whole kernel and the programs that run on it |
+| [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The changes are on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Eleven commits; built VMs are in its releases |
+| [linux-pharo/musl-pharo](https://github.com/linux-pharo/musl-pharo) | The C library musl with a port to this machine, on its branch `pharo`. MIT | Programs with `printf`, signals, `setjmp`, `fork`; no threads |
+| [linux-pharo/mininet-pharo](https://github.com/linux-pharo/mininet-pharo) | A switch and small networks in a Pharo image. Needs no Linux. MIT | Used by [tools/network](tools/network) |
+| [linux-pharo/gns3-pharo](https://github.com/linux-pharo/gns3-pharo) | Networks as projects, with cables that lead to QEMU. MIT | Used by [tools/network](tools/network) |
+| [linux-pharo/p4-pharo](https://github.com/linux-pharo/p4-pharo) | P4 programs as Pharo classes, for the switch. MIT | Not fetched by `build.sh` |
 
-Why four, and how they are tied together, is in
+busybox is used unchanged, so it has no repository here. How the
+repositories are tied together is in
 [decision 0008](docs/decisions/0008-four-repositories.md). What spans
 repositories lives here, and what one repository uses stays there, so that
 each can be used alone
@@ -317,8 +323,7 @@ compute, and only small checks locally
 
 The project is developed on Pharo 15, the version under development, with a
 pinned image build ([decision 0012](docs/decisions/0012-build-on-pharo-15.md)).
-The first day's work and all numbers in the measurements were done on
-Pharo 14 and say so.
+The numbers of the first day (2026-12-31) were taken on Pharo 14.
 
 ## Map of the documentation
 
@@ -331,7 +336,7 @@ The same pages can be read as a site with search:
 | [docs/decisions/](docs/decisions/README.md) | One record per decision: date, reasons, options not taken, when to turn back |
 | [skills/debugging/](skills/debugging/SKILL.md) | How to debug the kernel like an ordinary program: count, stop, watch and replace its functions while it runs. Agents can read it as a skill |
 | [docs/log.md](docs/log.md) | Dated notes per repository, including the turns the project took and what failed |
-| [docs/measurements.md](docs/measurements.md) | Numbers measured so far, with the commands. They are single runs and only rough guides |
+| [docs/measurements.md](docs/measurements.md) | The numbers, and how each was measured |
 
 ## The name
 
@@ -355,8 +360,9 @@ that is the case.
 
 ## License
 
-MIT for what is written in this repository; see [LICENSE](LICENSE). The
-kernel fork is GPL-2.0, as the kernel is.
+MIT for what is written in this repository; see [LICENSE](LICENSE). What is
+compiled together with files of the kernel, in `checks/kernel-lib`, is
+GPL-2.0-only. The kernel fork is GPL-2.0, as the kernel is.
 
 ## Trademarks and affiliation
 
