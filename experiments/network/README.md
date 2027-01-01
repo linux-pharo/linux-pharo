@@ -12,11 +12,11 @@ LLVM2PHARO=work/llvm2pharo MUSL=work/musl-pharo PHARO_VM=work/vm/pharo \
 | File | What it is |
 |---|---|
 | `speed.c` | The program that measures, in the place of `/tests`. It also compiles for the host |
-| `run.sh` | Build a kernel with the `net` features, boot it three times, then boot it with the sampler |
+| `run.sh` | Build a kernel with the `net` features, boot it three times, then boot it with the sampler; for several sizes of the VM's room for machine code if asked |
 | `sampled.st` | The boot with a sampler: which C functions run, and how often the VM compacts its machine code |
 | `report.py` | The logs as a table |
 
-## Results, 2027-01-01
+## Results, 2027-01-01, with 1.25 MB for machine code
 
 Rented machines with 4 cores, x86-64 and aarch64 (Neoverse-V2), nothing
 else running on them. Kernel `00b4595db`, llvm2pharo `0cff7ad`, VM release
@@ -47,4 +47,38 @@ process with both ends, "two" a writer and a reader that block.
 - With small pieces there is no single place: the time is spread over the
   functions of TCP and IP.
 - On aarch64, TCP between two processes is slower than within one, by 2.5
-  times with 64 KB; on x86-64 it is not. Why is not known.
+  times with 64 KB; on x86-64 it is not. The next section says why.
+
+## Why two processes were slower on aarch64
+
+The VM keeps the JIT's machine code in a place of fixed size, 1.25 MB unless
+told otherwise. What TCP needs with two processes did not fit on aarch64. The
+VM threw code away to make room and had to make it again a moment later. With
+`e11cb48`, `boot.sh` asks for 8 MB.
+
+`a398577`, which has that change, `memcpy` in the image and a newer
+translator. Both sizes on the same machine, taking turns, three boots each,
+middle in MB/s:
+
+```sh
+CODE_SIZES='1280k 8m' SPEED_ONLY=tcp- SAMPLED='tcp-two-65536 tcp-one-65536' ...
+```
+
+| TCP | aarch64, 1.25 MB | aarch64, 8 MB | x86-64, 1.25 MB | x86-64, 8 MB |
+|---|---|---|---|---|
+| One process, 1 KB | 4.4 | 4.5 | 3.5 | 3.6 |
+| One process, 16 KB | 65.4 | 67.6 | 50.0 | 53.5 |
+| One process, 64 KB | 107.1 | 161.6 | 124.8 | 124.5 |
+| Two processes, 1 KB | 3.1 | 5.3 | 3.7 | 4.1 |
+| Two processes, 16 KB | 25.1 | 123.0 | 37.9 | 63.3 |
+| Two processes, 64 KB | 22.5 | 154.5 | 61.1 | 127.9 |
+| Two processes, frames of 1,500 bytes | 7.0 | 37.6 | 23.8 | 28.2 |
+| Two processes, one byte there and back, median | 308 us | 313 us | 398 us | 405 us |
+| Times the VM made room in 8 s, two processes, 64 KB | 1,815 | 1 | 916 | 0 |
+| The same, one process | 857 | 0 | 27 | 0 |
+
+The slow case slept less and sent larger segments (159 sleeps of the reader
+against 5,936, 50,395 bytes in a segment against 34,526), so neither task
+switches nor small packets were the reason. Checksums were not either: no
+checksum of data is computed, and a kernel that counted its calls saw none of
+`__skb_checksum_complete`.

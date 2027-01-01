@@ -7,8 +7,8 @@
 #       experiments/network/run.sh KERNEL WORK
 #
 # KERNEL and MUSL are checkouts of the kernel and C library forks at the
-# commits of versions.lock; WORK receives everything: speed-N.log for each
-# boot, sampled.log, and host.log, the same program compiled for the machine
+# commits of versions.lock; WORK receives everything: SIZE/speed-N.log for
+# each boot, SIZE/sampled.log, and host.log, the same program compiled for the machine
 # this runs on (whose kernel may be anything; its name is in the log).
 #
 #   PHARO_VM    the Pharo VM launcher (default: llvm2pharo's own)
@@ -18,8 +18,10 @@
 #   SAMPLED     the tests the sampler looks at, by a part of their name,
 #               separated by spaces; empty for none
 #               (default: tcp-two-65536 tcp-two-1024 tcp-two-trip)
-#   CODE_SIZE   memory for the VM's machine code, such as 8m
-#               (default: what the VM takes, 1.25 MB)
+#   CODE_SIZES  rooms for the JIT's machine code, separated by spaces, as
+#               the VM's --codeSize takes them; the boots take turns and
+#               their logs are in WORK/SIZE (default: 8m, what boot.sh takes)
+#   SPEED_ONLY  only the tests whose names contain this
 #   LINUX_PHARO_MEMORY  linear memory in bytes (default here: 128 MiB)
 set -eu
 : "${LLVM2PHARO:?set LLVM2PHARO to a checkout of llvm2pharo}" "${MUSL:?set MUSL to a checkout of musl-pharo}"
@@ -32,12 +34,6 @@ WORK=$(realpath "$2")
 export LLVM="${LLVM:-1}" LLVM2PHARO
 export LINUX_PHARO_MEMORY="${LINUX_PHARO_MEMORY:-134217728}"
 PHARO_VM=${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}
-if [ -n "${CODE_SIZE:-}" ]; then
-	# The boot scripts take the name of a VM, not its options.
-	printf '#!/bin/sh\nexec "%s" "--codeSize=%s" "$@"\n' "$(realpath "$PHARO_VM")" "$CODE_SIZE" > "$WORK/pharo"
-	chmod +x "$WORK/pharo"
-	PHARO_VM=$WORK/pharo
-fi
 export PHARO_VM
 
 fragments=
@@ -74,20 +70,34 @@ for line in iter(sys.stdin.buffer.readline, b""):
 
 # The program ends, and with it /init: the kernel panics, which is how the
 # boot is meant to end here.
-command_line="console=pharo speed_ms=${SPEED_MS:-2000}"
-for n in $(seq "${BOOTS:-3}"); do
-	"$ROOT/tools/boot/boot.sh" "$WORK/build" "$command_line" < /dev/null 2>&1 | stamp > "$WORK/speed-$n.log"
+sizes=${CODE_SIZES:-8m}
+for size in $sizes; do
+	mkdir -p "$WORK/$size"
+	: > "$WORK/$size/sampled.log"
 done
-: > "$WORK/sampled.log"
+command_line="console=pharo speed_ms=${SPEED_MS:-2000}${SPEED_ONLY:+ speed_only=$SPEED_ONLY}"
+for n in $(seq "${BOOTS:-3}"); do
+	for size in $sizes; do
+		CODE_SIZE=$size "$ROOT/tools/boot/boot.sh" "$WORK/build" "$command_line" < /dev/null 2>&1 |
+			stamp > "$WORK/$size/speed-$n.log"
+	done
+done
 for name in ${SAMPLED-tcp-two-65536 tcp-two-1024 tcp-two-trip}; do
-	LLVM2PHARO_ROOT=$LLVM2PHARO LINUX_PHARO_SRC=$ROOT/src LINUX_PHARO_BITCODE=$WORK/build/vmlinux.bc \
-		LINUX_PHARO_SECTIONS=$WORK/build/arch/pharo/kernel/vmlinux.sections LINUX_PHARO_INITRD=$INITRD \
-		LINUX_PHARO_COMMAND_LINE="$command_line speed_ms=8000 speed_only=$name" \
-		"$PHARO_VM" --headless "${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
-		"$LLVM2PHARO/scripts/load.st" "$HERE/sampled.st" >> "$WORK/sampled.log" 2>&1 || true
+	for size in $sizes; do
+		LLVM2PHARO_ROOT=$LLVM2PHARO LINUX_PHARO_SRC=$ROOT/src LINUX_PHARO_BITCODE=$WORK/build/vmlinux.bc \
+			LINUX_PHARO_SECTIONS=$WORK/build/arch/pharo/kernel/vmlinux.sections LINUX_PHARO_INITRD=$INITRD \
+			LINUX_PHARO_COMMAND_LINE="$command_line speed_ms=8000 speed_only=$name" \
+			"$PHARO_VM" --codeSize="$size" --headless "${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" \
+			--no-default-preferences st "$LLVM2PHARO/scripts/load.st" "$HERE/sampled.st" \
+			>> "$WORK/$size/sampled.log" 2>&1 || true
+	done
 done
 
-cc -O2 "$HERE/speed.c" -o "$WORK/speed-host"
-{ uname -a; grep -m 1 -E 'model name|CPU part' /proc/cpuinfo || true
-	speed_ms=500 timeout 300 "$WORK/speed-host" || true; } > "$WORK/host.log" 2>&1
-"$HERE/report.py" "$WORK"
+# An older C library of the host may not know all of TCP_INFO: no host.log then.
+if cc -O2 "$HERE/speed.c" -o "$WORK/speed-host" 2> "$WORK/host.log"; then
+	{ uname -a; grep -m 1 -E 'model name|CPU part' /proc/cpuinfo || true
+		speed_ms=500 timeout 300 "$WORK/speed-host" || true; } > "$WORK/host.log" 2>&1
+fi
+cd "$WORK"
+# One word for each size.
+"$HERE/report.py" $sizes

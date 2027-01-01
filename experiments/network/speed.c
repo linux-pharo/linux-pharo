@@ -54,6 +54,13 @@ struct ends {
 	int a_in, a_out, b_in, b_out;
 };
 
+static long switches(void)
+{
+	struct rusage used;
+
+	return getrusage(RUSAGE_SELF, &used) ? 0 : used.ru_nvcsw;
+}
+
 static long long now_us(void)
 {
 	struct timespec t;
@@ -286,6 +293,7 @@ static int sink(int in_end, const char *name, int size)
 		}
 	}
 	print_rate(name, got, end - began, reads, cpu_us() - cpu);
+	printf("speed:   %s: the reader slept %ld times since it began\n", name, switches());
 	return 0;
 }
 

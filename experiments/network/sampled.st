@@ -11,7 +11,7 @@ Metacello new
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !
-| compactions environment compiler machineClass machine out line phase inner methods onStack samples sampler report status |
+| compiled compactions environment compiler machineClass machine out line phase inner methods onStack samples sampler report status |
 out := Stdio stdout.
 environment := OSEnvironment current.
 compiler := L2PModuleCompiler new.
@@ -21,6 +21,10 @@ compiler
 	machineSuperclass: LPKernelMachine;
 	stubUnsupported: true.
 machineClass := compiler compile: (L2PBitcodeReader readFile: (environment at: 'LINUX_PHARO_BITCODE')).
+"Whether a context has a frame that runs machine code: primitive 213."
+Context compile: 'speedFrameFlags
+	<primitive: 213>
+	^ 0' classified: 'speed'.
 "Tell the script what the console shows."
 machineClass compile: 'fn_pharo_host_console_write: anAddress _: aLength
 	(Smalltalk at: #LPConsoleTap) value: (memory copyFrom: anAddress + 1 to: anAddress + aLength) asString.
@@ -28,6 +32,7 @@ machineClass compile: 'fn_pharo_host_console_write: anAddress _: aLength
 inner := Bag new.
 methods := Bag new.
 onStack := Bag new.
+compiled := 0.
 samples := 0.
 compactions := 0 -> 0.
 phase := nil.
@@ -41,7 +46,9 @@ show := [ :title :bag |
 	        out nextPutAll: '[sampled]   ' , ((each key * 1000 / samples) rounded / 10.0) printString , '% ' , each value; lf ] ].
 out nextPutAll: '[sampled] ' , phase , ': ' , samples printString , ' samples; the machine code was compacted '
 	, ((Smalltalk vm parameterAt: 62) - compactions key) printString , ' times in '
-	, ((Smalltalk vm parameterAt: 63) - compactions value) printString , ' ms'; lf.
+	, ((Smalltalk vm parameterAt: 63) - compactions value) printString , ' ms; '
+	, (compiled * 100 // samples) printString , '% in machine code; '
+	, (Smalltalk vm parameterAt: 64) printString , ' methods have some now'; lf.
 show value: 'innermost C function' value: inner.
 show value: 'innermost method' value: methods.
 show value: 'on the stack' value: onStack.
@@ -60,7 +67,7 @@ Smalltalk at: #LPConsoleTap put: [ :text |
 				ifFalse: [ (phase notNil and: [ each beginsWith: 'speed: ' , phase , ' ' ]) ifTrue: [
 					samples > 0 ifTrue: [ report value ].
 					phase := nil.
-					samples := 0.
+					samples := compiled := 0.
 					inner := Bag new. methods := Bag new. onStack := Bag new ] ] ].
 		line := '' ] ].
 machine := machineClass new.
@@ -77,6 +84,7 @@ sampler := [ [
 	           context
 		           ifNil: [ inner add: '(no task)' ]
 		           ifNotNil: [
+			           (context speedFrameFlags bitAnd: 12) ~= 0 ifTrue: [ compiled := compiled + 1 ].
 			           methods add: context method methodClass name , '>>' , context method selector.
 			           seen := Set new.
 			           first := true.
