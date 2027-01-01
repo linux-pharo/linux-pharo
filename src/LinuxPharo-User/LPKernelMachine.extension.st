@@ -56,6 +56,24 @@ LPKernelMachine >> fn_pharo_host_exec_probe: anAddress _: aLength [
 ]
 
 { #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_fault_function: anAddress _: aSize [
+	"void pharo_host_fault_function(char *buf, unsigned int size)
+
+	The name of the C function the running program is in, which is where it failed when the
+	kernel asks (pharo_user_fault)."
+
+	| context name count |
+	context := thisContext.
+	[ (context receiver isKindOf: LPUserProgram) and: [ context receiver isMyFunction: context ] ] whileFalse: [
+		context := context sender ].
+	name := (context selector allButFirst: 3) asString copyUpTo: $:.
+	count := name size min: aSize - 1.
+	memory replaceFrom: anAddress + 1 to: anAddress + count with: name asByteArray startingAt: 1.
+	memory at: anAddress + count + 1 put: 0.
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
 LPKernelMachine >> fn_pharo_host_task_clone: aFunctionNumber _: anArgument _: aStackTop [
 	"unsigned long pharo_host_task_clone(long (*entry)(void *), void *arg, unsigned long stack_top)
 
@@ -162,7 +180,7 @@ LPKernelMachine >> systemCallOfRunningProgram [
 LPKernelMachine >> fn_pharo_host_user_clear: anAddress _: aLength [
 	"unsigned long pharo_host_user_clear(unsigned long to, unsigned long n)"
 
-	anAddress + aLength > user size ifTrue: [ ^ aLength ].
+	(anAddress < 4096 or: [ anAddress + aLength > user size ]) ifTrue: [ ^ aLength ].
 	aLength == 0 ifFalse: [ user from: anAddress + 1 to: anAddress + aLength put: 0 ].
 	^ 0
 ]
@@ -220,9 +238,12 @@ LPKernelMachine >> fn_pharo_host_user_read: aKernelAddress _: aUserAddress _: aL
 	What copy_from_user and get_user become: bytes of the running process's memory to the
 	kernel's. Answers the bytes not copied, which is none or all. The program's address is
 	checked here; the kernel's is its own affair, as it is in every copy inside its memory.
-	A word and a byte, which is what get_user mostly takes, are not block copies."
+	A word and a byte, which is what get_user mostly takes, are not block copies.
 
-	aUserAddress + aLength > user size ifTrue: [ ^ aLength ].
+	The first page of a program's memory is never given out, so an address in it comes from
+	a null pointer, here and in the other calls for user memory."
+
+	(aUserAddress < 4096 or: [ aUserAddress + aLength > user size ]) ifTrue: [ ^ aLength ].
 	aLength == 4 ifTrue: [
 		memory uint32AtOffset: aKernelAddress put: (user uint32AtOffset: aUserAddress).
 		^ 0 ].
@@ -247,6 +268,7 @@ LPKernelMachine >> fn_pharo_host_user_string: aKernelAddress _: aUserAddress _: 
 	which are copied then; EFAULT when the string leaves the program's memory first."
 
 	| limit end length |
+	aUserAddress < 4096 ifTrue: [ ^ 16r100000000 - 14 ].
 	limit := aUserAddress + aCount min: user size.
 	end := aUserAddress + 1.
 	[ end <= limit and: [ (user at: end) ~~ 0 ] ] whileTrue: [ end := end + 1 ].
@@ -273,6 +295,7 @@ LPKernelMachine >> fn_pharo_host_user_strnlen: aUserAddress _: aCount [
 	memory first."
 
 	| limit end |
+	aUserAddress < 4096 ifTrue: [ ^ 0 ].
 	limit := aUserAddress + aCount min: user size.
 	end := aUserAddress + 1.
 	[ end <= limit and: [ (user at: end) ~~ 0 ] ] whileTrue: [ end := end + 1 ].
@@ -309,7 +332,7 @@ LPKernelMachine >> fn_pharo_host_user_write: aUserAddress _: aKernelAddress _: a
 
 	What copy_to_user and put_user become; see fn_pharo_host_user_read:_:_:."
 
-	aUserAddress + aLength > user size ifTrue: [ ^ aLength ].
+	(aUserAddress < 4096 or: [ aUserAddress + aLength > user size ]) ifTrue: [ ^ aLength ].
 	aLength == 4 ifTrue: [
 		user uint32AtOffset: aUserAddress put: (memory uint32AtOffset: aKernelAddress).
 		^ 0 ].

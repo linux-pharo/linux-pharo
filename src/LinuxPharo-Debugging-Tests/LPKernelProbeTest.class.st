@@ -122,10 +122,10 @@ LPKernelProbeTest >> testWatchWhileProgramsAreServed [
 
 	| watched |
 	machine fn_store: 7 _: 64.
-	machine fn_pharo_host_user_switch: (machine fn_pharo_host_user_create: 4096).
+	machine fn_pharo_host_user_switch: (machine fn_pharo_host_user_create: 8192).
 	watched := probe watchFrom: 128 to: 132.
-	self assert: (machine fn_pharo_host_user_write: 16 _: 60 _: 12) equals: 0.
-	self assert: (machine fn_pharo_host_user_read: 124 _: 16 _: 12) equals: 0.
+	self assert: (machine fn_pharo_host_user_write: 4112 _: 60 _: 12) equals: 0.
+	self assert: (machine fn_pharo_host_user_read: 124 _: 4112 _: 12) equals: 0.
 	watched remove.
 	self assert: (machine memory uint32AtOffset: 128) equals: 7.
 	self assert: watched writes size equals: 1

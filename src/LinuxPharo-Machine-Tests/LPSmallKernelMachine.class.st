@@ -100,6 +100,14 @@ LPSmallKernelMachine >> fn_test_wait: aNumberOfMilliseconds _: inUserCode [
 ]
 
 { #category : 'user code' }
+LPSmallKernelMachine >> failedInUserCode: anError [
+	"An error while a task of mine runs user code. The small kernel has no programs, so it
+	is a mistake of the kernel or of the machine."
+
+	^ self failedWith: anError inTask: current handle
+]
+
+{ #category : 'user code' }
 LPSmallKernelMachine >> interruptedInUserCode [
 	"An interrupt is pending while a task of mine runs user code: enter the small kernel."
 

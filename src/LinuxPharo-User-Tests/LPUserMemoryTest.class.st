@@ -127,7 +127,7 @@ LPUserMemoryTest >> testTheKernelIsRefusedMemoryBeyondTheLimit [
 LPUserMemoryTest >> testTheKernelReachesOnlyTheMemoryOfTheRunningProcess [
 	"The calls for user memory: bytes go to and from the memory that was switched to, an
 	address outside of it is answered with the bytes that were not moved, and with no
-	memory every access fails."
+	memory every access fails. So does one in the first page, where a null pointer leads."
 
 	| machine kernel first second |
 	machine := self machineWithoutAKernel.
@@ -136,32 +136,38 @@ LPUserMemoryTest >> testTheKernelReachesOnlyTheMemoryOfTheRunningProcess [
 	first := machine fn_pharo_host_user_create: 8192.
 	second := machine fn_pharo_host_user_create: 8192.
 	kernel replaceFrom: 1 to: 6 with: 'first' asByteArray , #[ 0 ] startingAt: 1.
-	self assert: (machine fn_pharo_host_user_write: 100 _: 0 _: 6) equals: 6.
+	self assert: (machine fn_pharo_host_user_write: 5000 _: 0 _: 6) equals: 6.
 	machine fn_pharo_host_user_switch: first.
-	self assert: (machine fn_pharo_host_user_write: 100 _: 0 _: 6) equals: 0.
+	self assert: (machine fn_pharo_host_user_write: 5000 _: 0 _: 6) equals: 0.
 	self assert: (machine fn_pharo_host_user_write: 8190 _: 0 _: 6) equals: 6.
 	machine fn_pharo_host_user_switch: second.
-	self assert: (machine fn_pharo_host_user_read: 200 _: 100 _: 4) equals: 0.
+	self assert: (machine fn_pharo_host_user_read: 200 _: 5000 _: 4) equals: 0.
 	self assert: (kernel uint32AtOffset: 200) equals: 0.
-	self assert: (machine fn_pharo_host_user_strnlen: 100 _: 64) equals: 1.
+	self assert: (machine fn_pharo_host_user_strnlen: 5000 _: 64) equals: 1.
 	machine fn_pharo_host_user_switch: first.
-	self assert: (machine fn_pharo_host_user_strnlen: 100 _: 64) equals: 6.
-	self assert: (machine fn_pharo_host_user_strnlen: 100 _: 3) equals: 4.
+	self assert: (machine fn_pharo_host_user_strnlen: 5000 _: 64) equals: 6.
+	self assert: (machine fn_pharo_host_user_strnlen: 5000 _: 3) equals: 4.
 	"A string that runs to the end of the memory without a zero."
 	kernel from: 1001 to: 1192 put: 120.
 	self assert: (machine fn_pharo_host_user_write: 8000 _: 1000 _: 192) equals: 0.
 	self assert: (machine fn_pharo_host_user_strnlen: 8000 _: 4096) equals: 0.
 	self assert: (machine fn_pharo_host_user_strnlen: 8000 _: 100) equals: 101.
-	self assert: (machine fn_pharo_host_user_string: 300 _: 100 _: 64) equals: 5.
+	self assert: (machine fn_pharo_host_user_string: 300 _: 5000 _: 64) equals: 5.
 	self assert: (kernel copyFrom: 301 to: 306) equals: 'first' asByteArray , #[ 0 ].
-	self assert: (machine fn_pharo_host_user_string: 400 _: 100 _: 3) equals: 3.
+	self assert: (machine fn_pharo_host_user_string: 400 _: 5000 _: 3) equals: 3.
 	self assert: (kernel copyFrom: 401 to: 404) equals: 'fir' asByteArray , #[ 0 ].
 	self assert: (machine fn_pharo_host_user_string: 400 _: 8000 _: 4096) equals: 16r100000000 - 14.
-	self assert: (machine fn_pharo_host_user_clear: 100 _: 6) equals: 0.
-	self assert: (machine fn_pharo_host_user_strnlen: 100 _: 64) equals: 1.
+	self assert: (machine fn_pharo_host_user_clear: 5000 _: 6) equals: 0.
+	self assert: (machine fn_pharo_host_user_strnlen: 5000 _: 64) equals: 1.
 	self assert: (machine fn_pharo_host_user_clear: 8190 _: 6) equals: 6.
+	self assert: (machine fn_pharo_host_user_write: 0 _: 0 _: 6) equals: 6.
+	self assert: (machine fn_pharo_host_user_read: 200 _: 4092 _: 4) equals: 4.
+	self assert: (machine fn_pharo_host_user_clear: 8 _: 4) equals: 4.
+	self assert: (machine fn_pharo_host_user_strnlen: 0 _: 64) equals: 0.
+	self assert: (machine fn_pharo_host_user_string: 300 _: 0 _: 64) equals: 16r100000000 - 14.
+	self assert: (machine fn_pharo_host_user_read: 200 _: 0 _: 0) equals: 0.
 	machine fn_pharo_host_user_free: first.
-	self assert: (machine fn_pharo_host_user_read: 200 _: 100 _: 4) equals: 4
+	self assert: (machine fn_pharo_host_user_read: 200 _: 5000 _: 4) equals: 4
 ]
 
 { #category : 'tests' }

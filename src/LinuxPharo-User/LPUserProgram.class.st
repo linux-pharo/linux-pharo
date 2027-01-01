@@ -28,6 +28,8 @@ A system call is therefore a message: the translated call sends fn___pharo_sysca
 
 The kernel machine has to know whether my task runs the program's code or the kernel's, because an interrupt reaches the two differently. I say userCode: self whenever translated code of the program is about to run (before _start, when a system call is back, before a signal handler) and userCode: nil before I call the kernel. While the mark is set and an interrupt is pending, the machine sends me interruptedInUserCode on top of whatever the program is doing, which is how a program that loops without a system call is made to give way, and gets its signals.
 
+An error in the program's code. A load or store outside of memory, a function pointer that names no function, a division by zero: each is an error in the image that reaches the bottom of the task's process, and the kernel machine sends me failedInUserCode:. Nothing was checked before, so a program pays nothing for it. I drop what the error put on top of the program, tell the kernel (fn_pharo_user_fault, the C function pharo_user_fault() of arch/pharo), which ends the process with SIGSEGV, SIGFPE or SIGILL or hands me a frame for its handler, and after the handler do again what failed. What I do not see is an address that is wrong and still inside my memory: the null pointer is one, as address 0 is a byte like any other.
+
 setjmp and longjmp. A function's state is a context, not bytes in memory, so the C library's setjmp cannot save it; it calls __pharo_setjmp, and I remember the context that called the library's function: where it stood and what its temporaries and its stack held. __pharo_longjmp puts that back and lets that context go on as if the library's function had returned the value. I find the context by how far it is from the bottom of the program's calls, not by identity, so that a child made by vfork, which runs in a copy of the calls, finds its own.
 
 The program starts in the C function _start(long *sp). Its one argument is the address of argc; argv, envp and the auxiliary vector follow it, as on every Linux.
@@ -64,7 +66,7 @@ LPUserProgram class >> translate: aModule [
 LPUserProgram class >> translator [
 	"A translator set up for a user program. Function numbers start at 2: a program hands
 	function pointers to the kernel as signal handlers, where 0 and 1 mean `default` and
-	`ignore` (SIG_DFL, SIG_IGN). A function that cannot be translated stops the machine
+	`ignore` (SIG_DFL, SIG_IGN). A function that cannot be translated ends the process
 	when it is called, not the loading of the program. The methods take the addresses of
 	the program's variables from the process (relativeData:).
 
@@ -94,6 +96,104 @@ LPUserProgram >> callsBelow: aContext [
 	contexts add: context.
 	context method == bottom ] whileFalse: [ context := context sender ].
 	^ contexts
+]
+
+{ #category : 'errors' }
+LPUserProgram >> addressOf: aSelector with: anArray [
+	"The address that the program used in a send that failed, for the signal's siginfo. Of a
+	range, the first address of it that is outside of my memory."
+
+	| outside |
+	outside := [ :start :length |
+	           start + length <= memory size
+		           ifTrue: [ nil ]
+		           ifFalse: [ start max: memory size ] ].
+	^ (aSelector caseOf: {
+			   ([ #fn_memcpy:_:_: ] -> [
+				(outside value: anArray first value: anArray third) ifNil: [ outside value: anArray second value: anArray third ] ]).
+			   ([ #fn_memmove:_:_: ] -> [
+				(outside value: anArray first value: anArray third) ifNil: [ outside value: anArray second value: anArray third ] ]).
+			   ([ #fn_memset:_:_: ] -> [ outside value: anArray first value: anArray third ]).
+			   ([ #clearMemoryAt:size: ] -> [ outside value: anArray first value: anArray second ]).
+			   ([ #replaceFrom:to:with:startingAt: ] -> [
+				| length |
+				length := anArray second - anArray first + 1.
+				(outside value: anArray first - 1 value: length) ifNil: [ outside value: anArray fourth - 1 value: length ] ]).
+			   ([ #from:to:put: ] -> [ outside value: anArray first - 1 value: anArray second - anArray first + 1 ]) }
+		   otherwise: [ anArray first ]) ifNil: [ 0 ]
+]
+
+{ #category : 'errors' }
+LPUserProgram >> failedInUserCode: anError [
+	"Sent by the kernel machine on top of an error in my program's code, which has reached
+	the bottom of the task's process. The machine has cleared the mark of user code.
+
+	The send that failed waits below for its value. Everything above the program's function
+	is dropped, this call is put there in its place, and the kernel is told. It does not
+	return when the signal ends the process. When a handler has run and returned, what
+	failed is done again, and its value is what the program's function goes on with: a
+	handler can have made it possible, by mapping memory for instance, which may have put
+	another ByteArray in the place of my memory. What is done again is kept without a
+	context and without the memory: a fork in the handler copies this call, and the
+	child's has to be done in the child's memory."
+
+	| failed receiver selector arguments function saved fault |
+	failed := self failedSendBelow: anError signalContext.
+	receiver := failed receiver.
+	selector := failed selector.
+	arguments := failed arguments.
+	fault := self faultOf: anError from: receiver selector: selector arguments: arguments.
+	receiver == memory ifTrue: [ receiver := nil ].
+	function := failed.
+	[ self isMyFunction: function ] whileFalse: [ function := function sender ].
+	failed := nil.
+	thisContext terminateTo: function.
+	function := nil.
+	saved := stackPointer.
+	self tellKernel: fault.
+	stackPointer := saved.
+	kernel userCode: self.
+	^ (receiver ifNil: [ memory ]) perform: selector withArguments: arguments
+]
+
+{ #category : 'errors' }
+LPUserProgram >> failedSendBelow: aContext [
+	"The context of what a function of my program sent and what led to an error in
+	aContext: the one right on top of the function's, or on top of failedInUserCode: when
+	what failed was being done again."
+
+	| context |
+	context := aContext.
+	[ (self isMyFunction: context sender) or: [ context sender method == (LPUserProgram >> #failedInUserCode:) ] ] whileFalse: [
+		context := context sender ].
+	^ context
+]
+
+{ #category : 'errors' }
+LPUserProgram >> faultOf: anError from: anObject selector: aSelector arguments: anArray [
+	"What the program did, for the kernel: one of the numbers PHARO_FAULT_ of
+	arch/pharo/include/asm/host.h, and an address.
+
+	0: an address outside of its memory, or a function pointer that names no function.
+	The number of a function is its address; where the table of functions holds nothing,
+	the send of nil fails.
+	1: a division by zero.
+	2: everything else, as it is code that is none: a place declared unreachable, a
+	function that is not defined or takes other arguments, an instruction that was not
+	translated."
+
+	| code nowhere |
+	code := { 2. 0 }.
+	nowhere := { 0. 0 }.
+	(anError isKindOf: ZeroDivide) ifTrue: [ ^ { 1. 0 } ].
+	anObject == functionTable ifTrue: [ ^ { 0. (anArray first bitAnd: 16rFFFFFFFF) } ].
+	(anObject == memory or: [ #( #fn_memcpy:_:_: #fn_memmove:_:_: #fn_memset:_:_: #clearMemoryAt:size: #fn___pharo_longjmp:_: ) includes: aSelector ])
+		ifTrue: [ ^ { 0. ((self addressOf: aSelector with: anArray) bitAnd: 16rFFFFFFFF) } ].
+	anObject == self ifFalse: [ ^ code ].
+	(aSelector == #doesNotUnderstand: and: [ anArray first selector isNil ]) ifTrue: [ ^ nowhere ].
+	^ ((aSelector beginsWith: 'perform:') and: [ anArray first isNil ])
+		  ifTrue: [ nowhere ]
+		  ifFalse: [ code ]
 ]
 
 { #category : 'system calls' }
@@ -188,10 +288,20 @@ LPUserProgram >> interruptedInUserCode [
 
 	| saved |
 	saved := stackPointer.
-	kernel fn_pharo_user_interrupt: saved.
+	kernel fn_pharo_user_interrupt: (saved bitAnd: 16rFFFFFFFF).
 	stackPointer := saved.
 	self runSignalHandlers.
 	stackPointer := saved
+]
+
+{ #category : 'errors' }
+LPUserProgram >> isMyFunction: aContext [
+	"Whether aContext is a call of a translated function of my program, not of a method that
+	the program and the machine give me. A translated method does not know its class, so it
+	is looked up."
+
+	^ aContext receiver == self and: [
+		  (self class methodDict at: aContext selector ifAbsent: [ nil ]) == aContext method ]
 ]
 
 { #category : 'accessing' }
@@ -234,8 +344,14 @@ LPUserProgram >> runSignalHandlers [
 
 	| frame selector arguments |
 	[ (frame := kernel fn_pharo_signal_frame) = 0 ] whileFalse: [
+		[
 		stackPointer := frame.
-		selector := functionTable at: (memory uint32AtOffset: frame).
+		selector := functionTable at: (memory uint32AtOffset: frame) ifAbsent: [ nil ].
+		selector isNil ] whileTrue: [
+			"The program named a handler that does not exist: a jump to nowhere."
+			self tellKernel: {
+					0.
+					(memory uint32AtOffset: frame) } ].
 		arguments := (1 to: selector numArgs) collect: [ :index |
 			             index <= 3
 				             ifTrue: [ memory uint32AtOffset: frame + (index * 4) ]
@@ -257,6 +373,19 @@ LPUserProgram >> setKernel: aKernel memory: aByteArray stackPointer: anAddress d
 	threadPointer := 0.
 	jumps := Dictionary new.
 	functionTable := self class functionSelectors
+]
+
+{ #category : 'errors' }
+LPUserProgram >> tellKernel: aFault [
+	"The program did what faultOf:from:selector:arguments: says. Comes back only when the
+	program had a handler for the signal, and then after the handler. The stack pointer may
+	have left the memory, downwards too, and is an address to the kernel like any other."
+
+	kernel
+		fn_pharo_user_fault: (stackPointer bitAnd: 16rFFFFFFFF)
+		_: aFault first
+		_: aFault second.
+	self runSignalHandlers
 ]
 
 { #category : 'running' }

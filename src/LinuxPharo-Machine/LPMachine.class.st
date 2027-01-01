@@ -506,7 +506,7 @@ LPMachine >> run: aFunctionName withArguments: anArray [
 { #category : 'tasks' }
 LPMachine >> runTask: aTask doing: aBlock [
 	"The bottom of a task's process. An LPTaskUnwind drops the C calls made so far and
-	puts its block in their place; an error stops the machine."
+	puts its block in their place; an error is for errorIn:is:."
 
 	| block |
 	block := aBlock.
@@ -521,7 +521,7 @@ LPMachine >> runTask: aTask doing: aBlock [
 		         do: [ :unwind | unwind return: unwind block ].
 	block notNil ] whileTrue ]
 		on: Error
-		do: [ :error | self failedWith: error inTask: aTask handle ]
+		do: [ :error | self errorIn: aTask is: error ]
 ]
 
 { #category : 'running' }
@@ -618,6 +618,19 @@ LPMachine >> stopWith: anObject [
 	self class running remove: self ifAbsent: [  ].
 	done signal.
 	Processor activeProcess terminate
+]
+
+{ #category : 'user code' }
+LPMachine >> errorIn: aTask is: anError [
+	"An error nothing handled in the task's process, still on top of what failed. In user
+	code it is the program's own and no reason to stop the kernel: the object that runs the
+	code takes it back to where it happened (failedInUserCode:) and does not return here.
+	An error in the kernel's code stops the machine."
+
+	| program |
+	program := aTask takeUserCode.
+	program ifNil: [ ^ self failedWith: anError inTask: aTask handle ].
+	^ program failedInUserCode: anError
 ]
 
 { #category : 'running' }
