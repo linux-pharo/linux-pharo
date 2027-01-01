@@ -12,6 +12,8 @@
 #   LINUX_PHARO_MEMORY  size of the linear memory in bytes (default: 64 MiB)
 #   METHOD_FILE         a method file to load instead of translating BUILD's
 #                       kernel; BUILD is then not read
+#   DEBUGGING           when set to 1, the image also holds the classes of
+#                       LinuxPharo-Debugging, which run.sh's SAMPLES needs
 #
 # The minimal image is fetched into the llvm2pharo checkout when it has
 # none. Functions that the kernel declares and nothing defines do not stop
@@ -34,7 +36,7 @@ cat > "$preload" <<PRELOAD
 Metacello new
 	baseline: 'LinuxPharo';
 	repository: 'tonel://$(realpath "$HERE/../../src")';
-	load ]
+	load: #( '$([ "${DEBUGGING:-}" = 1 ] && echo debugging || echo default)' ) ]
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !

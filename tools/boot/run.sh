@@ -12,6 +12,9 @@
 #             this image cannot translate bitcode
 #   INPUT     a file whose bytes are typed on the kernel's console before
 #             it starts, followed by the end-of-file key (default: none)
+#   SAMPLES   a file to write a report of where the time went to, after the
+#             boot (LPKernelSampler; default: none). The image must have
+#             been made with DEBUGGING=1
 #   CODE_SIZE the room for the JIT's machine code, as the VM's --codeSize
 #             takes it (default: 8m). The VM's own 1.25 MB is too small for a
 #             kernel and a shell: methods are thrown out and compiled again
@@ -32,7 +35,9 @@ initrd=
 [ -z "${INITRD:-}" ] || initrd=$(realpath "$INITRD")
 input=
 [ -z "${INPUT:-}" ] || input=$(realpath "$INPUT")
-case "$*$initrd$input" in *"'"* | *'!'*) echo "run.sh: a command line or a path with ' or ! cannot be handed over yet" >&2; exit 2 ;; esac
+samples=
+[ -z "${SAMPLES:-}" ] || samples=$(realpath "$SAMPLES")
+case "$*$initrd$input$samples" in *"'"* | *'!'*) echo "run.sh: a command line or a path with ' or ! cannot be handed over yet" >&2; exit 2 ;; esac
 
 # A minimal image cannot read environment variables and its st command
 # takes one file, so the command line and the path of the initrd travel
@@ -43,6 +48,7 @@ trap 'rm -f "$script" "$script.st"' EXIT
 	echo "Smalltalk at: #LPCommandLine put: '$*'."
 	echo "Smalltalk at: #LPInitrd put: '$initrd'."
 	echo "Smalltalk at: #LPInput put: '$input'."
+	echo "Smalltalk at: #LPSamples put: '$samples'."
 	echo "!"
 	echo "'$HERE/run.st' asFileReference fileIn."
 	echo "!"
