@@ -11,6 +11,9 @@ LINUX_REF=687f044b0288bce4fb536eaaaaf65fec0cd6d6d1
 LLVM2PHARO_REF=4d9faa37be33e78e25f414d7c38c00c017351110
 # linux-pharo/musl-pharo, branch pharo: musl with the port to this machine.
 MUSL_REF=0cb00dceb9916e1697747134160db4929bfc54a6
+# linux-pharo/mininet-pharo, branch main: the switch and the cables between
+# machines.
+MININET_REF=af570a9d9c6aaa36018eb38f97a0beb40b57c89d
 # busybox, unchanged: the commit of the release 1.38.0 (tag 1_38_0) in
 # github.com/mirror/busybox, a mirror of git.busybox.net/busybox, and the
 # release's archive at busybox.net/downloads in case the mirror fails.

@@ -1,10 +1,10 @@
 "What a frame costs in the switch: from receive: to deliver:, with no machine at either end.
-LLVM2PHARO_ROOT=... LINUX_PHARO_SRC=src pharo Pharo.image st $LLVM2PHARO_ROOT/scripts/load.st experiments/network/table.st"
+LLVM2PHARO_ROOT=... MININET_PHARO_PACKAGES=.../mininet-pharo/src pharo Pharo.image st $LLVM2PHARO_ROOT/scripts/load.st experiments/network/table.st"
 [
 Metacello new
-	baseline: 'LinuxPharo';
-	repository: 'tonel://' , (OSEnvironment current at: 'LINUX_PHARO_SRC');
-	load: #( 'VirtualSwitch-Tests' ) ]
+	baseline: 'MininetPharo';
+	repository: 'tonel://' , (OSEnvironment current at: 'MININET_PHARO_PACKAGES');
+	load: #( 'tests' ) ]
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !

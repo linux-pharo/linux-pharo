@@ -741,6 +741,12 @@ Repository: <https://github.com/linux-pharo/linux-pharo> (this one)
     user code now, and only that one puts the call.
   - `tools/user/busybox.sh` ended without a word when the last object it
     looked at was not bitcode.
+- **The switch is a project of its own**,
+  [mininet-pharo](https://github.com/linux-pharo/mininet-pharo), with its
+  history. `versions.lock` names its commit, and the baseline's group
+  `network` loads it. It also describes networks with cables that delay and
+  lose frames; three Linux machines on two switches ping each other in one
+  ([network.md](design/network.md#three-machines-two-switches)).
 
 ## linux
 

@@ -11,7 +11,7 @@
 #
 #   WORK         where build.sh has put its sources and where everything
 #                built here goes, in WORK/pair (default: ./work)
-#   LINUX_SRC, LLVM2PHARO, MUSL_SRC, BUSYBOX_SRC, PHARO_VM
+#   LINUX_SRC, LLVM2PHARO, MUSL_SRC, MININET_SRC, BUSYBOX_SRC, PHARO_VM
 #                as build.sh takes them (default: those in WORK)
 #   PHARO_IMAGE  the Pharo image, never modified (default: llvm2pharo's)
 #   KERNEL_IMAGE an image that holds llvm2pharo, the packages of this
@@ -22,6 +22,9 @@
 #                spaces; each becomes /bin/NAME
 #   LINUX_PHARO_MEMORY  of each machine, in bytes (default: 64 MiB)
 #
+#   START        another script than pair.st, which starts machines of its own
+#                (pingall.sh)
+#
 # Needs what build.sh needs, clang and its tools by their plain names.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -30,6 +33,7 @@ WORK=$(realpath "${WORK:-work}")
 script=$(realpath "${1:-$HERE/ping.st}")
 LINUX_SRC=${LINUX_SRC:-$WORK/linux}
 MUSL_SRC=${MUSL_SRC:-$WORK/musl-pharo}
+MININET_SRC=$(realpath "${MININET_SRC:-$WORK/mininet-pharo}")
 BUSYBOX_SRC=${BUSYBOX_SRC:-$WORK/busybox-src}
 LLVM2PHARO=$(realpath "${LLVM2PHARO:-$WORK/llvm2pharo}")
 PHARO_VM=${PHARO_VM:-$WORK/vm/pharo}
@@ -73,7 +77,7 @@ mkdir -p "$out"
 } > "$out/initramfs.list"
 "$out/gen_init_cpio" "$out/initramfs.list" > "$out/initramfs.cpio"
 
-export LLVM2PHARO_ROOT="$LLVM2PHARO" LINUX_PHARO_SRC="$ROOT/src"
+export LLVM2PHARO_ROOT="$LLVM2PHARO" LINUX_PHARO_SRC="$ROOT/src" MININET_PHARO_PACKAGES="$MININET_SRC/src"
 export LINUX_PHARO_BITCODE="$out/build/vmlinux.bc"
 export LINUX_PHARO_SECTIONS="$out/build/arch/pharo/kernel/vmlinux.sections"
 export LINUX_PHARO_INITRD="$out/initramfs.cpio" LINUX_PHARO_SCRIPT="$script" LINUX_PHARO_MTU="${MTU:-1500}"
@@ -81,4 +85,4 @@ image=${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}
 load=$LLVM2PHARO/scripts/load.st
 if [ -n "${KERNEL_IMAGE:-}" ]; then image=$KERNEL_IMAGE load=; fi
 exec "$PHARO_VM" --codeSize="${CODE_SIZE:-8m}" --headless "$image" --no-default-preferences st \
-	${load:+"$load"} "$HERE/pair.st"
+	${load:+"$load"} "$HERE/kernel.st" "${START:-$HERE/pair.st}"

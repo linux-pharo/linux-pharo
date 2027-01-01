@@ -1,7 +1,9 @@
 # The network between machines
 
 Several Linux machines run in one Pharo image, and a switch in the image
-joins them. Each has an Ethernet device, `eth0`. This page says how to use
+joins them. Each has an Ethernet device, `eth0`. The switch is a project of
+its own, [mininet-pharo](https://github.com/linux-pharo/mininet-pharo): it
+needs no kernel, and any Pharo image can load it. This page says how to use
 it, how it is built, what it costs, and what is not there yet.
 
 Everything here was run on 2027-01-01, except where it says so.
@@ -43,6 +45,35 @@ A script of your own goes in the place of
 It gets the switch and the machines, and blocks to type a command on a
 machine's console and to wait for its prompt
 ([pair.st](../../tools/network/pair.st) lists them).
+
+### Three machines, two switches
+
+[pingall.sh](../../tools/network/pingall.sh) starts three machines with the
+network that mininet-pharo describes in a few lines. Only the second line is
+about Linux:
+
+```smalltalk
+net := VNNetwork new.
+net hostMaker: [ :name :number | LPNetworkHost start: LPKernel name: name number: number initrd: LPInitrd ].
+#( s1 s2 ) do: [ :name | net addSwitch: name ].
+#( h1 h2 h3 ) do: [ :name | net addHost: name ].
+net link: #h1 to: #s1; link: #h2 to: #s1; link: #h3 to: #s2.
+(net link: #s1 to: #s2) delay: 10.
+net pingAll
+```
+
+```
+ms            h1      h2      h3
+h1             -    0.88   37.63
+h2          1.00       -   27.33
+h3         24.37   23.12       -
+0 of 6 lost
+```
+
+The times are those that the `ping` of each machine shows. The cable between
+the switches holds each frame for 10 ms, in each direction.
+`LPNetworkHost`, in the package `LinuxPharo-Network`, is a machine as such a
+host: it types on the console and reads what appears.
 
 ## Joining machines
 
@@ -106,7 +137,7 @@ switch printTableOn: Stdio stdout
 | | |
 |---|---|
 | Conditions | `inPort`, `source`, `destination`, `etherType`, `protocol`, `sourceAddress`, `destinationAddress`, `sourcePort`, `destinationPort`: the selectors of `VSPacket`, compared for equality |
-| Actions | `VSOutput` (one port), `VSFlood` (all others), `VSDelay` (other actions, later). None: the frame is dropped |
+| Actions | `VSOutput` (one port), `VSFlood` (all others), and before them `VSDelay`, `VSLoss` and `VSLimit` (later, not all, not too fast). None: the frame is dropped |
 
 All of it was tried between two machines: with the second rule, `ping`
 showed 52.7 to 56.6 ms in place of about 2; with the first, `nc` to port 80
@@ -147,8 +178,8 @@ frames out of the image has to finish it.
 **In the image**, `LPNetworkDevice` (package `LinuxPharo-Kernel`) is the
 device. What lies behind it is two messages: it sends `receive:` with a frame
 to what it is linked to, and gets `deliver:` with a frame for its kernel. It
-does not know the switch, and the packages `VirtualSwitch` and
-`VirtualSwitch-Tests` know nothing of Linux. Anything that answers `link:`
+does not know the switch, and the switch knows nothing of Linux.
+Anything that answers `link:`
 and `deliver:` can be on a port; the tests use a device that collects frames.
 
 **Processes.** The switch has one process, above the machines' tasks. It
