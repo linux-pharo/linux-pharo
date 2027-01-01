@@ -1,7 +1,12 @@
 # 0018 fork without an MMU
 
 - Date: 2027-01-01
-- Status: Working plan, option 3 (to be confirmed by its checks 2 to 4)
+- Status: Replaced by
+  [0025](0025-a-memory-of-its-own-for-every-process.md), a fifth option
+  that was not among the four here: every process has a memory of its
+  own. Option 3 was the working plan until then; its half in the image,
+  the copy of a chain of calls, is what 0025 uses. Its half in the kernel
+  was not built
 - Decided by: two of three independent reviews; the third chose option 2
   (the maintainer delegates choices of this kind to them)
 

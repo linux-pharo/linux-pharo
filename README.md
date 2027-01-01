@@ -38,11 +38,14 @@ the initcalls with kernel threads, interrupts and a timer provided by the
 image, unpacks an initramfs and runs its `/init`. Programs run as child
 processes, among them the shell of an unchanged busybox, which runs a
 script and takes commands typed at its prompt: `ls /proc` lists the
-kernel's files ([log](docs/log.md#linux)). TinyCC, unchanged, runs there
-too and compiles a whole Linux 2.4.26 in half a minute, the same bytes as
-outside; the result starts on an emulated PC
-([tools/tinycc](tools/tinycc)). There is no `fork`, no
-computing with floating point and no disk yet, and it is slow. The project started on
+kernel's files ([log](docs/log.md#linux)). Every process has a memory of
+its own, and `fork` works: busybox's `ash` runs a script of subshells,
+pipes and commands in the background
+([decision 0025](docs/decisions/0025-a-memory-of-its-own-for-every-process.md)).
+TinyCC, unchanged, runs there too and compiles a whole Linux 2.4.26 in half
+a minute, the same bytes as outside; the result starts on an emulated PC
+([tools/tinycc](tools/tinycc)). There is no computing with floating point,
+no shared memory and no disk yet, and it is slow. The project started on
 2026-12-31.
 
 Works today:
@@ -72,7 +75,12 @@ Works today:
   written in Pharo: they `ping` each other and send files with `nc`, and a
   rule in the switch's table delays or drops what you choose
   (`tools/network/pair.sh`, [network](docs/design/network.md)). A Linux in
-  QEMU can be on the same switch (`tools/network/qemu.sh`).
+  QEMU can be on the same switch (`tools/network/qemu.sh`). The switch
+  ([mininet-pharo](https://github.com/linux-pharo/mininet-pharo)), the cable
+  to QEMU ([gns3-pharo](https://github.com/linux-pharo/gns3-pharo)) and a
+  switch that runs P4 programs
+  ([p4-pharo](https://github.com/linux-pharo/p4-pharo)) are projects of
+  their own.
 - Real kernel code runs as Pharo methods: nineteen files of the kernel's
   `lib/` (strings, sorting, number parsing, `vsnprintf`, CRCs, 64-bit
   division, bitmaps; 262 functions), compiled by an unpatched clang without
@@ -93,10 +101,11 @@ Works today:
 
 Does not work yet:
 
-- In user space: `fork`, threads and computing with floating point. What
-  runs is in [user space](docs/design/user-space.md): programs with musl,
-  signals, `setjmp`, `vfork` and `execve`, the shell of busybox, which lists
-  `/proc`, and a compiler.
+- In user space: threads, memory shared between processes, and computing
+  with floating point. What runs is in
+  [user space](docs/design/user-space.md): programs with musl, signals,
+  `setjmp`, `fork`, `vfork` and `execve`, two shells of busybox, and a
+  compiler.
 - Speed. The translated test functions run 10 to 100 times slower than the
   WebAssembly reference.
 - Any VM instruction for the kernel. The VM changes so far are a limit
@@ -154,6 +163,14 @@ spawn: 20 exited with 5
 spawn: process 21 was started by posix_spawn
 spawn: 21 exited with 6
 tests: /spawn exited with 0
+fork: the child saw 101 110 child c and exited with 7
+fork: the parent still has 1 10 parent p
+fork: process 24 was started by fork and execve
+fork: 24 exited with 5
+fork: a child of a child: 41
+fork: 8 children at once, 0 wrong, the parent has 1
+fork: 200 children one after the other, 0 wrong
+tests: /fork exited with 0
 alarm: looping without a system call
 alarm: signal 14 ended the loop after some rounds
 tests: /alarm exited with 0
@@ -175,6 +192,19 @@ shell: a pipe found meminfo 1 time
 shell: this is Linux 7.4.0+ on pharo
 shell: done
 tests: /shell exited with 0
+forks: hello from a script that /bin/ash runs
+forks: a subshell has child
+forks: and the shell still has parent
+forks: a pipe counted 1 bin
+forks: / is where a subshell behind a pipe went
+forks: this is Linux on pharo
+forks: from a child of a child in the background
+forks: a background child exited with 3
+forks: the other one with 0
+forks: 200 of 200 children exited with 0
+forks: read three two one in a loop behind a pipe
+forks: done
+tests: /forks exited with 0
 
 
 BusyBox v1.38.0 (...) hush - the humble shell
@@ -184,7 +214,7 @@ BusyBox v1.38.0 (...) hush - the humble shell
 / # 1             4             cpuinfo       kmsg          sys
 ...
 / # tests: /bin/sh exited with 0
-tests: 8 programs, 0 failed
+tests: 10 programs, 0 failed
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 [pharo] stopped: LPMachineError: task 1: LPKernelPanic: Attempted to kill init! exitcode=0x00000000
@@ -193,7 +223,7 @@ Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 found:   Linux version
 ...
-found:   tests: 8 programs, 0 failed
+found:   tests: 10 programs, 0 failed
 ```
 
 The lines that start with `init:` are printed by a program: the small
@@ -215,8 +245,8 @@ the log contains the lines of
 arm64 for every change, so a change that stops the kernel earlier is
 noticed.
 
-To type into the shell yourself, start the kernel from a terminal with
-`rdinit=/bin/sh` ([tools/user](tools/user/README.md#under-the-kernel)).
+To type into a shell yourself, start the kernel from a terminal with
+`rdinit=/bin/ash` ([tools/user](tools/user/README.md#under-the-kernel)).
 
 ## Repositories
 

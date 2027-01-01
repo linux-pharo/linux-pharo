@@ -24,9 +24,9 @@ verified".
 
 It has to build for a 32-bit machine, and it has to be an interpreter:
 machine code made at run time cannot run where code is methods. It must
-not depend on its host protecting pages, and until
-`fork` works here ([decision 0018](../decisions/0018-fork-without-an-mmu.md))
-it must not call it.
+not depend on its host protecting pages or on memory shared between
+processes
+([decision 0025](../decisions/0025-a-memory-of-its-own-for-every-process.md#what-is-lost)).
 
 | Emulator | Emulates | Written in | License | Fits? |
 |---|---|---|---|---|

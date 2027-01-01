@@ -25,9 +25,10 @@ port to this machine. The small init becomes `/tests`
 ([tools/user/tests.c](../../tools/user/tests.c)), which starts each program
 of [tools/user](../../tools/user) as a child with `vfork` and `execve` and
 waits for it: `printf`, signal handlers, `setjmp` and `longjmp`, `vfork`
-and `posix_spawn`, an alarm that ends a loop without system calls, a line
-read from the console. Then it starts a script for the shell of busybox
-and that shell on the console:
+and `posix_spawn`, `fork`, an alarm that ends a loop without system
+calls, a line read from the console. Then it starts a script for the
+shell of busybox, a script for busybox's `ash`, in which every line
+forks, and the first shell on the console:
 
 ```
 hello from /hello: printf works, 0 arguments, 40 + 2 = 42
@@ -39,16 +40,23 @@ shell: hello from a script that /bin/sh runs
 ...
 shell: done
 tests: /shell exited with 0
+forks: hello from a script that /bin/ash runs
+forks: a subshell has child
+forks: and the shell still has parent
+...
+forks: 200 of 200 children exited with 0
+forks: done
+tests: /forks exited with 0
 ...
 / # typed at the prompt
 ...
-tests: 8 programs, 0 failed
+tests: 10 programs, 0 failed
 ```
 
 The same programs run without a kernel against a stand-in that answers a
 few system calls ([tools/user](../../tools/user)), which is how a program is
-tried quickly; it has no signals and no second process. **Threads and
-`fork` have not run**; where a section is design only, it says so.
+tried quickly; it has no signals and no second process. **Threads have
+not run**; where a section is design only, it says so.
 The choice of executable format and its reasons are in
 [decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md).
 
@@ -57,21 +65,25 @@ The choice of executable format and its reasons are in
 | Linux | In the image |
 |---|---|
 | A program (its text) | A class; the program's C functions are its methods. A subclass of `LPUserProgram`. One class for a file, however many processes run it |
-| A thread of a process | An instance of that class. It holds its own stack pointer, and the base of the process's variables |
+| A thread of a process | An instance of that class. It holds its own stack pointer, the memory of its process, and the base of the process's variables |
 | The kernel | One object, the kernel machine. Its methods are the kernel's C functions |
 | A system call | A message from the instance to the kernel object |
-| Memory of all processes and of the kernel | One `ByteArray`, shared |
+| The memory of a process | A `ByteArray` of its own (`LPUserMemory`) |
+| The memory of the kernel | Another `ByteArray`, which no program can reach |
 
 Code is not in memory, so a program's "text segment" has no address. What
-the kernel allocates for a process is its variables and its stack.
+a process's memory holds is its stack, its variables and what it maps.
 
 The methods of a program hold no address of its variables. Where a C
 function names a variable, its method adds the base of the process, an
 instance variable, to the address the variable was laid out at
 ([0021](../decisions/0021-programs-as-method-files.md)). That is what lets
-one class serve every process of a program, wherever the kernel put its
-variables: a shell and the three commands it has started are four
-instances of the class of busybox. Pointers the program computes are plain
+one class serve every process of a program: a shell and the three
+commands it has started are four instances of the class of busybox. Since
+every process has a memory of its own, the kernel puts the variables of a
+program at the same address in each, and the base is the same number in
+all of them; the stand-in kernels of the tests still place programs side
+by side in one memory. Pointers the program computes are plain
 addresses, and function pointers are numbers in the program's own table.
 
 ## Compiling a program
@@ -213,19 +225,31 @@ sends the same call again. User code never sees a restart code.
 
 ## Memory
 
-- User memory is part of the kernel's linear memory. The kernel reads and
-  writes it with plain copies (`UACCESS_MEMCPY`), and nothing protects one
-  process from another or the kernel from any of them. This is Linux
-  without an MMU.
-- A program's variables, initialized or not, are one range that the kernel
-  allocates when the program starts. Its stack is another. Both are freed
-  with the process.
+- Every process has a memory of its own: a `ByteArray` in the image,
+  apart from the kernel's linear memory and from every other process's
+  ([decision 0025](../decisions/0025-a-memory-of-its-own-for-every-process.md)).
+  An address of a program is an offset into the memory of its process, so
+  all processes see the same addresses, and nothing outside of that
+  memory can be reached. There is still no MMU: no pages, no protection
+  inside a process, no copy-on-write. A program's own load or store
+  outside of its memory fails in the image and, for now, stops the
+  machine with an error where it should end the process with `SIGSEGV`.
+- The kernel reaches a process's memory only through its accessors for
+  user memory (`copy_from_user`, `put_user` and the others), which are
+  calls to the image here. A bad address makes a system call answer
+  `EFAULT`; it cannot reach the kernel's memory.
+- From address 0: one page that stays unused, the stack, the program's
+  variables, initialized or not, and then what the program maps. The
+  memory is as large as what is in it and grows when the program maps
+  more; it goes with the process.
+- `mmap` gives anonymous memory of the process's own, or a copy of a
+  part of a file. `MAP_SHARED` and `MAP_FIXED` are refused, and `mremap`
+  answers `ENOMEM`, which a C library answers by allocating anew.
 - The stack holds only objects whose address is taken; everything else is
   in method temporaries, and call frames are contexts. 64 KiB plus the
   size of the arguments is allocated. It does not grow.
 - The break never moves (`brk` answers the same address), so a C library
-  allocates with `mmap`, which follows the
-  [rules without an MMU](https://github.com/torvalds/linux/blob/master/Documentation/admin-guide/mm/nommu-mmap.rst).
+  allocates with `mmap`.
 - A pointer to a function is a number in the table of the program that
   defined it. The kernel stores such a number (a signal handler) and hands
   it back, and never calls it. Numbers start at 2 in a user program: 0 and
@@ -356,11 +380,21 @@ system calls that an alarm ends.
 
 ## vfork, clone and execve
 
-- There is no `fork`: without an MMU a process cannot be copied. How it is
-  to be provided all the same is in
-  [decision 0018](../decisions/0018-fork-without-an-mmu.md).
-- **`vfork`** (`clone` with `CLONE_VM | CLONE_VFORK`). The child shares the
-  parent's memory, stack and instance, and the parent waits until the child
+- **`fork`** (`clone` without `CLONE_VM`). The child gets a copy of the
+  parent's memory, in a `ByteArray` of its own, a copy of the program's
+  instance, and a copy of the chain of calls it is in, in which whatever
+  belonged to the parent's instance belongs to the child's
+  (`pharo_host_task_fork`). Both go on from the system call, the child
+  with 0. Everything is copied at once, so a `fork` costs in proportion
+  to the memory of the process: about half a millisecond for each MiB
+  ([measurements](../measurements.md#a-memory-of-its-own-for-every-process)).
+  The memory of a process that has ended is kept for the next child, so
+  that a `fork` allocates nothing. How this form was chosen over
+  exchanging one memory is in
+  [decision 0025](../decisions/0025-a-memory-of-its-own-for-every-process.md).
+- **`vfork`** (`clone` with `CLONE_VM | CLONE_VFORK`). Nothing is copied
+  but the chain of calls: the child shares the parent's memory, stack and
+  instance, and the parent waits until the child
   calls `execve` or exits; the kernel does the waiting. What the child
   needs of its own is the chain of calls it is in. On this machine that is
   a chain of contexts, and it is copied: `copy_thread()` asks the image
@@ -396,9 +430,15 @@ Added to the services in
 |---|---|
 | `pharo_host_exec_probe(head, len)` | Can a file that starts like this be loaded? Looks at the first four bytes |
 | `pharo_host_exec_load(file, size, info)` | Find or make the program's class; answer a handle, and the size and alignment of its variables |
-| `pharo_host_exec_place(handle, address)` | Write the variables' initial contents at the address the kernel allocated, and adjust the addresses in them |
+| `pharo_host_exec_place(handle, address)` | Write the variables' initial contents at the address the kernel chose in the process's memory, and adjust the addresses in them |
 | `pharo_host_enter_user(handle, sp)` | Drop what the task was running, make an instance, call `_start`. Does not return |
 | `pharo_host_task_clone(entry, arg, stack_top)` | A task with a copy of the calls the running program is in. When first run it calls `entry(arg)`, and the copy goes on with the answer as the result of its system call |
+| `pharo_host_task_fork(entry, arg, stack_top, user)` | The same for the child of `fork`: the copy of the calls belongs to a copy of the program's instance, which runs in the memory `user` |
+| `pharo_host_user_create(size)`, `pharo_host_user_copy(handle)`, `pharo_host_user_free(handle)` | A memory of zeros for a process that starts a program, a copy of one for the child of `fork`, and the end of one. A handle names a memory; the image may refuse with `ENOMEM` |
+| `pharo_host_user_switch(handle)` | The running task uses this memory from now on; the calls below mean it |
+| `pharo_host_user_read(to, from, n)`, `pharo_host_user_write(to, from, n)`, `pharo_host_user_clear(to, n)` | Bytes between the kernel's memory and the program's, or zeros; the answer is the bytes that were not moved, none or all |
+| `pharo_host_user_string(to, from, count)`, `pharo_host_user_strnlen(from, count)` | A string from the program's memory, and its length |
+| `pharo_host_user_map(len)`, `pharo_host_user_unmap(address, len)` | More memory for the running process, and a range given back |
 
 And four C functions of the kernel that the image calls: `pharo_syscall`,
 `pharo_signal_frame`, `pharo_user_interrupt` (an interrupt for a task that

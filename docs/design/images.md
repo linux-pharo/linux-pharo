@@ -204,9 +204,9 @@ written as a method file of kind 1:
 
 - With these in the initramfs, the run image prints what the tool image
   prints with bitcode: `/init`, then `/tests`, which starts `hello`,
-  `signals`, `jump`, `spawn`, `alarm` and `echo`, the shell script and a
-  busybox shell that takes typed commands, and ends with
-  `tests: 8 programs, 0 failed`. All 24 lines that the check in CI looks
+  `signals`, `jump`, `spawn`, `fork`, `alarm` and `echo`, the two shell
+  scripts and a busybox shell that takes typed commands, and ends with
+  `tests: 10 programs, 0 failed`. All 39 lines that the check in CI looks
   for ([expected-lines.txt](../../tools/boot/expected-lines.txt)) are
   there.
 - Started with `rdinit=/bin/sh`, the run image is at the shell's prompt

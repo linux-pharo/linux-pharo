@@ -43,7 +43,7 @@ what was read of them, and what was not, is in
 | `MMU` off, `FLATMEM` | One linear memory is the physical memory | LKL, Linux/Wasm |
 | `SMP` off | The VM runs Smalltalk on one thread | LKL |
 | `ARCH_NO_PREEMPT` | Tasks change only at defined points inside the kernel | Linux/Wasm, LKL |
-| `UACCESS_MEMCPY`, `GENERIC_STRNCPY_FROM_USER`, `GENERIC_STRNLEN_USER` | Kernel and user share one memory; access is a copy | LKL, Linux/Wasm, User Mode Linux without MMU |
+| Its own `asm/uaccess.h`; `ARCH_HAS_STRNCPY_FROM_USER`, `ARCH_HAS_STRNLEN_USER` | Every process has a memory of its own, outside of the kernel's; access to it is a call to the image ([0025](../decisions/0025-a-memory-of-its-own-for-every-process.md)). LKL, Linux/Wasm and User Mode Linux without an MMU select `UACCESS_MEMCPY` instead: one memory, access is a copy | s390, sparc64 and parisc, which select `ALTERNATE_USER_ADDRESS_SPACE` |
 | `GENERIC_ATOMIC64`, asm-generic atomics | Masking interrupts around a read and a write is enough | LKL |
 | `GENERIC_ENTRY` | Leave system call entry and exit, and the work before returning to user space (signals, rescheduling), to generic code | Linux/Wasm |
 | `NO_HZ_IDLE` | Let the VM sleep when there is nothing to do | LKL |
@@ -91,7 +91,7 @@ The complete list of host services, chosen from LKL's host operations.
 | Read pending interrupts | Read a receiver variable; no process switch |
 | Size of memory | The size of the `ByteArray` |
 | Read, write a block | `File` |
-| Load an executable (address, length) | The loader builds methods from a method file and places its globals in free linear memory |
+| Load an executable (address, length) | The loader builds methods from a method file and places its globals in the memory of the process |
 | Halt, restart | Save the image and quit; start again |
 
 ## Delivering interrupts
@@ -152,8 +152,16 @@ instructions:
   and the rest is given to memblock.
 - The lowest 64 KiB are not used. Linux/Wasm starts its kernel at 0x10000
   for the same reason: so that NULL and its neighbourhood are never valid.
-- Pages are 4 KiB. Without an MMU, `mmap` follows the no-MMU rules
+- Pages are 4 KiB. Without an MMU, the kernel's own `mmap` follows the
+  no-MMU rules
   ([nommu-mmap.rst](https://github.com/torvalds/linux/blob/master/Documentation/admin-guide/mm/nommu-mmap.rst)).
+- That memory is the kernel's alone. The memory of a user program is
+  another `ByteArray`, one for each process, which the image keeps and
+  the kernel names by a handle in the address space's context
+  (`asm/mmu.h`). The kernel tells the image which one the running task
+  uses (`switch_mm()`), reads and writes it through `asm/uaccess.h`, and
+  answers a program's `mmap` and `munmap` by asking the image
+  (`mm/user.c`) ([user-space.md](user-space.md#memory)).
 
 ## Clock
 
@@ -200,7 +208,7 @@ The executable format is the translator's method file
 ([images.md](images.md)). Programs are translated at build time and put into
 the initramfs. At `execve`, the kernel calls "load an executable"; the loader
 in the run image builds the methods once for a file and places the program's
-globals in free linear memory for every process. The methods take the address
+globals in the memory of every process that runs it. The methods take the address
 of the globals from the process, so the same methods serve wherever the
 globals are ([0021](../decisions/0021-programs-as-method-files.md)), and the
 run image needs neither the translator nor LLVM.
@@ -469,7 +477,9 @@ Different from a linker script:
   For a `vfork` from a program `copy_thread()` asks with
   `pharo_host_task_clone()` instead, and the task gets a copy of the
   program's calls ([user-space.md](user-space.md#vfork-clone-and-execve));
-  a thread or a `fork` is refused (`-EINVAL`).
+  for a `fork` with `pharo_host_task_fork()`, and the copy of the calls
+  belongs to a copy of the program in a memory of its own. A thread is
+  refused (`-EINVAL`).
 - `__switch_to()` has LKL's shape. It notes the previous task in a
   variable, makes the next one `current` (a variable too,
   `pharo_current_task`) and calls `pharo_host_task_switch(prev, next)`,
@@ -666,7 +676,8 @@ What it changed is in
 | `include/asm/host.h` | Every function the kernel asks of the image, with what each promises: console output and input, command line, memory size, initrd, tasks, interrupts, clock and timer, idle, loading and entering a program, halt and panic |
 | `include/asm/string.h` | The three functions that move memory, declared and [left to the image](#copying-memory) |
 | `include/asm/current.h`, `irqflags.h` | The running task, a variable; the interrupt flag, three host calls |
-| `include/asm/page.h`, `pgtable.h`, `processor.h`, `ptrace.h`, `thread_info.h`, `elf.h`, `mmu_context.h`, `setup.h`, `unistd.h`, `vmalloc.h` | What asm-generic does not provide; the other headers are `generic-y` |
+| `include/asm/uaccess.h`, `mmu.h`, `mmu_context.h`, `mm/user.c` | The memory of user programs: the accessors as calls to the image, the handle of a process's memory and what happens to it at `fork`, `execve`, a switch and the end, and the system calls that map and unmap ([user-space.md](user-space.md#memory)) |
+| `include/asm/page.h`, `pgtable.h`, `processor.h`, `ptrace.h`, `thread_info.h`, `elf.h`, `setup.h`, `unistd.h`, `vmalloc.h` | What asm-generic does not provide; the other headers are `generic-y` |
 | `include/uapi/asm/` | `byteorder.h`, `posix_types.h`, `ptrace.h`, `sigcontext.h`, `unistd.h` (the generic system call table) |
 | `kernel/setup.c` | `setup_arch`, memory, the initrd |
 | `kernel/console.c` | The console, its terminal, and the terminal's input |

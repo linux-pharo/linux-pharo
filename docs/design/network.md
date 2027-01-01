@@ -102,6 +102,11 @@ in a file, is [gns3-pharo](https://github.com/linux-pharo/gns3-pharo);
 `LPNetworkNode` is a machine as one of its nodes. With `UBRIDGE=` and the path
 of uBridge, the program that GNS3 uses for links, that stands in between.
 
+A switch of mininet-pharo whose rules are a P4 program is
+[p4-pharo](https://github.com/linux-pharo/p4-pharo): the program becomes a
+Pharo class that can be changed while packets go through. `build.sh` does not
+fetch it, and it was not tried with the machines of this page.
+
 ## Joining machines
 
 ```smalltalk

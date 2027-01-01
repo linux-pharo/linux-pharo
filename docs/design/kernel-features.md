@@ -70,8 +70,8 @@ the block layer in the initramfs (3.5 MB). "Run image" is the minimal image
 with the kernel in it ([images.md](images.md)).
 
 The shell works on `all` too: `KERNEL_FEATURES=all ./build.sh` boots that
-kernel with the usual 64 MiB, runs the eight programs, busybox among them,
-and finds every expected line.
+kernel with the usual 64 MiB, ran the eight programs there were then, busybox among them,
+and found every expected line.
 
 To repeat a row:
 
@@ -184,8 +184,9 @@ function pointer lies in the code of the kernel, and here it never does.
 3. FreeDOS under 8086tiny needs none of this: it reads files and polls the
    terminal (reasoning; [guest-systems.md](guest-systems.md)).
 4. For a small distribution `all` is enough on the side of the kernel, as
-   far as the questions tell. What it waits for is `fork`
-   ([decision 0018](../decisions/0018-fork-without-an-mmu.md)) and a disk
+   far as the questions tell. `fork` is there now
+   ([decision 0025](../decisions/0025-a-memory-of-its-own-for-every-process.md));
+   this kernel was not tried with it. What it waits for is a disk
    that outlives the kernel: the RAM disk passes the check of the stage "A
    block device" ([plan.md](plan.md#stages)), but what is written to it is
    gone at the end.

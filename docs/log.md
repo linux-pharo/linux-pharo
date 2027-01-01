@@ -140,6 +140,32 @@ yardstick explicitly: speed, certainty, interest, and worth to others.
   it is the untested one.
 
   Numbers: [measurements](measurements.md#fork-on-a-stand-in-for-the-kernel).
+- **Turn: every process gets a memory of its own, and `fork` works.**
+  The plan for `fork` was not built. Before its half in the kernel was
+  started, the option that an earlier record had set aside in a paragraph
+  was put on the same stand-in: one `ByteArray` for each process, and the
+  kernel reaching it only through its accessors for user memory.
+  - On the stand-in a switch cost nothing where the exchange cost
+    1.5 ms for 1 MiB, and a word read by the kernel cost 9 ns more.
+  - Under the real kernel it booted at the first attempt, with no generic
+    file of the kernel changed, and the C library's `fork` passed its
+    test in that same boot. busybox's `ash` needed one fix in the
+    translator: a constant in which the address of a table counts with a
+    minus sign.
+  - Two things went wrong on the way, and both were about allocating. A
+    fork that made a new `ByteArray` for the child took ten times the
+    copy. The memory of a process that has ended is the next child's
+    now. And `ByteArray>>copy` falls back to a loop in Smalltalk when the
+    VM has no free chunk: 234 ms for 16 MiB.
+  - A `fork` that the image refused for lack of memory ended the shell:
+    the task that was never started released the host task of its maker.
+    That mistake was older than `fork` and is fixed.
+
+  Three of three reviews chose this form
+  ([0025](decisions/0025-a-memory-of-its-own-for-every-process.md)).
+  What it gives up: memory shared between processes, and reading another
+  process's memory, so `ps` shows names without arguments. Numbers:
+  [measurements](measurements.md#a-memory-of-its-own-for-every-process).
 
 ## llvm2pharo
 

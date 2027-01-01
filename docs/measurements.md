@@ -825,6 +825,263 @@ every `fork` is the first suspect.
 a real shell on this machine: neither busybox `ash` nor `bash` has been
 built for it. A `fork` followed by an `execve`.
 
+## A memory of its own for every process
+
+2027-01-01. Every process gets a `ByteArray` to itself in place of a
+range of the kernel's memory, and with it `fork`
+([decision 0025](decisions/0025-a-memory-of-its-own-for-every-process.md)).
+Measured twice: on the stand-in for the kernel, beside the form it
+replaced, and under the real kernel, beside the kernel as it was.
+
+Taken on two rented machines with nothing else running (load 0.00 before
+and after), 4 cores each: Linux aarch64 (Neoverse-V1) and Linux x86_64,
+Debian, clang 21, the project's VM release `linux-pharo-20270101-9164d9c`,
+Pharo 15 build 394.
+
+### On the stand-in
+
+[experiments/fork-copy](../experiments/fork-copy) with `FORK_FORM=own`,
+beside the same cases in the form of
+[the section before](#fork-on-a-stand-in-for-the-kernel), taken again on
+the same day. llvm2pharo at `4d9faa3`. On each machine:
+
+```sh
+experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo check                    # and with FORK_FORM=own
+experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo measure                  # three times
+FORK_FORM=own FORK_REUSE=1 experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo measure   # three times
+experiments/fork-copy/fresh-box.sh /path/to/llvm2pharo uaccess                  # three times
+```
+
+**Whether it runs.** `check` printed what `expected.txt` holds, and with
+`FORK_FORM=own` what `expected-own.txt` holds, on both machines: the same
+lines of the program in both forms, with other counts of copies and
+exchanges.
+
+**A switch, and a fork.** The least of three runs, in ms. "Exchange" is
+copy at fork and exchange at the switch; "own" is a memory for every
+process, where the memory of a child that ended is the next child's.
+
+| | aarch64, exchange | aarch64, own | x86_64, exchange | x86_64, own |
+|---|---|---|---|---|
+| One switch between a parent and a child that both run, 64 KiB | 0.092 | 0.0004 | 0.079 | 0.0005 |
+| The same, 1 MiB | 1.47 | 0.001 | 1.27 | 0.002 |
+| The same, 8 MiB | 11.7 | not told apart | 11.6 | not told apart |
+| The memory's part of a `fork`, child first, 64 KiB | 0.065 | 0.029 | 0.061 | 0.024 |
+| The same, 1 MiB | 1.00 | 0.46 | 0.90 | 0.66 |
+| The same, 8 MiB | 12.7 | 3.9 | 11.7 | 3.6 |
+| `fork`, exit in the child, `wait4`, 30 calls deep, child first, 64 KiB | 0.28 | 0.20 | 0.22 | 0.17 |
+| The same, 1 MiB | 1.57 | 0.63 | 1.41 | 0.81 |
+| The same, 8 MiB | 13.0 | 4.1 | 11.9 | 3.8 |
+| The same, parent first, 1 MiB | 2.99 | 0.64 | 2.62 | 0.81 |
+| The same, parent first, 8 MiB | 24.4 | 4.2 | 27.1 | 3.7 |
+
+A switch costs what it costs between two tasks that share their memory
+(0.0005 ms); at 8 MiB the 200 switches of the run are not told apart from
+its one fork, which copies into a new `ByteArray` there. A fork is one copy by the VM's primitive, which moves a
+byte at a time; with `memcpy` it would be 0.03 ms for 1 MiB
+([above](#fork-on-a-stand-in-for-the-kernel)).
+
+**A fork that allocates.** The same `fork`, exit, `wait4` without
+`FORK_REUSE`, where every child gets a new `ByteArray`:
+
+| | aarch64 | x86_64 |
+|---|---|---|
+| 64 KiB | 0.19 ms | 0.19 ms |
+| 1 MiB | 4.1 ms | 4.7 ms |
+| 8 MiB | 49 ms | 54 ms |
+
+Ten times the copy. A large `ByteArray` is new memory from the host each
+time, and what ended children leave is freed only by a full garbage
+collection. With `ByteArray>>copy` in place of a new `ByteArray` and a
+block copy it was worse still: 5.6 ms for 1 MiB and 156 ms for 8 MiB on
+aarch64. When the VM finds no free chunk of that size, primitive 148 fails
+instead of asking for more memory, and `Object>>shallowCopy` then copies
+one byte at a time in Smalltalk. Alone, the least of nine: a `copy` of
+16 MiB took 234 ms where `copyFrom:to:` took 8.3 ms, and a `copy` of
+8 MiB, which found a chunk, 0.42 ms.
+
+**What the kernel pays to read and write user memory.**
+[`uaccess.st`](../experiments/fork-copy/uaccess.st): 1,000,000 calls
+(50,000 for a page), the least of five rounds and then of three runs, with
+the time of a loop that computes the same addresses taken off.
+Nanoseconds a call, for a program of 1 MiB; 64 KiB and 8 MiB gave the
+same within 5 ns. "One memory" is what the kernel did: a load and a store
+in place, the image's `memcpy`, a loop of translated C over words for a
+string. "Own" is a call to the image for each.
+
+| | aarch64, one memory | aarch64, own | x86_64, one memory | x86_64, own |
+|---|---|---|---|---|
+| A word read | 1 | 10 | 0 | 4 |
+| A word written | 1 | 10 | 0 | 6 |
+| 16 bytes read, written | 16, 16 | 18, 18 | 12, 12 | 17, 16 |
+| 256 bytes read, written | 123, 123 | 126, 126 | 117, 114 | 118, 118 |
+| 4,096 bytes read, written | 1,834, 1,851 | 1,860, 1,858 | 1,483, 1,491 | 1,470, 1,492 |
+| A string of 24 characters read | 163 | 154 | 154 | 129 |
+
+The loop that is taken off stores two numbers, which costs about what
+the word in place costs, so "one memory" reads low for a word. The
+difference between the columns is what counts: 4 to 9 ns for a word,
+nothing for a block.
+
+### Under the real kernel
+
+Measured before the change was put on top of the network device and the
+other work of that day; the numbers after that are
+[below](#on-top-of-the-network-and-the-new-vm). The kernel with the change
+(today `d9bd647`, and `9387e92` from the second round of the shell's loop
+on), llvm2pharo with its part (today `74e9ca2`) and this
+repository's change, against what `versions.lock` named before (kernel
+`3a84591`, llvm2pharo `4d9faa3`, this repository at `4dbbfd2`); musl and
+busybox are the same in both. On each machine the
+script builds both kernels from nothing, boots both, and then times them
+in turn.
+
+**Whether it runs.** Before: `build.sh all` found its 24 lines. After:
+`build.sh boot` and `METHOD_FILES=1 build.sh boot` found all lines of
+[expected-lines.txt](../tools/boot/expected-lines.txt), on both machines,
+38 then, the fourteen new ones of `fork.c` and `forks.sh` among them;
+llvm2pharo's 72 tests and `checks/small-kernel/check.sh` passed. A 39th
+line, `(cd /; pwd) | cat` in `ash`, was added afterwards and checked in
+a boot on aarch64.
+
+**What it costs the road that existed.** The first busybox (hush, built
+for a kernel without an MMU, every child by `vfork`), the same file under
+both kernels, started with `rdinit=/bin/sh`; lines typed at the prompt
+and timed until the next prompt. Five boots of each kernel in turn, 8 MB
+for machine code. The wall clock in ms, the middle value and in brackets
+the least (the boot: of 5; the others: of 30, and of 15 for the last
+row):
+
+| | aarch64, before | aarch64, after | x86_64, before | x86_64, after |
+|---|---|---|---|---|
+| Boot to the prompt | 3,164 (3,086) | 3,123 (3,067) | 2,105 (2,067) | 2,142 (2,021) |
+| `/bin/true` ten times | 21.6 (16.4) | 19.6 (15.9) | 24.0 (20.1) | 21.7 (18.2) |
+| The shell's loop, 10,000 rounds | 136.5 (131.3) | 139.3 (135.9) | 189.3 (180.4) | 189.8 (179.4) |
+| `ls /` | 6.6 (2.8) | 4.1 (3.1) | 7.1 (3.2) | 5.1 (3.0) |
+| `cat` of a small file | 3.8 (2.4) | 3.7 (2.5) | 3.8 (2.5) | 3.8 (2.4) |
+| `cat` of busybox four times into a file | 13.1 (10.2) | 14.2 (11.5) | 17.1 (14.1) | 17.2 (13.3) |
+
+The line set beforehand was 3% for the boot, for `/bin/true` and for the
+shell's loop. Starting a program became a tenth quicker. The loop's
+middle value on aarch64 was 2.0% higher and its least 3.4% higher, so
+the loop was timed again on two other machines of the same kind, nine
+boots of each kernel in turn with 15 loops each, and with the old kernel
+a second time from a copy of its image ("again"), to see what two runs
+of the same thing differ by:
+
+| The shell's loop, 135 times, ms | aarch64, middle | aarch64, least | x86_64, middle | x86_64, least |
+|---|---|---|---|---|
+| Before | 133.3 | 128.9 | 203.2 | 187.0 |
+| Before, again | 134.4 | 127.4 | 203.0 | 188.7 |
+| After | 135.0 | 129.0 | 208.5 | 186.5 |
+
+| Boot to the prompt, 9 times, ms | aarch64, middle | aarch64, least | x86_64, middle | x86_64, least |
+|---|---|---|---|---|
+| Before | 3,139 | 3,038 | 2,334 | 2,203 |
+| Before, again | 3,112 | 3,061 | 2,367 | 2,179 |
+| After | 3,144 | 3,072 | 2,378 | 2,223 |
+
+By the middle value the loop is 1.2% slower on aarch64 and 2.6% on
+x86_64, where the same kernel twice differed by 0.8% and 0.1%; by the
+least it is the same (+0.1%, -0.3%). The boot is within 2% either way.
+All of it is inside the line; the loop may have become one to two percent
+slower, and what would cost that was not looked for.
+
+**What a child costs.**
+[`spawn-cost.c`](../experiments/fork-copy/spawn-cost.c) under the new
+kernel: a program that holds 0, 1 MiB or 8 MiB of written memory besides
+its own starts `/bin/true` (busybox) or forks a child that exits, and
+waits for it. Microseconds for one child, the least of 15, and of two
+boots:
+
+| | aarch64: 0 | 1 MiB | 8 MiB | x86_64: 0 | 1 MiB | 8 MiB |
+|---|---|---|---|---|---|---|
+| `vfork` and `execve` | 1,332 | 1,319 | 1,311 | 1,647 | 1,574 | 1,500 |
+| `posix_spawn` | 1,381 | 1,362 | 1,354 | 1,585 | 1,610 | 1,617 |
+| `fork` and `execve` | 1,439 | 1,897 | 5,196 | 1,651 | 1,965 | 4,820 |
+| `fork`, and the child exits | 182 | 641 | 3,909 | 231 | 654 | 3,429 |
+
+`vfork` and `posix_spawn` do not depend on the size of the program. A
+`fork` adds its copy: 0.46 ms for each MiB on aarch64, as on the
+stand-in. Starting the program costs 1.3 ms either way, so a `fork` that
+is followed by `execve` doubles the cost of a child at about 2.5 MiB.
+Who pays that: the C library's `posix_spawn`, `system` and `popen`, GNU
+make and the driver of gcc start children without a copy (read in musl's
+`src/process/posix_spawn.c`, make's `src/job.c`, libiberty's
+`pex-unix.c`); shells call `fork`, and copy their own memory.
+
+**The two shells.** Lines given to the second busybox's `ash` with
+`-c`, and the same work in the first busybox's hush, which starts a copy
+of itself by `vfork` and `execve` where `ash` forks. CPU time of the VM's
+thread in ms, which this machine gives in steps of 10, the least and the
+middle of 8 (12 for the first row):
+
+| | aarch64, `ash` | aarch64, hush | x86_64, `ash` | x86_64, hush |
+|---|---|---|---|---|
+| `/bin/true` ten times | 20, 20 | 10, 20 | 20, 20 | 10, 20 |
+| 200 subshells `( : )` | 100, 105 | | 100, 100 | |
+| 50 times `echo x \| cat > /dev/null` | 110, 120 | 170, 175 | 120, 130 | 180, 190 |
+| 50 times `v=$(echo x)` | 30, 30 | 100, 100 | 30, 35 | 90, 105 |
+| The loop of 10,000 rounds | 100, 110 | 120, 130 | 120, 130 | 160, 170 |
+
+A subshell costs half a millisecond. Where hush has to start a program to
+get a second process, `ash` is quicker by a third to two thirds.
+
+**A process that finds no memory.** With a limit of 4 MiB for all
+processes together (`LPKernelMachine>>userLimit:`), on both machines: a
+program of 2 MiB still starts children by `vfork` and `posix_spawn`, its
+`fork` answers `ENOMEM` three times of three, a program that allocates
+8 MiB in pieces gets 2.9 MiB and then a null pointer, and the shell and
+a subshell of `ash` run afterwards. The first attempt ended the shell
+instead, which is how the mistake in releasing a task that was never
+started was found.
+
+**A process that grows.** `spawn-cost BYTES grow` allocates and writes
+pieces of 64 KiB. After the process had once held as much in one piece
+and freed it: 8 MiB in 116 ms and 32 MiB in 105 ms on aarch64, 156 and
+144 ms on x86_64. Most of that is the new `ByteArray` that takes the
+place of the memory when it is full, half as large again; the same cost
+as a fork that allocates, above. Not measured: a process that grows from
+small, and how often it is copied on the way.
+
+### On top of the network and the new VM
+
+The same comparison once more, for what was published: before is this
+repository at `e6dd049` (kernel `687f044`, llvm2pharo `87030ca`), after is
+the change on top of it (kernel `9387e92`, llvm2pharo `74e9ca2`). Both with
+the VM `ad14801` and the sizes of `run.sh`: 16 MB for machine code, stack
+pages of 8 KB, 64 MB of eden. The first busybox, the same file under both;
+the wall clock in ms, the middle value and in brackets the least. "Again" is
+the kernel of before a second time from a copy of its image.
+
+| | Times | Before | Before, again | After | Change |
+|---|---|---|---|---|---|
+| aarch64, boot to the prompt | 13 | 1,719 (1,700) | 1,730 (1,682) | 1,719 (1,677) | 0.0% |
+| aarch64, `/bin/true` ten times | 600 | 22.3 (18.2) | 21.9 (18.1) | 21.4 (17.5) | -3.9% |
+| aarch64, the shell's loop | 159 | 123.6 (117.9) | 122.7 (117.4) | 123.8 (118.4) | +0.2% |
+| aarch64, Linux 2.4.26 by TinyCC, s | 3 | 21.1 (21.1) | | 20.5 (20.5) | -3.0% |
+| x86_64, boot to the prompt | 13 | 2,193 (2,098) | 2,213 (2,069) | 2,200 (2,029) | +0.4% |
+| x86_64, `/bin/true` ten times | 600 | 24.3 (16.7) | 24.2 (17.2) | 23.2 (16.6) | -4.6% |
+| x86_64, the shell's loop | 159 | 177.3 (163.2) | 176.6 (161.5) | 177.7 (166.6) | +0.2% |
+| x86_64, Linux 2.4.26 by TinyCC, s | 3 | 28.3 (28.1) | | 26.7 (26.3) | -5.6% |
+
+- **Nothing is slower by 3%**, and the shell's loop, which had been 1 to 3%
+  slower, is not any more.
+- **A program that reads much and grows does not pay.** TinyCC reads the
+  sources of a kernel through `copy_to_user` and its memory grows from
+  nothing. It became a little faster; why was not looked for.
+- **Few samples mislead here.** With 24 samples `/bin/true` was 10.6%
+  slower on aarch64 by the middle value, and the sixth series of every boot
+  held a pause of some 10 ms. With 600 samples the collections of new
+  objects are as many and as long with both kernels (one in a hundred
+  starts, 12 ms), so where they fall is what had differed.
+
+What ran on both machines: `build.sh boot` with all 39 lines, in the image
+that translates and in the run image; the tests of llvm2pharo and of
+`src/`; `checks/small-kernel` and `checks/kernel-lib`; both forms of
+`experiments/fork-copy`; `tools/network/pair.sh`, `pingall.sh` and
+`qemu.sh`; `tools/tinycc/build.sh`, with the same bytes.
+
 ## Copying in blocks
 
 2027-01-01. `memcpy`, `memmove` and `memset` of the kernel and of the C

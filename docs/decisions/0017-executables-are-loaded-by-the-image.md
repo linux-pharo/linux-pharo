@@ -132,7 +132,9 @@ a class serves one process.
   But kernel and user would no longer share one memory: every access to
   user memory would go through the image, and mapping a file into two
   processes cannot be done with separate byte arrays. That is a port with
-  an MMU made of software, a different project.
+  an MMU made of software, a different project. (Taken up later, without
+  the page tables:
+  [0025](0025-a-memory-of-its-own-for-every-process.md).)
 - **ELF, FDPIC, flat.** Formats for machine code; see
   [kernel-port.md](../design/kernel-port.md#user-space).
 - **The loader in `fs/`** next to the other formats, where Linux/Wasm put
