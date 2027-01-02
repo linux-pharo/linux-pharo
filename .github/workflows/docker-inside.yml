@@ -2,6 +2,7 @@
 # starts (tools/kvmtool). Needs a /dev/kvm, which GitHub's x86_64 machines have.
 #   outside   the same guest started by the same kvmtool on the machine itself,
 #             and what kvmtool asks of KVM
+#   inside    started by kvmtool as a program of the Linux in a Pharo image
 name: docker-inside
 
 on:
@@ -58,7 +59,7 @@ jobs:
 
       - name: Count what kvmtool asks for
         run: |
-          STRACE="strace -f -o out/strace.log" tools/kvmtool/start.sh out/lkvm-host out > out/outside-strace.log
+          STRACE="strace -f -o $PWD/out/strace.log" tools/kvmtool/start.sh out/lkvm-host out > out/outside-strace.log
           tools/kvmtool/count.sh out/strace.log | tee out/count.txt
 
       - name: Look for the end of the demonstration
@@ -74,4 +75,59 @@ jobs:
           path: |
             out/*.log
             out/count.txt
+          if-no-files-found: warn
+
+  inside:
+    needs: outside
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install clang, the LLVM tools and libLLVM
+        run: |
+          . ./versions.lock
+          sudo install -d /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key |
+            sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$CLANG_VERSION main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "clang-$CLANG_VERSION" "lld-$CLANG_VERSION" "llvm-$CLANG_VERSION" "libllvm$CLANG_VERSION" \
+            make gcc flex bison bc unzip python3 libelf-dev
+
+      - name: Fetch what versions.lock names
+        run: ./build.sh fetch
+
+      - name: Build the kernel with /dev/kvm
+        run: KERNEL_FEATURES=kvm+events+net+proc+multiuser ./build.sh build
+
+      - name: Fetch kvmtool
+        run: |
+          . tools/kvmtool/versions.lock
+          git init -q kvmtool
+          git -C kvmtool fetch -q --depth 1 --no-tags https://github.com/kvmtool/kvmtool.git "$KVMTOOL_REF"
+          git -C kvmtool -c advice.detachedHead=false checkout -q FETCH_HEAD
+
+      - name: Take the guest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: guest
+          path: guest
+
+      - name: Let every user open /dev/kvm
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Run it from the Linux in the image
+        run: tools/kvmtool/run.sh kvmtool guest
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inside
+          path: |
+            work/kvmtool/*.log
+            work/build.log
           if-no-files-found: warn

@@ -141,6 +141,28 @@ LPKvmTest >> testHello [
 ]
 
 { #category : 'tests' }
+LPKvmTest >> testInterruptRoutingAndCoalescing [
+	"One route, of interrupt 3 to pin 3 of the first PIC, then a count that leaves the
+	memory. Coalescing is accepted and capabilities say where its ring would be."
+
+	self needHost.
+	guest := system createGuest: 0.
+	self assert: (guest ioctl: 16rAE60 with: 0) equals: 0.
+	self assert: (guest extension: 25) > 0.
+	self assert: (guest extension: 15) equals: 2.
+	memory bytes
+		uint32AtOffset: 8192 put: 1;
+		uint32AtOffset: 8200 put: 3;
+		uint32AtOffset: 8204 put: 1;
+		uint32AtOffset: 8220 put: 3.
+	self assert: (guest ioctl: 16r4008AE6A with: 8192) equals: 0.
+	memory bytes uint32AtOffset: 65536 - 8 put: 1.
+	self assert: (guest ioctl: 16r4008AE6A with: 65536 - 8) equals: -14.
+	self assert: (guest ioctl: 16r4010AE67 with: 4096) equals: 0.
+	self assert: (guest ioctl: 16r4010AE67 with: 65536) equals: -14
+]
+
+{ #category : 'tests' }
 LPKvmTest >> testKickAGuestThatNeverStops [
 	"jmp to itself. After the kick it can run again, and be kicked again."
 
