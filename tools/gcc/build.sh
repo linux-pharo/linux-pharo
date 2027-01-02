@@ -141,7 +141,7 @@ inside() {
 	numbers --host=none "$@"
 	compiler --host=wasm32-unknown-none "$@" \
 		CFLAGS_FOR_BUILD="-O1 -w" CXXFLAGS_FOR_BUILD="-O1 -w"
-	logged inside-gcc-libraries make -C "$BUILD/gcc" -j"$JOBS" all-build-libiberty all-libiberty all-libbacktrace \
+	logged inside-gcc-libraries make -C "$BUILD/gcc" -j"$JOBS" all-build-libiberty all-build-libcpp all-libiberty all-libbacktrace \
 		all-libcpp all-libdecnumber all-zlib configure-gcc MAKEINFO=true
 	# What GCC found out about the assembler and the linker decides what it writes.
 	for side in outside inside; do
@@ -149,7 +149,7 @@ inside() {
 			sort > "$OUT/$side/found"
 	done
 	diff "$OUT/outside/found" "$OUT/inside/found" > "$OUT/logs/found.diff" || echo "the two sides are configured differently: $OUT/logs/found.diff"
-	logged inside-cc1 make -C "$BUILD/gcc/gcc" -j"$JOBS" cc1 MAKEINFO=true USE_THIN_ARCHIVES=no
+	logged inside-cc1 make -k -C "$BUILD/gcc/gcc" -j"$JOBS" cc1 MAKEINFO=true USE_THIN_ARCHIVES=no
 	cp "$BUILD/gcc/gcc/cc1" "$OUT/cc1"
 	ls -l "$OUT/cc1"
 }
