@@ -81,7 +81,8 @@ an error, which `failure` answers.
 The kernel says how its first program ended in the only way it has, a panic
 ("Attempted to kill init! exitcode=0x00000700"), which the image reads. That
 is why the console is quiet about the kernel by default (`loglevel=0` on the
-command line): what is read from it is then what the programs wrote.
+command line): what is read from it is what the programs wrote, after two
+lines that the kernel writes before it has read its command line.
 `kernelOptions: 'loglevel=7'` shows the boot.
 
 ## A command
@@ -135,7 +136,25 @@ the answer says in `Warnings`, and nothing else is looked at.
 
 ## What was measured
 
-@NUMBERS@
+Run on 2027-01-02 on an x86_64 box with 4 cores (Kaggle), with the versions
+of `versions.lock` and machines of 64 MiB, `many.sh` once with one machine and
+twice with ten. Not run on arm64.
+
+| | 1 machine | 10 machines |
+|---|---|---|
+| From the first start to the last prompt, translating busybox on the way | 3.8 s | 6.9 and 5.7 s |
+| Resident memory of Pharo before the first machine, and with all | 297, 316 MiB | 294 to 899, and 298 to 903 MiB |
+| CPU time of the VM in 10 s with nothing typed | 0.22 s | 0.23 s |
+
+From one machine to ten, each further one adds about 65 MiB, which is its
+linear memory. With one of the machines in a loop without end, the six others
+that were left answered one command each, one after the other, in 0.8 and
+0.9 s.
+
+Every check of `many.sh` passed, also that three stopped machines leave the
+others answering. The `docker` command (29.10.2, its static client) against
+`serve.sh`: `run -d`, `ps` and `ps -a` showed ten containers, one of them
+"Exited (3)".
 
 ## Not there yet
 
@@ -146,3 +165,5 @@ the answer says in `Warnings`, and nothing else is looked at.
 - A limit on a guest's memory or processor time: all guests of a kernel have
   the same memory.
 - The Vagrant provider.
+- A console without the kernel's first two lines: `arch/pharo` registers its
+  console before it reads the command line.

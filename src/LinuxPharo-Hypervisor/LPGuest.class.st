@@ -103,7 +103,8 @@ LPGuest >> command: anArrayOfStrings [
 { #category : 'accessing' }
 LPGuest >> commandLine [
 	"The kernel's command line. The console is quiet about the kernel (loglevel=0), so what
-	is read from it is what the programs wrote; kernelOptions: can say otherwise."
+	is read from it is what the programs wrote, after the kernel's first two lines, written
+	before it has read this; kernelOptions: can say otherwise."
 
 	^ String streamContents: [ :stream |
 		  stream nextPutAll: 'console=pharo loglevel=0'.
