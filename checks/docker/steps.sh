@@ -110,7 +110,8 @@ d rm lp-c
 echo "# environment variables"
 d run --rm -e FOO=bar -e EMPTY= -e 'SP=a b "q" '\''s' busybox sh -c 'echo "$FOO|$EMPTY|$SP|$HOME"'
 d run --rm -e HOME=/tmp busybox sh -c 'echo $HOME'
-d run --name lp-e -e A=1 -e C=two busybox sh -c 'echo $A $C'
+# One variable: the docker command sends several in any order.
+d run --name lp-e -e 'A=1 two' busybox sh -c 'echo $A'
 d inspect -f '{{.Config.Env}}' lp-e
 d rm lp-e
 
