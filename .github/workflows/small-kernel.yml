@@ -6,7 +6,6 @@ name: small-kernel
 
 on:
   push:
-    branches: [main, next]
     paths:
       - 'src/LinuxPharo-Machine/**'
       - 'src/LinuxPharo-Machine-Tests/**'
@@ -25,6 +24,11 @@ on:
       - 'versions.lock'
       - '.github/workflows/small-kernel.yml'
   workflow_dispatch:
+
+# A newer push to a branch replaces the run of the one before it. On main every run ends.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

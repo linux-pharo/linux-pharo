@@ -6,7 +6,6 @@ name: kernel-lib
 
 on:
   push:
-    branches: [main, next]
     paths:
       - 'checks/kernel-lib/**'
       - 'src/LinuxPharo-Machine/**'
@@ -17,6 +16,11 @@ on:
       - 'src/LinuxPharo-Machine/**'
       - '.github/workflows/kernel-lib.yml'
   workflow_dispatch:
+
+# A newer push to a branch replaces the run of the one before it. On main every run ends.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

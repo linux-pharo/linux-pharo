@@ -7,7 +7,6 @@ name: kvm
 
 on:
   push:
-    branches: [main, next]
     paths:
       - 'experiments/kvm/**'
       - 'checks/kvm/**'
@@ -17,6 +16,11 @@ on:
       - 'src/LinuxPharo-Kvm-Tests/**'
       - '.github/workflows/kvm.yml'
   workflow_dispatch:
+
+# A newer push to a branch replaces the run of the one before it. On main every run ends.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

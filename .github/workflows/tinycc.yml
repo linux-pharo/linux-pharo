@@ -5,12 +5,16 @@ name: tinycc
 
 on:
   push:
-    branches: [main, next]
     paths:
       - 'versions.lock'
       - 'tools/tinycc/**'
       - '.github/workflows/tinycc.yml'
   workflow_dispatch:
+
+# A newer push to a branch replaces the run of the one before it. On main every run ends.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
