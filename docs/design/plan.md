@@ -94,7 +94,8 @@ The order is the order of the table.
 
 #### How each stage is checked
 
-The scripts named here are not written yet.
+`tools/machines/many.sh` is written
+([hypervisor.md](hypervisor.md)); the other scripts named here are not.
 
 Many machines:
 

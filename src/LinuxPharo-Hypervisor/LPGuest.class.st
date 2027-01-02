@@ -342,25 +342,29 @@ LPGuest >> removed [
 { #category : 'private' }
 LPGuest >> script [
 	"The first program of a guest with a command. The command reads nothing, and what is
-	typed on the console is read for one thing only: the line that asks it to stop."
+	typed on the console is read for one thing only: the line that asks it to stop, which
+	sends SIGTERM to every process but this one.
+
+	The command runs in the foreground: busybox's hush forgets the status of a program in
+	the background that ends before it is waited for. The last line keeps the shell from
+	becoming the command."
 
 	^ String streamContents: [ :stream |
 		  stream
 			  nextPutAll: '#!/bin/sh'; lf;
 			  nextPutAll: 'export PATH=/sbin:/usr/sbin:/bin:/usr/bin'; lf;
-			  nextPutAll: '[ -e /proc/uptime ] || mount -t proc proc /proc 2>/dev/null'; lf.
+			  nextPutAll: '[ -e /proc/uptime ] || mount -t proc proc /proc 2>/dev/null'; lf;
+			  nextPutAll: '( while read -r line; do [ "$line" != ';
+			  nextPutAll: self stopRequest;
+			  nextPutAll: ' ] || kill -TERM -1; done ) </dev/console >/dev/null 2>&1 &'; lf.
 		  command do: [ :each |
 			  stream
 				  nextPut: $';
 				  nextPutAll: (each copyReplaceAll: '''' with: '''\''''');
 				  nextPutAll: ''' ' ].
 		  stream
-			  nextPutAll: '</dev/null &'; lf;
-			  nextPutAll: 'child=$!'; lf;
-			  nextPutAll: '( while read -r line; do [ "$line" != ';
-			  nextPutAll: self stopRequest;
-			  nextPutAll: ' ] || kill -TERM $child; done ) </dev/console >/dev/null 2>&1 &'; lf;
-			  nextPutAll: 'wait $child'; lf ]
+			  nextPutAll: '</dev/null'; lf;
+			  nextPutAll: 'exit $?'; lf ]
 ]
 
 { #category : 'private' }

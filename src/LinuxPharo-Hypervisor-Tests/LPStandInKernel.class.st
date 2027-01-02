@@ -91,7 +91,7 @@ LPStandInKernel >> scriptedCommand [
 	"The words of the command in the script of the initrd, quoted there as sh takes them."
 
 	| line stream words |
-	line := self initrd asString lines detect: [ :each | each endsWith: '</dev/null &' ].
+	line := self initrd asString lines detect: [ :each | each endsWith: '</dev/null' ].
 	stream := line readStream.
 	words := OrderedCollection new.
 	[ stream peek = $' ] whileTrue: [

@@ -33,8 +33,8 @@ ask := [ :guest :command |
 "Whether each of some guests computes a number of its own: the answer is not in what was typed"
 answers := [ :some |
 	some allSatisfy: [ :guest |
-		(ask value: guest value: 'echo $((' , guest number printString , ' * 1000 + 7))')
-			includesSubstring: (guest number * 1000 + 7) printString ] ].
+		(ask value: guest value: 'n=' , guest number printString , '; echo answer-$n-here')
+			includesSubstring: 'answer-' , guest number printString , '-here' ] ].
 
 Smalltalk garbageCollect.
 before := resident value.
@@ -80,7 +80,7 @@ commands := [ :name :command |
 		start;
 		yourself ].
 [ | guest |
-guest := commands value: 'seven' value: #( 'sh' '-c' 'echo it''s "$((3*4))"; exit 7' ).
+guest := commands value: 'seven' value: #( 'sh' '-c' 'n=12; echo "it''s $n"; exit 7' ).
 check value: 'a command ends the machine with its exit status'
 	value: (guest waitTimeoutSeconds: 300) = 7.
 check value: 'and its console holds what it wrote: ' , guest console contents trimmed printString
@@ -94,6 +94,9 @@ check value: 'within 30 seconds' value: Time millisecondClockValue - started < 3
 [ | guest |
 guest := commands value: 'missing' value: #( 'no-such-command' ).
 check value: 'a command that does not exist is 127' value: (guest waitTimeoutSeconds: 300) = 127 ] value.
+[ | guest |
+guest := commands value: 'quick' value: #( 'true' ).
+check value: 'a command that ends at once with success is 0' value: (guest waitTimeoutSeconds: 300) = 0 ] value.
 
 note value: 'machines at their prompts: ' , count printString.
 note value: 'resident memory: ' , before printString , ' MiB before the first machine, ' , after printString
