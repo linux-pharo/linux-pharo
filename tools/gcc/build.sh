@@ -150,8 +150,10 @@ inside() {
 			sort > "$OUT/$side/found"
 	done
 	diff "$OUT/outside/found" "$OUT/inside/found" > "$OUT/logs/found.diff" || echo "the two sides are configured differently: $OUT/logs/found.diff"
+	# GCC's own configure takes -O2 out of the options; its top directory hands them
+	# on again, and so does this.
 	logged inside-cc1 make -C "$BUILD/gcc/gcc" -j"$JOBS" cc1 MAKEINFO=true USE_THIN_ARCHIVES=no \
-		CC_FOR_BUILD=cc CXX_FOR_BUILD=c++
+		CC_FOR_BUILD=cc CXX_FOR_BUILD=c++ CFLAGS="$flags -w" CXXFLAGS="$flags -w"
 	cp "$BUILD/gcc/gcc/cc1" "$OUT/cc1"
 	ls -l "$OUT/cc1"
 }
