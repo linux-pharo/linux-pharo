@@ -43,6 +43,7 @@ looked for. That is not a claim that it does not exist.
 | [user-space.md](user-space.md) | What do a user program and the kernel agree on: system calls, memory, starting a program, signals? |
 | [network.md](network.md) | How do machines in one image reach each other, what does the switch between them do, and what does a frame cost? |
 | [hypervisor.md](hypervisor.md) | How are many machines started, stopped and listed in one image, and what answers the `docker` command? |
+| [kvm.md](kvm.md) | How does a program of this Linux run a guest on the real CPU, and what keeps the guest in its memory? |
 | [guest-systems.md](guest-systems.md) | Which other operating systems are run on this Linux as demonstrations, on which emulators, and why not rebuilt? |
 | [images.md](images.md) | Which Pharo image translates, which one runs the kernel, and what passes between them? |
 | [prior-art.md](prior-art.md) | Who has put a hosted kernel into `arch/`, or run C on another VM, and what do we take from them? |

@@ -102,6 +102,10 @@ Works today:
   open as pull requests upstream
   ([list](docs/design/vm-changes.md#what-is-on-the-branch)). GitHub's
   runners build the VM for both machines, and `build.sh` fetches the result.
+- A program finds a `/dev/kvm`, when you allow it, and runs guests on the
+  real CPU with the KVM of the computer: a small C program starts an x86_64
+  Linux inside of the Linux inside of Pharo (`tools/kvm/run.sh`,
+  [kvm](docs/design/kvm.md)). Tried on x86_64 only
 - You can debug the kernel like an ordinary program: count, stop, watch and
   replace its C functions while it runs
   ([skills/debugging](skills/debugging/SKILL.md)).
