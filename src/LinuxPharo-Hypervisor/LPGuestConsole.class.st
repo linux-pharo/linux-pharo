@@ -130,6 +130,13 @@ LPGuestConsole >> openHidingUpTo: aStringOrNil [
 ]
 
 { #category : 'accessing' }
+LPGuestConsole >> outputEnd [
+	"The position that a reader of output starts from who wants only what is still to come."
+
+	^ marker ifNil: [ position ] ifNotNil: [ bootStart ]
+]
+
+{ #category : 'accessing' }
 LPGuestConsole >> outputFrom: aPosition [
 	"Answer the association of the position up to which I have read and what was output from
 	aPosition to there. While a hidden part is still coming, the position is its start."

@@ -88,10 +88,8 @@ LPDockerStreamResponse >> send: aString on: aStream [
 		header := ByteArray new: 8.
 		header at: 1 put: 1.
 		1 to: 4 do: [ :i | header at: 4 + i put: ((bytes size bitShift: 8 * (i - 4)) bitAnd: 255) ].
-		aStream nextPutAll: header ].
-	aStream
-		nextPutAll: bytes;
-		flush
+		bytes := header , bytes ].
+	self write: bytes on: aStream
 ]
 
 { #category : 'private' }
@@ -116,6 +114,24 @@ LPDockerStreamResponse >> streamOutputOn: aStream [
 	console isClosed
 		ifTrue: [ (Delay forMilliseconds: 20) wait ]
 		ifFalse: [ console waitPast: seen milliseconds: 100 ] ] repeat
+]
+
+{ #category : 'private' }
+LPDockerStreamResponse >> write: bytes on: aStream [
+	"Straight to the socket. The docker command closes its side as soon as it has nothing more
+	to send, and still reads. When the VM has noticed that, which depends on how the request
+	arrived, the stream writes no more and the socket is never ready to send."
+
+	| socket sent idle |
+	socket := aStream socket.
+	sent := idle := 0.
+	[ sent < bytes size ] whileTrue: [
+		| count |
+		count := socket primSocket: socket socketHandle sendData: bytes startIndex: sent + 1 count: bytes size - sent.
+		sent := sent + count.
+		idle := count > 0 ifTrue: [ 0 ] ifFalse: [ idle + 1 ].
+		(socket socketError ~= 0 or: [ idle > 6000 ]) ifTrue: [ ConnectionClosed signal: 'The client does not read' ].
+		count > 0 ifFalse: [ (Delay forMilliseconds: 10) wait ] ]
 ]
 
 { #category : 'writing' }
