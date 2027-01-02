@@ -61,4 +61,7 @@ jobs:
             work/gcc/count.txt
             work/gcc/functions.tsv
             work/gcc/logs
+            work/gcc/*/build/gcc/config.log
+            work/gcc/*/build/gcc/gcc/config.log
+            work/gcc/*/build/gcc/gcc/auto-host.h
           if-no-files-found: warn

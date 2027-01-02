@@ -84,7 +84,7 @@ numbers() { # OPTION...
 	configure mpfr mpfr "$@" --disable-shared --prefix="$PREFIX" --with-gmp="$PREFIX"
 	logged "$SIDE-mpfr" make -C "$BUILD/mpfr/src" -j"$JOBS" install
 	configure mpc mpc "$@" --disable-shared --prefix="$PREFIX" --with-gmp="$PREFIX" --with-mpfr="$PREFIX"
-	logged "$SIDE-mpc" make -C "$BUILD/mpc/src" -j"$JOBS" install
+	logged "$SIDE-mpc" make -C "$BUILD/mpc" -j"$JOBS" install MAKEINFO=true
 }
 
 # The same on both sides: what is compiled in, and how the compiler behaves.
