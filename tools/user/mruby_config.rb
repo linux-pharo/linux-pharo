@@ -18,12 +18,17 @@ module PharoGems
     %w[mruby-compiler mruby-bin-mruby mruby-bin-mirb mruby-print
        mruby-string-ext mruby-array-ext mruby-hash-ext mruby-range-ext
        mruby-numeric-ext mruby-enum-ext].each { |name| conf.gem core: name }
+    # Math, which has nothing to compute with where there is no floating point.
+    conf.gem core: 'mruby-math' if ENV['PHARO_FLOAT'] == '1'
     conf.compilers.each do |compiler|
       compiler.defines << 'MRB_INT32'
       # The interpreter jumps through a switch, not through a table of the
       # addresses of labels, which has no form in a method.
       compiler.defines << 'MRB_USE_VM_SWITCH_DISPATCH'
       compiler.defines << 'MRB_NO_FLOAT' unless ENV['PHARO_FLOAT'] == '1'
+      # mruby keeps a Float in the value itself on a 64-bit machine, without its
+      # lowest bits. The 32-bit one inside cannot, so neither does the one outside.
+      compiler.defines << 'MRB_WORDBOX_NO_FLOAT_TRUNCATE' if ENV['PHARO_FLOAT'] == '1'
     end
   end
 end
@@ -41,7 +46,7 @@ MRuby::CrossBuild.new('pharo') do |conf|
   musl = ENV.fetch('PHARO_MUSL')
   conf.compilers.each do |compiler|
     compiler.command = ENV.fetch('PHARO_CC')
-    compiler.flags = %W[--target=wasm32-unknown-unknown -O2 -emit-llvm
+    compiler.flags = %W[--target=wasm32-unknown-unknown -Xclang -mlong-double-64 -fmath-errno -O2 -emit-llvm
                         -fno-strict-overflow -fno-strict-aliasing
                         -fno-delete-null-pointer-checks -nostdinc -isystem #{musl}/include]
   end

@@ -149,14 +149,11 @@ of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitc
   members and has 50 functions. Taking the whole library would be wrong and
   not only large: a member nobody needs can define strongly what a needed
   one defines weakly.
-- **Floating point** is carried and not computed with: a `float` or a
-  `double` is loaded, stored, passed and returned, as the integer its bits
-  make. That is enough for a compiler that writes the constants of a source
-  into an object file ([tools/tinycc](../../tools/tinycc)). A function that
-  adds, compares or converts such values, or holds a `long double`, is
-  translated all the same and stops if it gets there, so `printf` works for
-  integers and strings and stops at `%f`. 340 of the library's 1,858
-  functions touch floating point; 314 of them are in `math` and `complex`.
+- **Floating point** of `float` and `double` is computed as the processor
+  computes it ([translation.md](translation.md#floating-point)). The library
+  and the programs are compiled with a `long double` that is a `double`, so
+  `printf` formats fractions, `strtod` reads them and `libm` is the library's
+  own.
 - **`setjmp` and `longjmp`** are C. A function's state is a context in
   the image, not bytes in memory, so there is nothing to save in the
   buffer. `setjmp`, `_setjmp` and `sigsetjmp` call `__pharo_setjmp(env)`,

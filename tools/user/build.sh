@@ -44,9 +44,12 @@ OUT=$(cd "$1" && pwd)
 INIT=${INIT:-init}
 PROGRAMS="hello signals jump spawn fork fault alarm echo tests"
 
-# The kernel's own three -f flags, so that user code is the same C dialect.
+# The kernel's own three -f flags, so that user code is the same C dialect, and a
+# long double that is a double, as in the C library (musl.sh). With -fmath-errno
+# a call of pow or sin stays a call of the C library's function, where clang
+# would otherwise write an LLVM intrinsic that the translator does not compute.
 compile() {
-	"${CLANG:-clang}" --target=wasm32-unknown-unknown -O2 \
+	"${CLANG:-clang}" --target=wasm32-unknown-unknown -Xclang -mlong-double-64 -fmath-errno -O2 \
 		-fno-strict-overflow -fno-strict-aliasing -fno-delete-null-pointer-checks \
 		-Wall -Wextra -c -emit-llvm "$@"
 }

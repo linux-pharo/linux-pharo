@@ -19,9 +19,11 @@ PREFIX=$(realpath "$2")
 mkdir -p "$PREFIX/build" "$PREFIX/lib"
 cd "$PREFIX/build"
 
-# The target names the port; the compiler is told the triple it borrows.
+# The target names the port; the compiler is told the triple it borrows, and to make
+# long double a double: the translator computes with 32 and 64 bits, not with the 128
+# that wasm32 gives a long double. Every program that uses this library needs the same.
 [ -e config.mak ] || "$MUSL/configure" --target=pharo --disable-shared --prefix="$PREFIX" \
-	CC="${CLANG:-clang} --target=wasm32-unknown-unknown" CFLAGS="-O2 -emit-llvm" \
+	CC="${CLANG:-clang} --target=wasm32-unknown-unknown -Xclang -mlong-double-64" CFLAGS="-O2 -emit-llvm" \
 	AR="${LLVM_AR:-llvm-ar}" RANLIB="${LLVM_RANLIB:-llvm-ranlib}" > configure.log
 # Not "all": the start files for position-independent programs need a
 # dynamic linker's relocations, which this machine does not have.

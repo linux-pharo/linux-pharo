@@ -69,7 +69,7 @@ chmod +x "$OUT/ld"
 # The last step of busybox's make links a program for a machine with a
 # linker, which this one is not; that step fails and everything before
 # it has to succeed.
-run -k -j"${JOBS:-$(nproc)}" CC="${CLANG:-clang} --target=wasm32-unknown-unknown" \
+run -k -j"${JOBS:-$(nproc)}" CC="${CLANG:-clang} --target=wasm32-unknown-unknown -Xclang -mlong-double-64 -fmath-errno" \
 	CONFIG_EXTRA_CFLAGS="-emit-llvm -nostdinc -isystem $MUSL/include" \
 	LD="$OUT/ld" AR="${LLVM_AR:-llvm-ar}" STRIP=true SKIP_STRIP=y > "$OUT/make.log" 2>&1 || true
 if grep ' error: ' "$OUT/make.log" | grep -v -q 'cannot be used when linking'; then

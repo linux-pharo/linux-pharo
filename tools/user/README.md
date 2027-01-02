@@ -28,7 +28,7 @@ executable into a method file, the same program as finished methods.
 | `typed.txt` | What is typed on the console for a boot that is checked: the line for `echo`, then commands for the shell |
 | `build.sh` | Compiles the programs, and packs them into an initramfs |
 | `musl.sh` | Builds the C library, musl with its port to this machine, as bitcode |
-| `busybox.sh`, `busybox.config` | Build busybox, unchanged, as bitcode: the hush shell for a kernel without an MMU and a few commands |
+| `busybox.sh`, `busybox.config` | Build busybox, unchanged, as bitcode: the hush shell for a kernel without an MMU and a few commands, `awk` among them |
 | `busybox-fork.config` | The configuration of a second busybox, `/bin/busybox-fork`, built as for a kernel with `fork`: `ash` (`/bin/ash`) and the same few commands |
 | `mruby.sh`, `mruby_config.rb` | Build mruby, unchanged, as bitcode: `mruby` and `mirb`, and next to them the same mruby for the machine that builds |
 | `link.py` | Joins a program's bitcode files with `crt1.o` and the members of `libc.a` it needs, and drops what nothing reaches |
@@ -114,7 +114,8 @@ MUSL=out/musl BUSYBOX=out/busybox MRUBY=out/mruby LINUX=/path/to/linux \
 
 The second command puts `/bin/mruby` and `/bin/mirb` into the initramfs of
 the shell. The release is the one `versions.lock` names, unchanged. It is
-built without floating point, with 32-bit integers, with a `switch` for the
+built without floating point, or with it and with `Math` when `FLOAT=1`, with
+32-bit integers, with a `switch` for the
 interpreter's dispatch, and with a few gems (`mruby_config.rb`): the
 compiler, `mruby`, `mirb`, `puts`, and the extensions of `String`, `Array`,
 `Hash`, `Range`, `Integer` and `Enumerable`. The same build also makes
@@ -124,12 +125,18 @@ with. It needs `rake` and Ruby.
 ## A program of your own
 
 ```sh
-clang --target=wasm32-unknown-unknown -O2 -nostdinc -isystem out/musl/include \
-	-c -emit-llvm program.c -o program.o
+clang --target=wasm32-unknown-unknown -Xclang -mlong-double-64 -fmath-errno -O2 \
+	-nostdinc -isystem out/musl/include -c -emit-llvm program.c -o program.o
 tools/user/link.py -o program --libc out/musl/lib program.o
 ```
 
-What does not work yet: computing with floating point (a program stops where
-it would; `printf` of integers and strings is fine), threads, memory
+Programs are compiled with `-Xclang -mlong-double-64`, like the C library
+(`musl.sh`): the translator computes with `float` and `double`, and the 128
+bits that wasm32 gives a `long double` would stop a `printf` of a fraction.
+And with `-fmath-errno`: clang then calls the C library's `pow`, `sin` and the
+rest, instead of writing LLVM intrinsics that only a processor or a host
+library computes.
+
+What does not work yet: threads, memory
 shared between processes. A `main` that takes `envp` as a third parameter is not
 called correctly; use `environ`.

@@ -166,7 +166,28 @@ which are pushed with one-byte instructions.
 | `volatile` | `load volatile` and `store volatile` are one primitive call each | Works |
 | Atomics | One CPU: a read and a write, with nothing between them that lets the VM change processes | Works |
 | `setjmp`, `longjmp` | Not used by generic kernel code. For user space the image remembers a context and puts it back | Works ([user-space.md](user-space.md#the-c-library)) |
-| Floating point | Values are carried as bits. Arithmetic is not translated | The function stops when it gets there ([0020](../decisions/0020-stop-at-the-instruction-floating-point-waits.md)) |
+| Floating point | See [Floating point](#floating-point) | Works for `float` and `double` |
+
+## Floating point
+
+A `float` or a `double` is the integer its bits make, everywhere but where
+something is computed: loads, stores, calls, `select`, `phi` and constants are
+those of integers, and a value keeps its bits whatever they are. Each
+arithmetic instruction, comparison, conversion and intrinsic is a send to the
+machine, which makes a Pharo `Float` of the bits and turns the result back.
+Code without floating point is translated into the same methods as before.
+
+The results are those of the processor underneath, to the bit. What the VM's
+primitives do not give is computed in Pharo: division by zero, the choice of
+a NaN operand (the compiled primitives may swap the operands of an addition),
+and, with integers and one rounding, the fused multiply-add, the remainder
+and the conversion of large integers. There are no rounding modes but to the
+nearest, and no exception flags.
+
+For the wasm32 triple a `long double` is 128 bits wide. The C library and the
+programs are compiled with `-Xclang -mlong-double-64`, which makes it a
+`double`; the driver's own `-mlong-double-64` is refused for this target, and
+the C library's `<float.h>` follows the compiler.
 
 ## Staying inside the method limits
 
@@ -241,8 +262,9 @@ A new LLVM release can add instructions to the IR. Because libLLVM does the
 reading, what the tool has to follow is only the encoding of new
 instructions, and the reader must be at least as new as the compiler.
 
-Not translated: arithmetic with floating point, vector types, loads and
-stores of 128-bit integers, `indirectbr`, and a few odd widths and intrinsics
+Not translated: floating point of other widths than 32 and 64 bits, vector
+types, loads and stores of 128-bit integers, `indirectbr`, and a few odd
+widths and intrinsics
 ([kernel-features.md](kernel-features.md#everything-kconfig-offers)). The
 tool reports them by name.
 

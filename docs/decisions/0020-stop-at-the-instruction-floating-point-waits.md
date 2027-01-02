@@ -43,6 +43,11 @@ cannot hide behind "0 could not be".
 computes with it is wanted (`awk`, `sort -g`), `double` first, then
 `float`.
 
+*Since then it has been added, for `double` and `float`, when `awk` and an
+mruby with floating point were wanted ([translation.md](../design/translation.md#floating-point)).
+`long double` is still not computed with: user programs and their C library
+are compiled with `-Xclang -mlong-double-64`, which makes it a `double`.*
+
 Asking the translator for an error instead of going on is unchanged: one
 error lists everything it met.
 
