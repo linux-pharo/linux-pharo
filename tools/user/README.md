@@ -100,8 +100,9 @@ Both kinds of file run in the image that holds the translator, and
 `run.sh` and `pair.sh` of this directory take either.
 
 For a shell to type into, start the kernel from a terminal without `INPUT`
-and with `rdinit=/bin/ash` after `console=pharo`, or `rdinit=/bin/sh` for
-the shell that starts its children with `vfork` only. busybox is the release
+and with `-- /bin/ash` after `console=pharo`, or `-- /bin/sh` for the shell
+that starts its children with `vfork` only: the small `/init` mounts `/dev`
+and becomes the program that follows `--`. busybox is the release
 that `versions.lock` names, from
 [a mirror of its repository](https://github.com/mirror/busybox); nothing
 in it is changed.

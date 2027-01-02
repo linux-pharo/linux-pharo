@@ -5,7 +5,7 @@
 #
 #   tools/kvm/run.sh
 #
-# Needs what "KERNEL_FEATURES=kvm ./build.sh fetch" and "... build" leave in
+# Needs what "./build.sh fetch" and "./build.sh build" leave in
 # WORK (default: work/ of this repository), a /dev/kvm that this user may
 # open, the tools that build.sh needs, and libelf's headers for the guest's
 # kernel. x86_64 only.
@@ -63,7 +63,6 @@ done
 cat > "$OUT/initramfs.list" <<LIST
 dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
-nod /dev/kvm 0666 0 0 c 10 232
 file /init $OUT/init 0755 0 0
 file /kvm $OUT/kvm 0755 0 0
 file /boot $OUT/boot 0755 0 0
@@ -74,10 +73,20 @@ LIST
 echo "== inside"
 export LLVM2PHARO PHARO_VM
 export LLVM2PHARO_LIBLLVM="${LLVM2PHARO_LIBLLVM:-libLLVM.so.$CLANG_VERSION.1}"
-KVM=1 INITRD="$OUT/initramfs.cpio" timeout "${BOOT_TIMEOUT:-300}" \
-	"$ROOT/tools/boot/boot.sh" "$WORK/build-kvm" console=pharo < /dev/null 2>&1 | tee "$OUT/boot.log" || true
+INITRD="$OUT/initramfs.cpio" timeout "${BOOT_TIMEOUT:-300}" \
+	"$ROOT/tools/boot/boot.sh" "$WORK/build" console=pharo < /dev/null 2>&1 | tee "$OUT/boot.log" || true
+
+echo "== inside, on a machine that has none"
+KVM=0 INITRD="$OUT/initramfs.cpio" timeout "${BOOT_TIMEOUT:-300}" \
+	"$ROOT/tools/boot/boot.sh" "$WORK/build" console=pharo < /dev/null > "$OUT/boot-without.log" 2>&1 || true
 
 failed=0
+if grep -q -F "init: this machine has no /dev/kvm" "$OUT/boot-without.log" && ! grep "^kvm: virtual machines" "$OUT/boot-without.log"; then
+	echo "without the host's device there is none inside"
+else
+	tail -n 20 "$OUT/boot-without.log"
+	failed=1
+fi
 # The console ends its lines with CR LF. Everything the program printed
 # outside has to be there, in the same order and nothing in between.
 tr -d '\r' < "$OUT/boot.log" | sed -n '/^Hello from a guest/,/a child of fork/p' > "$OUT/guest.log"

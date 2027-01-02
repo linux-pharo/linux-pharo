@@ -102,9 +102,9 @@ Works today:
   open as pull requests upstream
   ([list](docs/design/vm-changes.md#what-is-on-the-branch)). GitHub's
   runners build the VM for both machines, and `build.sh` fetches the result.
-- A program finds a `/dev/kvm`, when you allow it, and runs guests on the
-  real CPU with the KVM of the computer: a small C program starts an x86_64
-  Linux inside of the Linux inside of Pharo (`tools/kvm/run.sh`,
+- A program finds a `/dev/kvm`, when your computer has one that you may open,
+  and runs guests on the real CPU: a small C program starts an x86_64 Linux
+  inside of the Linux inside of Pharo (`tools/kvm/run.sh`,
   [kvm](docs/design/kvm.md)). Tried on x86_64 only
 - You can debug the kernel like an ordinary program: count, stop, watch and
   replace its C functions while it runs
@@ -122,7 +122,6 @@ Does not work yet:
   [performance](docs/design/performance.md).
 - More than one processor. This Linux has one, however many the computer has
   ([plan](docs/design/plan.md#one-pharo-on-a-large-machine)).
-- A way from the network of these machines to the Internet.
 
 The order of the work and the check that ends each stage are in
 [docs/design/plan.md](docs/design/plan.md).
@@ -308,7 +307,7 @@ arm64 whenever the code changes, so a change that stops the kernel earlier
 is noticed.
 
 To type into a shell yourself, start the kernel from a terminal with
-`rdinit=/bin/ash` ([tools/user](tools/user/README.md#under-the-kernel)).
+`-- /bin/ash` ([tools/user](tools/user/README.md#under-the-kernel)).
 
 ## Repositories
 

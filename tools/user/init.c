@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 /*
- * The smallest /init: no C library, three system calls. It prints a line,
- * its arguments and its environment. Then it becomes /tests, which runs
- * the programs that use a C library, when the file system has one;
- * otherwise it exits with status 0.
+ * The smallest /init: no C library, four system calls. It prints a line,
+ * its arguments and its environment, and mounts on /dev what the kernel
+ * knows about the machine's devices. Then it becomes the program that its
+ * first argument names, or /tests, which runs the programs that use a C
+ * library, when the file system has one; otherwise it exits with status 0.
+ * On the kernel's command line its arguments are what follows "--".
  *
  * The machine has no trap instruction. A system call is a call of
  * __pharo_syscall(), a function the program declares and never defines:
@@ -12,6 +14,7 @@
  *
  * The numbers are those of the kernel's generic system call table.
  */
+#define NR_mount	40
 #define NR_write	64
 #define NR_exit		93
 #define NR_execve	221
@@ -66,7 +69,8 @@ void _start(long *sp)
 	char **argv = (char **)(sp + 1);
 	char **envp = argv + argc + 1;
 	void (*show)(const char *, const char *) = print_line;
-	const char *next[2];
+	const char *tests[2] = { "/tests", 0 };
+	const char **next = tests;
 	long i;
 
 	print(message);
@@ -75,8 +79,11 @@ void _start(long *sp)
 	for (i = 0; envp[i]; i++)
 		show("init: environment ", envp[i]);
 	print_number("init: lines printed ", lines);
-	next[0] = "/tests";
-	next[1] = 0;
+	/* A kernel without devtmpfs says no, and /dev stays as it is. */
+	__pharo_syscall(NR_mount, (long)"devtmpfs", (long)"/dev",
+			(long)"devtmpfs", 0, 0, 0);
+	if (argc > 1)
+		next = (const char **)argv + 1;
 	/* Comes back only when there is no such program. */
 	__pharo_syscall(NR_execve, (long)next[0], (long)next, (long)envp, 0, 0, 0);
 	__pharo_syscall(NR_exit, 0, 0, 0, 0, 0, 0);

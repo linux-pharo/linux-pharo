@@ -11,6 +11,7 @@ on:
       - 'experiments/kvm/**'
       - 'checks/kvm/**'
       - 'tools/kvm/**'
+      - 'tools/boot/boot.*'
       - 'versions.lock'
       - 'src/LinuxPharo-Kvm/**'
       - 'src/LinuxPharo-Kvm-Tests/**'
@@ -92,8 +93,8 @@ jobs:
       - name: Fetch what versions.lock names
         run: ./build.sh fetch
 
-      - name: Build the kernel with /dev/kvm
-        run: KERNEL_FEATURES=kvm ./build.sh build
+      - name: Build the kernel
+        run: ./build.sh build
 
       - name: Let every user open /dev/kvm
         run: sudo chmod 666 /dev/kvm

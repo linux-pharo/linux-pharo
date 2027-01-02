@@ -17,10 +17,9 @@
 #                       before it starts, followed by the end-of-file key
 #                       (default: none). INPUT=/dev/stdin reads standard
 #                       input to its end first.
-#   KVM                 when set to 1, the kernel's programs get the host's
-#                       /dev/kvm (docs/design/kvm.md). Only for a kernel with
-#                       CONFIG_PHARO_KVM; this process has to be allowed to
-#                       open the device
+#   KVM                 whether the kernel's programs find a /dev/kvm, which is
+#                       the host's (docs/design/kvm.md): 1 or 0 (default: 1
+#                       when this process may open the host's)
 #   CODE_SIZE           the room for the JIT's machine code, as the VM's
 #                       --codeSize takes it (default: 16m; run.sh says why).
 #                       The translator runs in the same image and is about a
@@ -50,6 +49,8 @@ export LINUX_PHARO_SRC="$HERE/../../src"
 export LINUX_PHARO_BITCODE="$BUILD/vmlinux.bc"
 export LINUX_PHARO_SECTIONS="$BUILD/arch/pharo/kernel/vmlinux.sections"
 export LINUX_PHARO_COMMAND_LINE="$*"
+# As with a processor that has no virtualization, nothing is said without one.
+if [ -z "${KVM:-}" ] && [ -c /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then KVM=1; fi
 [ "${KVM:-}" != 1 ] || export LINUX_PHARO_KVM=1
 if [ -n "${INITRD:-}" ]; then
 	LINUX_PHARO_INITRD=$(realpath "$INITRD")
