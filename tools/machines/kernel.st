@@ -4,7 +4,9 @@ kernel's class becomes the global LPKernel, what its machines boot with LPInitrd
 Metacello new
 	baseline: 'LinuxPharo';
 	repository: 'tonel://' , (OSEnvironment current at: 'LINUX_PHARO_SRC');
-	load: #( 'hypervisor' 'docker' ) ]
+	load: #( 'hypervisor' 'docker' ) , ((OSEnvironment current at: 'LINUX_PHARO_NETWORK' ifAbsent: [ '' ]) isEmpty
+			ifTrue: [ #(  ) ]
+			ifFalse: [ #( 'network' ) ]) ]
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !

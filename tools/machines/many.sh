@@ -21,6 +21,10 @@
 #                as build.sh takes them (default: those in WORK)
 #   PHARO_IMAGE  the Pharo image, never modified (default: llvm2pharo's)
 #   LINUX_PHARO_MEMORY  of each machine, in bytes (default: 64 MiB)
+#   LINUX_PHARO_NETWORK  1 builds a kernel and a busybox with the network, and
+#                loads the switch and the gateway of mininet-pharo (MININET_SRC,
+#                default: WORK/mininet-pharo), for serve.sh to publish ports;
+#                it goes to WORK/machines-net
 #   START        another script than many.st, which gets the translated
 #                kernel and the initial RAM file system (serve.sh)
 #
@@ -44,15 +48,26 @@ if [ -z "${LLVM2PHARO_LIBLLVM:-}" ] && [ -e "$llvm/lib/libLLVM.so.$CLANG_VERSION
 	export LLVM2PHARO_LIBLLVM="$llvm/lib/libLLVM.so.$CLANG_VERSION.1"
 fi
 
-out=$WORK/machines
+network=${LINUX_PHARO_NETWORK:-}
+out=$WORK/machines${network:+-net}
 mkdir -p "$out"
+fragments=
+busybox_fragments=
 build=$WORK/build
+if [ -n "$network" ]; then
+	# The kernel that build.sh built has no network: another one.
+	fragments="$ROOT/experiments/kernel-features/fragments/net.config $ROOT/tools/network/kernel.config"
+	busybox_fragments=$ROOT/tools/network/busybox.config
+	build=$out/build
+	MININET_SRC=$(realpath "${MININET_SRC:-$WORK/mininet-pharo}")
+	export MININET_PHARO_PACKAGES="$MININET_SRC/src"
+fi
 [ -e "$build/vmlinux.bc" ] || {
 	build=$out/build
-	[ -e "$build/vmlinux.bc" ] || "$ROOT/tools/boot/build.sh" "$LINUX_SRC" "$build" > "$out/build.log" 2>&1
+	[ -e "$build/vmlinux.bc" ] || FRAGMENTS=$fragments "$ROOT/tools/boot/build.sh" "$LINUX_SRC" "$build" > "$out/build.log" 2>&1
 }
 [ -e "$out/libc/lib/libc.a" ] || "$ROOT/tools/user/musl.sh" "$MUSL_SRC" "$out/libc" > "$out/libc.log" 2>&1
-[ -e "$out/busybox/busybox" ] || "$ROOT/tools/user/busybox.sh" "$BUSYBOX_SRC" "$out/libc" "$out/busybox" > "$out/busybox.log" 2>&1
+[ -e "$out/busybox/busybox" ] || FRAGMENTS=$busybox_fragments "$ROOT/tools/user/busybox.sh" "$BUSYBOX_SRC" "$out/libc" "$out/busybox" > "$out/busybox.log" 2>&1
 
 # A shell on the console, and nothing else.
 [ -e "$out/gen_init_cpio" ] || "${HOSTCC:-cc}" -O1 -o "$out/gen_init_cpio" "$LINUX_SRC/scripts/gen_init_cpio.c"
@@ -60,6 +75,7 @@ build=$WORK/build
 	echo "dir /dev 0755 0 0"
 	echo "nod /dev/console 0600 0 0 c 5 1"
 	echo "nod /dev/null 0666 0 0 c 1 3"
+	echo "nod /dev/urandom 0444 0 0 c 1 9"
 	echo "dir /proc 0755 0 0"
 	echo "file /init $ROOT/tools/network/init 0755 0 0"
 	sed 's|/[^/]*$||' "$out/busybox/busybox.links" | sort -u | while read -r directory; do

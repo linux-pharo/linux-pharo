@@ -1,7 +1,7 @@
 "
 I stand in for a translated kernel in the tests of the hypervisor: a machine whose start_kernel is a Pharo method. It takes what is typed on the console through the same host functions a kernel uses, answers with a prompt, and ends the ways a kernel ends. So the tests need neither a kernel nor the translator.
 
-Its commands: echo words; exit status; poweroff; crash (a panic that is not the end of the first program); spin (computes without end); hang (takes what is typed and does nothing); sleep (waits to be asked to stop). When the command line names a script (rdinit=), the words of the command in it are obeyed, and then I end with status 0.
+Its commands: echo words; exit status; poweroff; crash (a panic that is not the end of the first program); spin (computes without end); hang (takes what is typed and does nothing); sleep (waits to be asked to stop, or for a signal); step (writes one, waits for a line, writes two). When the command line names a script (rdinit=), I write the line that the script writes before the command, obey the words of the command in it, and then I end with status 0.
 "
 Class {
 	#name : 'LPStandInKernel',
@@ -44,6 +44,8 @@ LPStandInKernel >> fn_start_kernel [
 	unread := ''.
 	self fn_pharo_host_irq_restore: 1.
 	(self commandLine includesSubstring: 'rdinit=') ifTrue: [
+		self write: 'Booting the stand-in' , String lf.
+		self write: LPGuest commandStarts , String lf.
 		self obey: self scriptedCommand.
 		^ self endFirstProgram: 0 ].
 	[
@@ -81,8 +83,17 @@ LPStandInKernel >> obey: words [
 	words first = 'spin' ifTrue: [ [ true ] whileTrue: [  ] ].
 	words first = 'hang' ifTrue: [ [ true ] whileTrue: [ self nextLine ] ].
 	words first = 'sleep' ifTrue: [
-		[ self nextLine = 'linux-pharo-stop' ] whileFalse.
-		^ self endFirstProgram: 143 ].
+		[
+		| line parts |
+		line := self nextLine.
+		line = 'linux-pharo-stop' ifTrue: [ ^ self endFirstProgram: 143 ].
+		parts := line substrings: ' '.
+		(parts size >= 2 and: [ parts first = 'linux-pharo-signal' ]) ifTrue: [
+			^ self endFirstProgram: 128 + parts second asInteger ] ] repeat ].
+	words first = 'step' ifTrue: [
+		self write: 'one' , String lf.
+		self nextLine.
+		^ self write: 'two' , String lf ].
 	self write: words first , ': not found' , String lf
 ]
 
@@ -92,7 +103,7 @@ LPStandInKernel >> scriptedCommand [
 
 	| line stream words |
 	line := self initrd asString lines detect: [ :each | each endsWith: '</dev/null' ].
-	stream := line readStream.
+	stream := (line allButFirst: (line findString: '"$@"'' ') + 5) readStream.
 	words := OrderedCollection new.
 	[ stream peek = $' ] whileTrue: [
 		| word |

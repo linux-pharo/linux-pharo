@@ -10,6 +10,8 @@
 #   DOCKER_HOST=tcp://127.0.0.1:2375 docker ps
 #
 #   LINUX_PHARO_DOCKER_PORT  (default: 2375)
+#   LINUX_PHARO_NETWORK      1 for docker run -p and the Internet (needs the
+#                            mininet-pharo that build.sh fetch gets)
 #
 # Takes the variables of many.sh. It answers only part of the Docker Engine
 # API (docs/design/hypervisor.md). End it with Ctrl-C.

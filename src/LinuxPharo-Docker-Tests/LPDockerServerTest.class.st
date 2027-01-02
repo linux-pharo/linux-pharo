@@ -72,6 +72,180 @@ LPDockerServerTest >> testCreateStartAndList [
 	self assert: (list first at: 'State') equals: 'running'
 ]
 
+{ #category : 'helpers' }
+LPDockerServerTest >> bodyOf: aString [
+	"What follows the head of a response."
+
+	^ aString allButFirst: (aString findString: String crlf , String crlf) + 3
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> create: aName body: aString [
+
+	^ self client: '/containers/create?name=' , aName method: #POST body: aString
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> frame: aString [
+	"Output as the multiplexed stream carries it."
+
+	^ (#[ 1 0 0 0 0 0 0 ] copyWith: aString size) , aString asByteArray
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> head: aString stream: aStream [
+	"Send a request on a raw connection."
+
+	aStream
+		nextPutAll: (aString , String crlf , 'Host: 127.0.0.1' , String crlf , String crlf) asByteArray;
+		flush
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> inspect: aName [
+
+	^ STONJSON fromString: (self get: '/containers/' , aName , '/json') contents
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> logsOf: aName query: aString [
+
+	| socket stream all |
+	socket := Socket newTCP.
+	socket connectTo: #[ 127 0 0 1 ] port: server port.
+	stream := SocketStream on: socket.
+	stream binary.
+	[
+	self head: 'GET /containers/' , aName , '/logs?stdout=1&stderr=1' , aString , ' HTTP/1.1' stream: stream.
+	all := stream upToEnd ] ensure: [ stream close ].
+	^ self bodyOf: all asString
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testAttachBeforeStart [
+
+	| socket stream all text |
+	self create: 'a' body: '{"Image":"shell","Cmd":["echo","hi"]}'.
+	socket := Socket newTCP.
+	socket connectTo: #[ 127 0 0 1 ] port: server port.
+	stream := SocketStream on: socket.
+	stream binary.
+	stream timeout: 20.
+	[
+	stream
+		nextPutAll: ('POST /containers/a/attach?stream=1&stdout=1 HTTP/1.1' , String crlf , 'Host: x' , String crlf , 'Connection: Upgrade'
+				 , String crlf , 'Upgrade: tcp' , String crlf , 'Content-Length: 0' , String crlf , String crlf) asByteArray;
+		flush.
+	(Delay forMilliseconds: 200) wait.
+	self client: '/containers/a/start' method: #POST body: nil.
+	all := stream upToEnd ] ensure: [ stream close ].
+	text := all asString.
+	self assert: (text beginsWith: 'HTTP/1.1 101 UPGRADED').
+	self assert: (self bodyOf: text) asByteArray equals: (self frame: 'hi' , String lf)
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testAutoRemove [
+
+	| code done |
+	self create: 'gone' body: '{"Image":"shell","Cmd":["exit","4"],"HostConfig":{"AutoRemove":true}}'.
+	"The docker command asks for the removal before it starts the container."
+	done := Semaphore new.
+	[
+	code := (STONJSON fromString: (self client: '/containers/gone/wait?condition=removed' method: #POST body: nil) contents) at: 'StatusCode'.
+	done signal ] fork.
+	(Delay forMilliseconds: 300) wait.
+	self client: '/containers/gone/start' method: #POST body: nil.
+	self deny: (done waitTimeoutSeconds: 8).
+	self assert: code equals: 4.
+	self assert: (STONJSON fromString: (self get: '/containers/json?all=1') contents) isEmpty
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testFollowLogs [
+
+	| result done guest |
+	self create: 'f' body: '{"Image":"shell","Cmd":["step"]}'.
+	self client: '/containers/f/start' method: #POST body: nil.
+	done := Semaphore new.
+	[ result := self logsOf: 'f' query: '&follow=1'. done signal ] fork.
+	guest := hypervisor guestNamed: 'f'.
+	(Delay forMilliseconds: 500) wait.
+	guest type: 'go' , String lf.
+	self deny: (done waitTimeoutSeconds: 20).
+	self assert: result asByteArray equals: (self frame: 'one' , String lf) , (self frame: 'two' , String lf)
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testInspect [
+
+	| info |
+	self create: 'i' body: '{"Image":"shell","Cmd":["exit","7"],"Env":["A=1"],"Hostname":"h"}'.
+	info := self inspect: 'i'.
+	self assert: ((info at: 'State') at: 'Status') equals: 'created'.
+	self assert: ((info at: 'State') at: 'StartedAt') equals: '0001-01-01T00:00:00Z'.
+	self client: '/containers/i/start' method: #POST body: nil.
+	self client: '/containers/i/wait' method: #POST body: nil.
+	info := self inspect: 'i'.
+	self assert: ((info at: 'State') at: 'Status') equals: 'exited'.
+	self assert: ((info at: 'State') at: 'ExitCode') equals: 7.
+	self assert: ((info at: 'State') at: 'Running') equals: false.
+	self assert: (info at: 'Name') equals: '/i'.
+	self assert: (info at: 'Path') equals: 'exit'.
+	self assert: (info at: 'Args') equals: #( '7' ).
+	self assert: ((info at: 'Config') at: 'Env') equals: { 'A=1'. 'PATH=' , LPDockerContainer defaultPath }.
+	self assert: ((info at: 'HostConfig') at: 'AutoRemove') equals: false
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testLogs [
+
+	self create: 'l' body: '{"Image":"shell","Cmd":["echo","hi"]}'.
+	self assert: (self logsOf: 'l' query: '') equals: ''.
+	self client: '/containers/l/start' method: #POST body: nil.
+	self client: '/containers/l/wait' method: #POST body: nil.
+	self assert: (self logsOf: 'l' query: '') asByteArray equals: (self frame: 'hi' , String lf).
+	self assert: (self logsOf: 'l' query: '&tail=0') equals: ''.
+	self assert: (self logsOf: 'l' query: '&tail=1') asByteArray equals: (self frame: 'hi' , String lf)
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testPublishedPorts [
+
+	| switch gateway info |
+	switch := LPStandInSwitch new.
+	gateway := LPStandInGateway new.
+	server network: switch gateway: gateway.
+	self create: 'p' body: '{"Image":"shell","Cmd":["sleep"],"HostConfig":{"PortBindings":{"80/tcp":[{"HostIp":"","HostPort":"8080"}]}}}'.
+	self client: '/containers/p/start' method: #POST body: nil.
+	self assert: gateway open size equals: 1.
+	info := self inspect: 'p'.
+	self assert: ((((info at: 'NetworkSettings') at: 'Ports') at: '80/tcp') first at: 'HostPort') equals: '8080'.
+	self assert: (((STONJSON fromString: (self get: '/containers/json') contents) first at: 'Ports') first at: 'PublicPort') equals: 8080.
+	self client: '/containers/p/stop?t=5' method: #POST body: nil.
+	self assert: gateway open isEmpty
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testStopKillAndRemove [
+
+	self create: 's' body: '{"Image":"shell","Cmd":["sleep"]}'.
+	self client: '/containers/s/start' method: #POST body: nil.
+	self assert: (self client: '/containers/s' method: #DELETE body: nil) code equals: 409.
+	self assert: (self client: '/containers/s/stop?t=5' method: #POST body: nil) code equals: 204.
+	self assert: (self client: '/containers/s/stop' method: #POST body: nil) code equals: 304.
+	self assert: (((self inspect: 's') at: 'State') at: 'ExitCode') equals: 143.
+	self assert: (self client: '/containers/s/kill' method: #POST body: nil) code equals: 409.
+	self client: '/containers/s/start' method: #POST body: nil.
+	self assert: (self client: '/containers/s/kill?signal=HUP' method: #POST body: nil) code equals: 204.
+	self client: '/containers/s/wait' method: #POST body: nil.
+	self assert: (((self inspect: 's') at: 'State') at: 'ExitCode') equals: 129.
+	self client: '/containers/s/start' method: #POST body: nil.
+	self assert: (self client: '/containers/s?force=1' method: #DELETE body: nil) code equals: 204.
+	self assert: (self client: '/containers/s' method: #DELETE body: nil) code equals: 404.
+	self assert: (self client: '/containers/s/wait' method: #POST body: nil) code equals: 404
+]
+
 { #category : 'tests' }
 LPDockerServerTest >> testEndAndWait [
 

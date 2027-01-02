@@ -7,6 +7,8 @@ I am the console of a guest: every byte its machine has written, in order, and a
 	console contentsFrom: position
 
 The bytes are the ones the kernel wrote, one Character for each. Decoding them is the reader's business.
+
+A boot can begin with lines that are not a program's: openHidingUpTo: names the line that ends them. contents has every byte all the same, and outputFrom: leaves those lines out, also while they are still coming. A boot that ends without writing that line hides nothing, so that one can see why.
 "
 Class {
 	#name : 'LPGuestConsole',
@@ -16,7 +18,10 @@ Class {
 		'position',
 		'lock',
 		'waiters',
-		'closed'
+		'closed',
+		'hidden',
+		'marker',
+		'bootStart'
 	],
 	#category : 'LinuxPharo-Hypervisor',
 	#package : 'LinuxPharo-Hypervisor'
@@ -28,6 +33,7 @@ LPGuestConsole >> close [
 
 	lock critical: [
 		closed := true.
+		marker := nil.
 		self wake ]
 ]
 
@@ -68,7 +74,28 @@ LPGuestConsole >> initialize [
 	position := 0.
 	lock := Semaphore forMutualExclusion.
 	waiters := OrderedCollection new.
-	closed := false
+	closed := false.
+	hidden := OrderedCollection new.
+	bootStart := 0
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> isClosed [
+
+	^ closed
+]
+
+{ #category : 'private' }
+LPGuestConsole >> lookForMarkerFrom: anOldEnd upTo: aNewEnd [
+	"Only from inside lock. When the line that ends the hidden part of this boot is there,
+	note the part."
+
+	| line start |
+	line := marker , String lf.
+	start := buffer findString: line startingAt: (bootStart max: anOldEnd - line size) + 1.
+	(start = 0 or: [ start + line size - 1 > aNewEnd ]) ifTrue: [ ^ self ].
+	hidden add: bootStart -> (start + line size - 1).
+	marker := nil
 ]
 
 { #category : 'writing' }
@@ -80,6 +107,7 @@ LPGuestConsole >> nextPutAll: aString [
 		end := position + aString size.
 		end > buffer size ifTrue: [ buffer := (String new: end * 2) replaceFrom: 1 to: position with: buffer startingAt: 1; yourself ].
 		buffer replaceFrom: position + 1 to: end with: aString startingAt: 1.
+		marker ifNotNil: [ self lookForMarkerFrom: position upTo: end ].
 		position := end.
 		self wake ]
 ]
@@ -87,7 +115,36 @@ LPGuestConsole >> nextPutAll: aString [
 { #category : 'accessing' }
 LPGuestConsole >> open [
 
-	lock critical: [ closed := false ]
+	self openHidingUpTo: nil
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> openHidingUpTo: aStringOrNil [
+	"More is coming. With a line, what comes now up to and including that line is not
+	output."
+
+	lock critical: [
+		closed := false.
+		marker := aStringOrNil.
+		bootStart := position ]
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> outputFrom: aPosition [
+	"Answer the association of the position up to which I have read and what was output from
+	aPosition to there. While a hidden part is still coming, the position is its start."
+
+	^ lock critical: [
+		  | end from out |
+		  end := marker ifNil: [ position ] ifNotNil: [ bootStart ].
+		  from := aPosition min: end.
+		  out := WriteStream on: String new.
+		  hidden do: [ :part |
+			  (part value > from and: [ part key < end ]) ifTrue: [
+				  part key > from ifTrue: [ out nextPutAll: (buffer copyFrom: from + 1 to: part key) ].
+				  from := part value ] ].
+		  from < end ifTrue: [ out nextPutAll: (buffer copyFrom: from + 1 to: end) ].
+		  end -> out contents ]
 ]
 
 { #category : 'accessing' }

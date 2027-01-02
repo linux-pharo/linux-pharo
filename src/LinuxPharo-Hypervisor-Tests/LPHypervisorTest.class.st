@@ -117,8 +117,54 @@ LPHypervisorTest >> testCommandWordsArriveAsTheyAre [
 
 	| guest |
 	guest := self ran: #( 'echo' 'it''s "two words" $HOME;' ).
-	self assert: guest console contents equals: 'it''s "two words" $HOME;' , String lf.
+	self assert: guest output equals: 'it''s "two words" $HOME;' , String lf.
 	self assert: guest exitCode equals: 0
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testConsoleHidesWhatComesBeforeTheLine [
+
+	| console |
+	console := LPGuestConsole new.
+	console openHidingUpTo: 'go'.
+	console nextPutAll: 'boot' , String lf , 'g'.
+	self assert: (console outputFrom: 0) value equals: ''.
+	console nextPutAll: 'o' , String lf , 'one'.
+	self assert: (console outputFrom: 0) value equals: 'one'.
+	console close.
+	console openHidingUpTo: 'go'.
+	console nextPutAll: 'again' , String lf , 'go' , String lf , 'two'.
+	self assert: (console outputFrom: 0) value equals: 'onetwo'.
+	console close.
+	console openHidingUpTo: 'go'.
+	console nextPutAll: 'why it failed'.
+	console close.
+	self assert: (console outputFrom: 0) value equals: 'onetwowhy it failed'
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testScriptSetsTheEnvironment [
+
+	| guest script |
+	guest := hypervisor create: 'env'.
+	guest
+		command: #( 'true' );
+		environment: #( 'A=it''s $here' 'B' 'no.name=1' 'E=' ).
+	script := guest script.
+	self assert: (script includesSubstring: 'export A=''it''\''''s $here''') description: script.
+	self assert: (script includesSubstring: 'unset B' , String lf).
+	self assert: (script includesSubstring: 'export E=''''').
+	self deny: (script includesSubstring: 'no.name')
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testSignalPattern [
+	"SigCgt is a mask in hexadecimal: SIGTERM (15) is bit 14."
+
+	| guest |
+	guest := hypervisor create: 'sig'.
+	self assert: (guest patternForSignal: 15) equals: '^SigCgt:.*[4567cdef]...$'.
+	self assert: (guest patternForSignal: 2) equals: '^SigCgt:.*[2367abef]$'
 ]
 
 { #category : 'tests' }
@@ -249,7 +295,7 @@ LPHypervisorTest >> testStartAgainKeepsTheConsole [
 	guest := self ran: #( 'echo' 'again' ).
 	guest start.
 	self assert: (guest waitTimeoutSeconds: 10) equals: 0.
-	self assert: guest console contents equals: 'again' , String lf , 'again' , String lf
+	self assert: guest output equals: 'again' , String lf , 'again' , String lf
 ]
 
 { #category : 'tests' }

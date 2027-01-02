@@ -84,13 +84,19 @@ guest := commands value: 'seven' value: #( 'sh' '-c' 'n=12; echo "it''s $n"; exi
 check value: 'a command ends the machine with its exit status'
 	value: (guest waitTimeoutSeconds: 300) = 7.
 check value: 'and its console holds what it wrote: ' , guest console contents trimBoth printString
-	value: (guest console contents includesSubstring: 'it''s 12') ] value.
+	value: guest output = ('it''s 12' , String lf) ] value.
+[ | guest |
+guest := commands value: 'handler' value: #( 'sh' '-c' 'trap "exit 9" TERM; echo ready; while :; do sleep 1; done' ).
+check value: 'a command with a handler for SIGTERM is running'
+	value: (guest console waitFor: 'ready' , String lf after: 0 timeoutSeconds: 120) notNil.
+(Delay forSeconds: 2) wait.
+started := Time millisecondClockValue.
+check value: 'asked to stop, its handler ends it (9)' value: (guest stopTimeoutSeconds: 60) = 9.
+check value: 'within 30 seconds' value: Time millisecondClockValue - started < 30000 ] value.
 [ | guest |
 guest := commands value: 'sleeper' value: #( 'sleep' '600' ).
 check value: 'a command that sleeps is running' value: (guest waitTimeoutSeconds: 5) isNil.
-started := Time millisecondClockValue.
-check value: 'asked to stop, it ends by SIGTERM (143)' value: (guest stopTimeoutSeconds: 60) = 143.
-check value: 'within 30 seconds' value: Time millisecondClockValue - started < 30000 ] value.
+check value: 'asked to stop, it has no handler and the power is cut (137)' value: (guest stopTimeoutSeconds: 3) = 137 ] value.
 [ | guest |
 guest := commands value: 'missing' value: #( 'no-such-command' ).
 check value: 'a command that does not exist is 127' value: (guest waitTimeoutSeconds: 300) = 127 ] value.

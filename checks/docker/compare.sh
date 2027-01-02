@@ -1,0 +1,36 @@
+#!/bin/sh
+# Run the same docker commands against the Docker daemon of this computer and
+# against a server of the hypervisor, and compare what they print and how they
+# exit.
+#
+#   tools/machines/serve.sh &                      # or with PUBLISH=1
+#   checks/docker/compare.sh tcp://127.0.0.1:2375
+#
+# The docker command of this computer talks to both. busybox is pulled for the
+# daemon when it is not there. Only containers whose names begin with lp- are
+# made and removed.
+#
+#   OUT     where real.txt and ours.txt are written (default: a new directory)
+#   PORTS   1 to compare a published port too, with curl
+#
+# Exit status: 0 when the two are the same.
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+ours=${1:?usage: compare.sh DOCKER_HOST-of-the-server}
+OUT=${OUT:-$(mktemp -d)}
+mkdir -p "$OUT"
+
+# Ids and times differ from one run to the next, and from one daemon to the
+# other.
+normalize() {
+	sed -E \
+		-e 's/[0-9a-f]{64}/ID/g' \
+		-e 's/\b[0-9a-f]{12}\b/ID/g' \
+		-e 's/(Less than a second|About a minute|About an hour|[0-9]+ (seconds?|minutes|hours))/TIME/g'
+}
+
+docker image inspect busybox > /dev/null 2>&1 || docker pull -q busybox > /dev/null
+sh "$HERE/steps.sh" | normalize > "$OUT/real.txt"
+DOCKER_HOST=$ours sh "$HERE/steps.sh" | normalize > "$OUT/ours.txt"
+echo "compare: $(grep -c '^\$ docker' "$OUT/real.txt") commands, output in $OUT"
+diff -u "$OUT/real.txt" "$OUT/ours.txt" && echo "compare: the same"
