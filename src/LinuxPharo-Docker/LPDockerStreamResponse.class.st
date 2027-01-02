@@ -12,7 +12,8 @@ Class {
 		'end',
 		'upgrade',
 		'raw',
-		'tail'
+		'tail',
+		'left'
 	],
 	#category : 'LinuxPharo-Docker',
 	#package : 'LinuxPharo-Docker'
@@ -24,6 +25,14 @@ LPDockerStreamResponse class >> on: aGuest from: aPosition untilExits: aNumber [
 	there."
 
 	^ (self statusCode: 200) setGuest: aGuest from: aPosition until: aNumber
+]
+
+{ #category : 'accessing' }
+LPDockerStreamResponse >> endWhenClientLeaves: aBlock [
+	"aBlock takes the stream and says whether the client has left. Not for a connection that
+	was taken over: there a client that has nothing to type closes its side and still reads."
+
+	left := aBlock
 ]
 
 { #category : 'accessing' }
@@ -103,7 +112,7 @@ LPDockerStreamResponse >> streamOutputOn: aStream [
 	first := false.
 	at := chunk key.
 	over ifTrue: [ ^ self ].
-	(aStream respondsTo: #isConnected) ifTrue: [ aStream isConnected ifFalse: [ ^ self ] ].
+	(left notNil and: [ left value: aStream ]) ifTrue: [ ^ self ].
 	console isClosed
 		ifTrue: [ (Delay forMilliseconds: 20) wait ]
 		ifFalse: [ console waitPast: seen milliseconds: 100 ] ] repeat

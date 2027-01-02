@@ -594,16 +594,20 @@ LPGuest >> wait [
 ]
 
 { #category : 'waiting' }
-LPGuest >> waitForExits: aNumber [
-	"Wait until my machine has ended this many times, or until I am removed. exits + 1 is the
-	next end, also when I am not running."
+LPGuest >> waitForExits: aNumber milliseconds: aTime [
+	"Wait until my machine has ended this many times, or until I am removed, for no longer
+	than aTime; answer whether that happened. exits + 1 is the next end, also when I am not
+	running."
 
+	| deadline left |
+	deadline := Time millisecondClockValue + aTime.
 	[ exits >= aNumber or: [ state == #removed ] ] whileFalse: [
+		left := deadline - Time millisecondClockValue.
+		left <= 0 ifTrue: [ ^ false ].
 		state == #exited
-			ifTrue: [ (Delay forMilliseconds: 20) wait ]
-			ifFalse: [
-				ended wait.
-				ended signal ] ]
+			ifTrue: [ (Delay forMilliseconds: (left min: 20)) wait ]
+			ifFalse: [ (ended waitTimeoutMilliseconds: left) ifFalse: [ ended signal ] ] ].
+	^ true
 ]
 
 { #category : 'waiting' }

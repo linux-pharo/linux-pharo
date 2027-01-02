@@ -87,6 +87,13 @@ LPDockerServer >> attach: aContainer request: aRequest [
 	^ response
 ]
 
+{ #category : 'accessing' }
+LPDockerServer >> connectionCount [
+	"How many connections are open."
+
+	^ server ifNil: [ 0 ] ifNotNil: [ server connections size ]
+]
+
 { #category : 'private' }
 LPDockerServer >> containerFor: aReference [
 	"The container of this name, id or start of an id; nil when there is none."
@@ -246,6 +253,16 @@ LPDockerServer >> jsonOf: anObject [
 			  nextPut: anObject ]
 ]
 
+{ #category : 'private' }
+LPDockerServer >> isGone: aStream [
+	"Whether the client of a request, which has nothing more to send, has closed its end."
+
+	| socket |
+	socket := aStream socket.
+	socket dataAvailable ifTrue: [ socket receiveAvailableData ].
+	^ socket isOtherEndClosed or: [ socket isConnected not ]
+]
+
 { #category : 'requests' }
 LPDockerServer >> kill: aContainer named: aReference request: aRequest [
 
@@ -292,6 +309,7 @@ LPDockerServer >> logs: aContainer request: aRequest [
 	guest := aContainer guest.
 	end := ((self flag: 'follow' of: aRequest) and: [ guest isRunning ]) ifTrue: [ guest exits + 1 ] ifFalse: [ 0 ].
 	response := LPDockerStreamResponse on: guest from: 0 untilExits: end.
+	response endWhenClientLeaves: [ :stream | self isGone: stream ].
 	response raw: aContainer tty.
 	tail := aRequest uri queryAt: 'tail' ifAbsent: [ 'all' ].
 	tail asInteger ifNotNil: [ :number | response tail: number ].
@@ -383,7 +401,9 @@ LPDockerServer >> start [
 
 	hypervisor announcer when: LPGuestChanged do: [ :change | self guestChanged: change ] for: self.
 	server := ZnServer on: port.
+	"Every foreground run holds two, and every logs -f one."
 	server
+		maximumNumberOfConcurrentConnections: 1024;
 		bindingAddress: #[ 127 0 0 1 ];
 		delegate: self;
 		start.
@@ -449,15 +469,23 @@ LPDockerServer >> wait: aContainer for: aCondition [
 	"Answer at once with the status and headers, and with the body when the condition holds.
 	What is waited for is settled now, before the client goes on to start the container."
 
-	| guest next running response |
+	| guest next running |
 	guest := aContainer guest.
 	next := guest exits + 1.
 	running := guest isRunning.
-	response := ZnResponse statusCode: 200.
-	response entity: (LPDockerLateBody json: [
-			 aCondition = 'removed'
-				 ifTrue: [ [ guest state == #removed ] whileFalse: [ (Delay forMilliseconds: 20) wait ] ]
-				 ifFalse: [ (aCondition = 'next-exit' or: [ running ]) ifTrue: [ guest waitForExits: next ] ].
-			 self jsonOf: (Dictionary newFrom: { ('StatusCode' -> (guest exitCode ifNil: [ 0 ])) }) ]).
-	^ response
+	^ LPDockerWaitResponse json: [ :stream |
+		  | holds looked |
+		  "Each of these takes up to 20 ms to say no."
+		  holds := aCondition = 'removed'
+			           ifTrue: [ [ guest state == #removed or: [
+						             (Delay forMilliseconds: 20) wait.
+						             false ] ] ]
+			           ifFalse: [
+				           (aCondition = 'next-exit' or: [ running ])
+					           ifTrue: [ [ guest waitForExits: next milliseconds: 20 ] ]
+					           ifFalse: [ [ true ] ] ].
+		  looked := 0.
+		  [ holds value or: [ (looked := looked + 1) \\ 25 = 0 and: [ self isGone: stream ] ] ] whileFalse.
+		  holds value ifTrue: [
+			  self jsonOf: (Dictionary newFrom: { ('StatusCode' -> (guest exitCode ifNil: [ 0 ])) }) ] ]
 ]

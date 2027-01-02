@@ -145,6 +145,27 @@ LPDockerServerTest >> testAttachBeforeStart [
 ]
 
 { #category : 'tests' }
+LPDockerServerTest >> testAbandonedWaitsAndFollowsAreGivenUp [
+	"docker run -d asks to wait and goes; a person ends docker logs -f."
+
+	| deadline |
+	self create: 'w' body: '{"Image":"shell","Cmd":["sleep"]}'.
+	self client: '/containers/w/start' method: #POST body: nil.
+	#( 'POST /containers/w/wait' 'GET /containers/w/logs?follow=1' ) do: [ :line |
+		| socket stream |
+		socket := Socket newTCP.
+		socket connectTo: #[ 127 0 0 1 ] port: server port.
+		stream := SocketStream on: socket.
+		stream binary.
+		self head: line , ' HTTP/1.1' stream: stream.
+		(Delay forMilliseconds: 300) wait.
+		stream close ].
+	deadline := Time millisecondClockValue + 5000.
+	[ server connectionCount > 0 and: [ Time millisecondClockValue < deadline ] ] whileTrue: [ (Delay forMilliseconds: 100) wait ].
+	self assert: server connectionCount equals: 0
+]
+
+{ #category : 'tests' }
 LPDockerServerTest >> testAutoRemove [
 
 	| code done |
