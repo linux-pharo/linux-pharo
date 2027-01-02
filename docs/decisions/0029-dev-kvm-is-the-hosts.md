@@ -23,8 +23,9 @@ what an address may be is known in one place, in Pharo. Not taken: KVM's
 structures in the driver. It would have needed them twice, and the check of an
 address has to be made where the memory is.
 
-**Off by default, twice**: a configuration option, and an object that whoever
-starts the machine has to hand over.
+**The image hands it over**: a machine has the device when it was given an
+`LPKvm` before it started. Whether that happens by default is
+[0031](0031-a-computer-with-its-parts.md).
 
 **A copy of `struct kvm_run`** instead of shared pages
 ([kvm.md](../design/kvm.md#struct-kvm_run)).

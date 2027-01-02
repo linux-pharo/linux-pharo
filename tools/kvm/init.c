@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 /*
- * /init of the file system that run.sh packs: run /kvm in its different
- * ways and /boot, one after the other, and stop the machine.
+ * /init of the file system that run.sh packs: say whether the machine has a
+ * /dev/kvm, run /kvm in its different ways and /boot, one after the other,
+ * and stop the machine.
  */
 #include <stdio.h>
+#include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -29,6 +31,11 @@ static void run(char *const arguments[])
 
 int main(void)
 {
+	/* Nothing in the initramfs is called kvm: it is the kernel that makes it. */
+	if (mount("devtmpfs", "/dev", "devtmpfs", 0, NULL))
+		perror("init: /dev");
+	if (access("/dev/kvm", F_OK))
+		printf("init: this machine has no /dev/kvm\n");
 	run((char *[]){ "/kvm", NULL });
 	run((char *[]){ "/kvm", "spin", NULL });
 	run((char *[]){ "/kvm", "exits", "2000", NULL });

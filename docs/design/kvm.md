@@ -6,18 +6,24 @@ computer that Pharo runs on does the work. The interface is KVM's own, so the
 program is an ordinary one. `tools/kvm/boot.c` starts an x86_64 Linux with it
 and is the same source inside and outside.
 
-Nothing of this is there unless it is asked for. The kernel needs
-`CONFIG_PHARO_KVM`, and the machine has to be given an `LPKvm` before it
-starts:
+As on a real computer, it is there when the processor can do it. `./build.sh`
+and `tools/boot/boot.sh` pass the host's device on when you may open it, and
+otherwise the file is missing and nothing is said about it. `KVM=0` leaves it
+out, `KVM=1` insists.
 
 ```sh
-./build.sh fetch && KERNEL_FEATURES=kvm ./build.sh build
+./build.sh fetch && ./build.sh build
 tools/kvm/run.sh        # needs a /dev/kvm that you may open, on x86_64
 ```
+
+From Smalltalk, a machine has it when it is given one before it starts:
 
 ```smalltalk
 machine kvm: LPKvm new
 ```
+
+A kernel without `CONFIG_PHARO_KVM` has no driver. Every kernel that
+`tools/boot/build.sh` configures has it.
 
 What ran, and where: [measurements](../measurements.md#guests-on-the-real-cpu).
 Only x86_64 was tried. GitHub's arm64 machines have no `/dev/kvm`.
