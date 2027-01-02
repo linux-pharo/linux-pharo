@@ -83,7 +83,7 @@ commands := [ :name :command |
 guest := commands value: 'seven' value: #( 'sh' '-c' 'n=12; echo "it''s $n"; exit 7' ).
 check value: 'a command ends the machine with its exit status'
 	value: (guest waitTimeoutSeconds: 300) = 7.
-check value: 'and its console holds what it wrote: ' , guest console contents trimmed printString
+check value: 'and its console holds what it wrote: ' , guest console contents trimBoth printString
 	value: (guest console contents includesSubstring: 'it''s 12') ] value.
 [ | guest |
 guest := commands value: 'sleeper' value: #( 'sleep' '600' ).
