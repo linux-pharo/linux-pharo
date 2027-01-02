@@ -24,6 +24,8 @@
 #           commands that the first one does not have as links to it,
 #           and /forks and /faults, the scripts forks.sh and faults.sh,
 #           which /tests runs.
+#   MRUBY   mruby built by mruby.sh (its OUT). When set together with
+#           BUSYBOX, the initramfs also gets /bin/mruby and /bin/mirb.
 #   INIT    the program that becomes /init: init (default) or one of
 #           the others
 #   METHOD_FILES  when set to 1, the initramfs holds every program as a
@@ -108,6 +110,11 @@ if [ "$INIT" = init ] && [ -n "${MUSL:-}" ]; then
 			echo "file /bin/busybox $BUSYBOX_BIN/busybox 0755 0 0"
 			sed 's|.*|slink & /bin/busybox 0777 0 0|' "$BUSYBOX/busybox.links"
 			echo "file /shell $HERE/shell.sh 0755 0 0"
+			if [ -n "${MRUBY:-}" ]; then
+				for program in mruby mirb; do
+					echo "file /bin/$program $(realpath "$MRUBY")/$program 0755 0 0"
+				done
+			fi
 			if [ -n "${BUSYBOX_FORK:-}" ]; then
 				# ash gives a command in the background /dev/null to read from.
 				echo "nod /dev/null 0666 0 0 c 1 3"

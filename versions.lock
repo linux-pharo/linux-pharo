@@ -8,7 +8,7 @@ PHARO_VM_RELEASE=linux-pharo-20270101-429f56d
 LINUX_REF=d7ac42337fc7e74213bb32ab095bb8542ada7cc2
 # linux-pharo/llvm2pharo, branch main. It names the Pharo image it runs on
 # (scripts/pharo-version), which is the image the kernel boots in for now.
-LLVM2PHARO_REF=229a9a5ea514e61cfcf7d1cffd3611e010f96016
+LLVM2PHARO_REF=9a07c792e29404d923f084c20e9d2ad250790dc8
 # linux-pharo/musl-pharo, branch pharo: musl with the port to this machine.
 MUSL_REF=0cb00dceb9916e1697747134160db4929bfc54a6
 # linux-pharo/mininet-pharo, branch main: the switch and the cables between
@@ -23,5 +23,11 @@ GNS3_REF=325ba248097529cde41c5f3146a123fa3802397a
 BUSYBOX_REF=fc71374dfccd46448c62947269a35f1420d7ee28
 BUSYBOX_VERSION=1.38.0
 BUSYBOX_SHA256=34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
+# mruby, unchanged: the commit of the release 3.3.0 (the last one whose puts
+# comes from a gem without IO) in github.com/mruby/mruby, and the archive of
+# that tag. tools/user/mruby.sh builds it; build.sh does not yet.
+MRUBY_REF=32279e4128527bab4c961854b9cce727a060abea
+MRUBY_VERSION=3.3.0
+MRUBY_SHA256=53088367e3d7657eb722ddfacb938f74aed1f8538b3717fe0b6eb8f58402af65
 # The major version of clang and libLLVM.
 CLANG_VERSION=21

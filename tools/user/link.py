@@ -3,8 +3,9 @@
 
     tools/user/link.py -o OUT [--libc LIB] FILE...
 
-FILE... are bitcode files (clang -c -emit-llvm). Without --libc they are joined
-and that is all. With --libc, LIB is the lib directory of a C library built as
+FILE... are bitcode files (clang -c -emit-llvm) and archives of them (.a). An
+archive gives the members a static link would take. Without --libc the files
+are joined and that is all. With --libc, LIB is the lib directory of a C library built as
 bitcode (crt1.o and libc.a, see tools/user/README.md): crt1.o is added, and from
 libc.a the members a static link would take, which are those that define a
 symbol something already taken needs. Taking all of libc.a would be wrong, not
@@ -115,15 +116,21 @@ def main():
     parser.add_argument('--libc', help='lib directory of a C library built as bitcode')
     parser.add_argument('files', nargs='+')
     arguments = parser.parse_args()
-    inputs = list(arguments.files)
     with tempfile.TemporaryDirectory() as work:
+        members = []
+        for number, archive in enumerate(a for a in arguments.files if a.endswith('.a')):
+            directory = pathlib.Path(work) / str(number)
+            directory.mkdir()
+            members += unpack(pathlib.Path(archive), directory)
+        inputs = [name for name in arguments.files if not name.endswith('.a')]
         if arguments.libc:
             lib = pathlib.Path(arguments.libc).resolve()
             inputs.append(str(lib / 'crt1.o'))
-            members = unpack(lib / 'libc.a', pathlib.Path(work))
+            members += unpack(lib / 'libc.a', pathlib.Path(work))
+        if members:
             taken, missing = members_needed(inputs, members)
             inputs += taken
-            print(f'{len(taken)} of {len(members)} members of libc.a', file=sys.stderr)
+            print(f'{len(taken)} of {len(members)} members of the archives', file=sys.stderr)
             if missing:
                 print('left to the machine: ' + ' '.join(missing), file=sys.stderr)
         joined = str(pathlib.Path(work) / 'joined.bc')

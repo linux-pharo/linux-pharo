@@ -30,6 +30,7 @@ executable into a method file, the same program as finished methods.
 | `musl.sh` | Builds the C library, musl with its port to this machine, as bitcode |
 | `busybox.sh`, `busybox.config` | Build busybox, unchanged, as bitcode: the hush shell for a kernel without an MMU and a few commands |
 | `busybox-fork.config` | The configuration of a second busybox, `/bin/busybox-fork`, built as for a kernel with `fork`: `ash` (`/bin/ash`) and the same few commands |
+| `mruby.sh`, `mruby_config.rb` | Build mruby, unchanged, as bitcode: `mruby` and `mirb`, and next to them the same mruby for the machine that builds |
 | `link.py` | Joins a program's bitcode files with `crt1.o` and the members of `libc.a` it needs, and drops what nothing reaches |
 | `method-files.sh`, `method-files.st` | Turn executables from bitcode into method files, which an image without the translator loads |
 | `run.sh`, `run.st` | Run a program without a kernel, on a stand-in that answers a few system calls (`LPFakeKernel`) |
@@ -102,6 +103,23 @@ the shell that starts its children with `vfork` only. busybox is the release
 that `versions.lock` names, from
 [a mirror of its repository](https://github.com/mirror/busybox); nothing
 in it is changed.
+
+## mruby
+
+```sh
+tools/user/mruby.sh /path/to/mruby out/musl out/mruby
+MUSL=out/musl BUSYBOX=out/busybox MRUBY=out/mruby LINUX=/path/to/linux \
+	tools/user/build.sh out
+```
+
+The second command puts `/bin/mruby` and `/bin/mirb` into the initramfs of
+the shell. The release is the one `versions.lock` names, unchanged. It is
+built without floating point, with 32-bit integers, with a `switch` for the
+interpreter's dispatch, and with a few gems (`mruby_config.rb`): the
+compiler, `mruby`, `mirb`, `puts`, and the extensions of `String`, `Array`,
+`Hash`, `Range`, `Integer` and `Enumerable`. The same build also makes
+`out/mruby/build/host/bin/mruby`, whose output the one inside is compared
+with. It needs `rake` and Ruby.
 
 ## A program of your own
 
