@@ -150,7 +150,7 @@ The order of the work and the check that ends each stage are in
 
 ## Try it
 
-[The first lines of this page](#linux-pharo) switch the computer on. They work
+The four commands at the top of this page switch the computer on. They work
 on Linux, x86_64 or arm64, and need no root. The first time,
 `tools/computer/power-on.sh` compiles the kernel to LLVM bitcode, translates it
 to Pharo methods, and installs a small system (musl and busybox) on a disk,
