@@ -20,6 +20,7 @@ executable into a method file, the same program as finished methods.
 | `fork.c` | `fork`: what the child writes stays with the child; a child that becomes another program, a child of a child, eight children at once, 200 one after the other |
 | `fault.c` | What cannot be done: a load, a store and a call outside of the process's memory, a stack used up, a division by zero, a trap; each ends its process only. Then handlers for it, and system calls with such an address. `/fault write` does one of them |
 | `threads.c` | POSIX threads: every line it prints is the same on every Linux, so it can be compared with the same file built for the machine you are at. `/threads mutex` runs one part |
+| `replace.c`, `first.c`, `second.c` | A file that holds another program than it did: written over, renamed, removed and made again, with the clock set back. The kernel does not read a file again that it started before, and must not start the old program |
 | `alarm.c` | A loop without system calls that an alarm ends |
 | `echo.c` | Reads a line from the console and prints it back |
 | `tests.c` | Runs the programs above one after the other as children, then the script and the shell below |

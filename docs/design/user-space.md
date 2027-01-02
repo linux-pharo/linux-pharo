@@ -51,7 +51,7 @@ tests: /forks exited with 0
 ...
 / # typed at the prompt
 ...
-tests: 13 programs, 0 failed
+tests: 14 programs, 0 failed
 ```
 
 The same programs run without a kernel against a stand-in that answers a
@@ -261,6 +261,11 @@ sends the same call again. User code never sees a restart code.
 
 What `execve` does, in `arch/pharo/kernel/binfmt.c` and the image:
 
+0. A file that was started before is not read again. The loader describes
+   it in a few numbers (`pharo_host_exec_known`), and when the image knows
+   them it answers as in step 2; step 3 is next.
+   [Below](#a-file-that-was-started-before) is why that never starts an
+   old program.
 1. The loader shows the first 256 bytes of the file to the image
    (`pharo_host_exec_probe`). The image answers whether it can load a file
    that starts like this. If not, `execve` goes on to the next format.
@@ -269,7 +274,9 @@ What `execve` does, in `arch/pharo/kernel/binfmt.c` and the image:
    it has seen the same bytes before: it loads a method file, or translates
    bitcode. It answers a handle, and the size and alignment of the
    program's variables. The handle names this loading,
-   not the file: loading the same file again gives another one.
+   not the file: loading the same file again gives another one. When the
+   numbers of step 0 will do for this file, the loader has the image
+   remember them (`pharo_host_exec_remember`).
 3. The old program is given up (`begin_new_exec`). From here on a failure
    kills the process.
 4. The loader allocates the variables and the stack, and tells the image
@@ -292,6 +299,40 @@ tells the image to drop it yet.
 
 The first program, `/init`, is started by a kernel thread, not by a system
 call; the thread's function returns and the same step 6 follows.
+
+### A file that was started before
+
+Reading a file means a copy of all of it into the kernel's memory, a copy
+of that for the image, and a hash and a comparison of all its bytes, for a
+program that takes two milliseconds from start to end. So the image also
+keeps the program by what the kernel knows of the file: the numbers of the
+device and the inode, the size, the ctime, and how far the clock is from
+the monotonic one.
+
+What must not happen is that a file with other contents has the same
+numbers. It cannot:
+
+- Every write, truncation and creation sets the ctime to the time of that
+  moment, and no program can set a ctime, only the other two times.
+- A file is not remembered while its ctime is the present. The clock of
+  the file times moves once per tick, so a file that was written in this
+  very tick could be written again and keep its ctime. It is read, and
+  remembered when it is started again later.
+- While a file is being started nobody has it open for writing, and a
+  running program cannot be opened for writing (`ETXTBSY`). No program can
+  map a file shared.
+- So whatever is written later gets a later ctime. That includes a new
+  file that gets the number of an inode that is gone, and a new file
+  system that gets the number of a device that is gone.
+- Setting the clock back would break this. It changes the distance to the
+  monotonic clock, and then no file is known any more.
+
+This holds for file systems that live in memory, ramfs and tmpfs; without
+an MMU the kernel serves both names with ramfs. A disk can bring old times
+with it, so a file on any other file system is read every time. The
+numbers belong to one kernel, so the machine keeps them and not the
+loader, which several machines can share.
+[replace.c](../../tools/user/replace.c) tries all of it in every boot.
 
 **The stack at `_start`**, from the stack pointer upwards, in 32-bit words:
 
@@ -541,6 +582,8 @@ Added to the services in
 |---|---|
 | `pharo_host_exec_probe(head, len)` | Can a file that starts like this be loaded? Looks at the first four bytes |
 | `pharo_host_exec_load(file, size, info)` | Find or make the program's class; answer a handle, and the size and alignment of its variables |
+| `pharo_host_exec_known(file, info)` | What `pharo_host_exec_load` would answer, for a file that was remembered; 0 for any other. `file` is a few numbers (`struct pharo_exec_file`) |
+| `pharo_host_exec_remember(handle, file)` | The program loaded under this handle is the one in that file |
 | `pharo_host_exec_place(handle, address)` | Write the variables' initial contents at the address the kernel chose in the process's memory, and adjust the addresses in them |
 | `pharo_host_enter_user(handle, sp)` | Drop what the task was running, make an instance, call `_start`. Does not return |
 | `pharo_host_task_clone(entry, arg, stack_top)` | A task with a copy of the calls the running program is in. When first run it calls `entry(arg)`, and the copy goes on with the answer as the result of its system call |

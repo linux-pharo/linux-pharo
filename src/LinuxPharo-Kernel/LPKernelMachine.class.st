@@ -9,6 +9,7 @@ The kernel's functions are methods of a subclass of mine that llvm2pharo creates
 - initrd: the initial RAM file system, a ByteArray holding a cpio archive; none unless set.
 - loader: what loads the executables of user programs. The package LinuxPharo-User fills it and answers the kernel's questions about them; without that package the kernel has no user programs.
 - userMemories, userMemory, user, userLimit, spareUserMemories: the memories of the processes by their handles, the one the running task uses, its ByteArray (an empty one while there is none), how many bytes all of them together may take (nil: no limit), and the ByteArrays of processes that ended, kept for the next ones. The package LinuxPharo-User fills them too (protocol user memory).
+- startedFiles: the programs of the files that were started, so that a file is read once; the package LinuxPharo-User fills it.
 - output: the stream the console writes to; the standard output unless set.
 - networkDevice: an LPNetworkDevice, the kernel's eth0; none unless set.
 - kvm: an LPKvm, what the host's /dev/kvm is passed on by; none unless set. The package LinuxPharo-Kvm answers the kernel's requests (protocol *LinuxPharo-Kvm).
@@ -39,6 +40,7 @@ Class {
 		'user',
 		'userLimit',
 		'spareUserMemories',
+		'startedFiles',
 		'kvm'
 	],
 	#category : 'LinuxPharo-Kernel',

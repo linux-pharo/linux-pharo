@@ -15,7 +15,7 @@
 
 static char *const all[] = {
 	"/hello", "/signals", "/jump", "/spawn", "/fork", "/fault",
-	"/threads", "/alarm", "/echo", "/shell", "/forks", "/faults", "/bin/sh", NULL
+	"/threads", "/replace", "/alarm", "/echo", "/shell", "/forks", "/faults", "/bin/sh", NULL
 };
 
 int main(int argc, char **argv)

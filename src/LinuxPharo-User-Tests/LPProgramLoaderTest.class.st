@@ -19,6 +19,37 @@ LPProgramLoaderTest >> loaderWithoutTranslator [
 ]
 
 { #category : 'tests' }
+LPProgramLoaderTest >> testAStartedFileIsKnownByItsNumbers [
+	"The kernel need not show a file again whose program I remember, and a file with any other
+	number is not known. Each loading has a handle of its own."
+
+	| machine memory loader program first second |
+	program := LPUserProgram newAnonymousSubclass.
+	program class compile: 'dataSize ^ 4660'.
+	program class compile: 'dataAlignment ^ 16'.
+	loader := LPProgramLoader new.
+	memory := ByteArray new: 256.
+	machine := LPKernelMachine basicNew.
+	machine loader: loader.
+	machine instVarNamed: 'memory' put: memory.
+	1 to: 32 do: [ :index | memory at: 64 + index put: index ].
+	self assert: (machine fn_pharo_host_exec_known: 64 _: 128) equals: 0.
+	first := loader loadAgain: program.
+	machine fn_pharo_host_exec_remember: first _: 64.
+	second := machine fn_pharo_host_exec_known: 64 _: 128.
+	self assert: second > 0.
+	self deny: second equals: first.
+	self assert: (loader programOf: second) identicalTo: program.
+	self assert: (memory uint32AtOffset: 128) equals: 4660.
+	self assert: (memory uint32AtOffset: 132) equals: 16.
+	1 to: 32 do: [ :index |
+		memory at: 64 + index put: index + 100.
+		self assert: (machine fn_pharo_host_exec_known: 64 _: 128) equals: 0.
+		memory at: 64 + index put: index ].
+	self assert: (machine fn_pharo_host_exec_known: 64 _: 128) > 0
+]
+
+{ #category : 'tests' }
 LPProgramLoaderTest >> testBitcodeIsNotAProgramWithoutTheTranslator [
 	"The kernel then goes on to its next format, and execve fails with ENOEXEC."
 
