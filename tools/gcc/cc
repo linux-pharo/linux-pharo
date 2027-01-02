@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""The C and C++ compiler for the Pharo machine, as a configure script expects one.
+
+    tools/gcc/cc [as-c++] OPTION... FILE...
+
+Compiling is clang with the options every program for this machine is compiled
+with (tools/user/build.sh). Linking is tools/user/link.py; unlike that script,
+this one fails when something is left undefined, because that is how a configure
+script finds out which functions there are.
+
+    CLANG     the compiler (default: clang)
+    LIBC      a C library built by tools/user/musl.sh
+    CXX_HEADERS  the header directory of libc++ (include/c++/v1)
+    CXX_LIB   the object made from c++/runtime.c, linked into every program
+"""
+import os
+import pathlib
+import subprocess
+import sys
+
+here = pathlib.Path(__file__).resolve().parent
+libc = os.environ['LIBC']
+arguments = sys.argv[1:]
+plus = bool(arguments) and arguments[0] == 'as-c++'
+if plus:
+    arguments = arguments[1:]
+# What the machine itself provides.
+MACHINE = {'memcpy', 'memmove', 'memset'}
+SOURCES = ('.c', '.cc', '.cpp', '.cxx', '.C', '.i', '.ii')
+plus = plus or any(a.endswith(('.cc', '.cpp', '.cxx', '.C', '.ii')) for a in arguments if not a.startswith('-'))
+
+command = [os.environ.get('CLANG', 'clang')]
+if plus:
+    command.append('--driver-mode=g++')
+command += ['--target=wasm32-unknown-unknown', '-Xclang', '-mlong-double-64', '-fmath-errno',
+            '-fno-strict-overflow', '-fno-strict-aliasing', '-fno-delete-null-pointer-checks',
+            '-fno-exceptions', '-emit-llvm', '-nostdinc', '-D__unix__']
+if plus:
+    command += ['-fno-rtti', '-nostdinc++', '-isystem', str(here / 'c++'), '-isystem', os.environ['CXX_HEADERS']]
+resource = subprocess.run([command[0], '-print-resource-dir'], check=True, text=True, capture_output=True).stdout.strip()
+# libc++ wants its own headers first, then the compiler's, then the C library's.
+command += ['-isystem', libc + '/include', '-isystem', resource + '/include']
+
+
+def compile_(*more):
+    return subprocess.run([*command, *more]).returncode
+
+
+# Nothing to link: one call of clang.
+if any(a in ('-c', '-S', '-E', '-M', '-MM', '--version', '-v', '-V', '-qversion', '-dumpversion', '-dumpmachine', '-fsyntax-only')
+       or a.startswith('-print-') for a in arguments):
+    sys.exit(compile_(*arguments))
+
+output, directories, inputs, options, objects = 'a.out', [], [], [], []
+position = 0
+while position < len(arguments):
+    a = arguments[position]
+    position += 1
+    if a == '-o':
+        output = arguments[position]
+        position += 1
+    elif a == '-L':
+        directories.append(arguments[position])
+        position += 1
+    elif a.startswith('-L'):
+        directories.append(a[2:])
+    elif a.startswith('-l'):
+        if a[2:] in ('c', 'm', 'stdc++', 'dl', 'pthread', 'rt', 'gcc'):
+            continue
+        found = [d for d in directories if os.path.exists(f'{d}/lib{a[2:]}.a')]
+        if not found:
+            sys.exit(f'cc: cannot find {a}')
+        inputs.append(f'{found[0]}/lib{a[2:]}.a')
+    elif a in ('-I', '-D', '-isystem', '-include', '-x', '-idirafter', '-U', '-MF', '-MT'):
+        options += [a, arguments[position]]
+        position += 1
+    elif a.startswith('-'):
+        if not a.startswith(('-Wl,', '-static', '-s')) or a.startswith('-std'):
+            options.append(a)
+    else:
+        inputs.append(a)
+
+made = []
+try:
+    for number, name in enumerate(inputs):
+        if name.endswith(SOURCES):
+            made.append(f'{output}.{os.getpid()}.{number}.o')
+            if compile_(*options, '-c', name, '-o', made[-1]):
+                sys.exit(1)
+            inputs[number] = made[-1]
+    runtime = [os.environ['CXX_LIB']] if os.environ.get('CXX_LIB') else []
+    linked = subprocess.run([str(here / '../user/link.py'), '-o', output, '--libc', libc + '/lib', *inputs, *runtime],
+                            text=True, capture_output=True)
+    sys.stderr.write(linked.stderr)
+    if linked.returncode:
+        sys.exit(linked.returncode)
+    left = [name for line in linked.stderr.splitlines() if line.startswith('left to the machine: ')
+            for name in line.split()[4:] if name not in MACHINE and not name.startswith('__pharo_')]
+    if left:
+        os.unlink(output)
+        sys.exit('cc: undefined: ' + ' '.join(left))
+    os.chmod(output, 0o755)
+finally:
+    for name in made:
+        if os.path.exists(name):
+            os.unlink(name)
