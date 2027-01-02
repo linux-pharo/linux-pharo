@@ -34,10 +34,11 @@ merged() {
 	echo "  = $status"
 }
 
-# Wait, without a word, until the container has written a line.
+# Wait, without a word, until the container has written a line that holds $2,
+# as often as $3 says (once).
 await() {
 	tries=0
-	until docker logs "$1" 2> /dev/null | grep -q "$2"; do
+	until [ "$(docker logs "$1" 2> /dev/null | grep -c "$2")" -ge "${3:-1}" ]; do
 		tries=$((tries + 1))
 		[ "$tries" -lt 600 ] || { echo "  never: $1 wrote $2"; return 1; }
 		sleep 0.5
@@ -73,7 +74,7 @@ d logs lp-b
 d stop lp-b
 d kill lp-b
 d start lp-b
-await lp-b 'hello'
+await lp-b hello 2
 d logs lp-b
 d kill lp-b
 d wait lp-b

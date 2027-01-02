@@ -172,25 +172,21 @@ status. The workflow `docker` runs it on x86_64 and arm64.
 
 ## What was measured
 
-Run on 2027-01-02 on an x86_64 box with 4 cores (Kaggle), with the versions
-of `versions.lock` and machines of 64 MiB, `many.sh` once with one machine and
-twice with ten. Not run on arm64.
+Run on 2027-01-02 on GitHub's runners with 4 vCPUs (x86_64 with 16 GB, and
+arm64), with the versions of `versions.lock` and machines of 64 MiB, by the
+workflows `hypervisor` and `docker`.
 
-| | 1 machine | 10 machines |
-|---|---|---|
-| From the first start to the last prompt, translating busybox on the way | 3.8 s | 6.9 and 5.7 s |
-| Resident memory of Pharo before the first machine, and with all | 297, 316 MiB | 294 to 899, and 298 to 903 MiB |
-| CPU time of the VM in 10 s with nothing typed | 0.22 s | 0.23 s |
+| | 1, x86_64 | 10, x86_64 | 10, arm64 | 100, x86_64 |
+|---|---|---|---|---|
+| From the first start to the last prompt, translating busybox on the way | 1.7 s | 2.9 s | 3.8 s | 15.4 s |
+| Resident memory of Pharo before the first machine | 292 MiB | 292 MiB | 284 MiB | 292 MiB |
+| The same with all machines | 317 MiB | 909 MiB | 903 MiB | 6867 MiB |
+| CPU time of the VM in 10 s with nothing typed | 0.08 s | 0.11 s | 0.04 s | 0.12 s |
 
-From one machine to ten, each further one adds about 65 MiB, which is its
-linear memory. With one of the machines in a loop without end, the six others
-that were left answered one command each, one after the other, in 0.8 and
-0.9 s.
-
-Every check of `many.sh` passed, also that three stopped machines leave the
-others answering. The `docker` command (29.10.2, its static client) against
-`serve.sh`: `run -d`, `ps` and `ps -a` showed ten containers, one of them
-"Exited (3)".
+Each further machine adds about 62 to 66 MiB, which is mostly its linear
+memory. With one of a hundred machines in a loop without end, the other 96
+that were left answered one command each, one after the other, in 13.4 s.
+Every check of `many.sh` passed at 1, 10 and 100.
 
 ## Not there yet
 

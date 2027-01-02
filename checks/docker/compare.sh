@@ -21,15 +21,17 @@ OUT=${OUT:-$(mktemp -d)}
 mkdir -p "$OUT"
 
 # Ids and times differ from one run to the next, and from one daemon to the
-# other.
+# other. Docker before 29 calls a running container that rm refuses "/name".
 normalize() {
 	sed -E \
 		-e 's/[0-9a-f]{64}/ID/g' \
 		-e 's/\b[0-9a-f]{12}\b/ID/g' \
+		-e 's#(cannot remove container )"/#\1"#' \
 		-e 's/(Less than a second|About a minute|About an hour|[0-9]+ (seconds?|minutes|hours))/TIME/g'
 }
 
 docker image inspect busybox > /dev/null 2>&1 || docker pull -q busybox > /dev/null
+echo "compare: the daemon is Docker $(docker version --format '{{.Server.Version}}')"
 sh "$HERE/steps.sh" | normalize > "$OUT/real.txt"
 DOCKER_HOST=$ours sh "$HERE/steps.sh" | normalize > "$OUT/ours.txt"
 echo "compare: $(grep -c '^\$ docker' "$OUT/real.txt") commands, output in $OUT"

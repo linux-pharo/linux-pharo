@@ -68,11 +68,13 @@ jobs:
         run: PORTS=1 OUT=$PWD/compare checks/docker/compare.sh tcp://127.0.0.1:2375
 
       - name: A machine behind the gateway
+        # Also after a difference above.
+        if: success() || failure()
         run: tools/network/gateway.sh
 
       - name: Keep the logs
         if: always()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docker-${{ matrix.runner }}
           path: |
@@ -114,10 +116,36 @@ jobs:
           grep '^\[machines\]' hundred.log | cut -c1-200
           exit ${status:-0}
 
+      - name: A hundred machines by docker run -d
+        timeout-minutes: 15
+        run: |
+          tools/machines/serve.sh > serve.log 2>&1 &
+          for i in $(seq 300); do
+            grep -q '^\[serve\] DOCKER_HOST' serve.log && break
+            sleep 2
+          done
+          export DOCKER_HOST=tcp://127.0.0.1:2375
+          start=$(date +%s)
+          for i in $(seq 100); do
+            docker run -d --name "g$i" busybox sh -c "echo hello $i; sleep 600" > /dev/null
+          done
+          for i in $(seq 100); do
+            until docker logs "g$i" | grep -qx "hello $i"; do sleep 1; done
+          done
+          echo "docker: 100 machines said hello after $(($(date +%s) - start)) s"
+          echo "docker: Pharo holds $(ps -C pharo -o rss= | sort -n | tail -1) KiB"
+          test "$(docker ps -q | wc -l)" -eq 100
+          start=$(date +%s)
+          docker ps -aq | xargs docker rm -f > /dev/null
+          echo "docker: rm -f of all took $(($(date +%s) - start)) s"
+          test -z "$(docker ps -aq)"
+
       - name: Keep the log
         if: always()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hundred
-          path: hundred.log
+          path: |
+            hundred.log
+            serve.log
           if-no-files-found: ignore
