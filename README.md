@@ -50,8 +50,11 @@ without floating point: blocks, exceptions, its garbage collector, fractions
 and `mirb` print what they print outside
 ([tools/user](tools/user/README.md#mruby)), and so does busybox's `awk`.
 A machine reaches the Internet, and is reached, through a gateway written in
-Pharo ([network](docs/design/network.md#out-to-the-internet-and-in)). There is
-no memory shared between processes and no disk yet, and it is slow. The project started on 2026-12-31.
+Pharo ([network](docs/design/network.md#out-to-the-internet-and-in)). It is
+a computer with a disk, a clock and a network card: it starts from the disk
+to `login:`, and what is written is there after `reboot`
+([one computer](docs/design/computer.md)). There is
+no memory shared between processes, and it is slow. The project started on 2026-12-31.
 
 Works today:
 
@@ -134,10 +137,30 @@ On Linux, x86_64 or arm64:
 ```sh
 git clone https://github.com/linux-pharo/linux-pharo.git
 cd linux-pharo
-./build.sh
+./build.sh fetch
+tools/computer/power-on.sh
 ```
 
-`build.sh` fetches the versions named in [`versions.lock`](versions.lock)
+This switches a computer on whose processor is Pharo. The first time it
+compiles the kernel to LLVM bitcode and translates it to Pharo methods, and
+installs a small system (musl and busybox) on a disk, which is a file. After
+that it starts within seconds:
+
+```text
+Linux 7.4.0+ on pharo, a computer in a Pharo image (ttyPharo0)
+
+pharo login: root
+```
+
+There is no password. Write something, `reboot`, and it is still there; the
+network card leads to the Internet; `/dev/kvm` is there when your computer has
+one that you may open. `poweroff` ends it. The parts are described in
+[one computer](docs/design/computer.md), and what has to be installed for
+building it below.
+
+`./build.sh` alone builds a smaller kernel without disk and network, and
+boots it with a set of test programs, which is how every change is checked.
+It fetches the versions named in [`versions.lock`](versions.lock)
 (the kernel fork at one commit without its history, llvm2pharo, the C
 library, the two network projects, busybox, the Pharo VM and the Pharo
 image; about 2.3 GB on disk),

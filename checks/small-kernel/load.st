@@ -2,5 +2,5 @@
 (llvm2pharo must be loaded already; see check.sh)."
 | repository |
 repository := TonelRepository new directory: (OSEnvironment current at: 'LINUX_PHARO_SRC') asFileReference.
-#( 'LinuxPharo-Machine' 'LinuxPharo-Kernel' 'LinuxPharo-User' 'LinuxPharo-Machine-Tests' 'LinuxPharo-User-Tests' ) do: [ :name | (repository versionWithInfo: (repository versionInfoFromVersionNamed: name)) load ].
+#( 'LinuxPharo-Machine' 'LinuxPharo-Kernel' 'LinuxPharo-User' 'LinuxPharo-Machine-Tests' 'LinuxPharo-Kernel-Tests' 'LinuxPharo-User-Tests' ) do: [ :name | (repository versionWithInfo: (repository versionInfoFromVersionNamed: name)) load ].
 !

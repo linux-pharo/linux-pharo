@@ -1709,6 +1709,38 @@ Almost all of the exits of that Linux are its serial port, two for every
 character. What the guest computes between two exits runs at the speed of the
 processor, which is why it is not slower than that.
 
+## A computer with its parts
+
+2027-01-02. What [computer.md](design/computer.md) describes, on a rented
+machine with 4 processors (Xeon at 2.2 GHz, x86_64), one run each unless it
+says otherwise.
+
+`/dev/kvm` and a `/dev` that fills itself, in every kernel, before and after
+(the host's date and the name of the machine came later and are not in it):
+
+| | Before | After |
+|---|---|---|
+| Functions | 7,573 | 7,596 |
+| Run image | 14,265,328 bytes | 14,277,176 bytes |
+| From `start_kernel` to the first program, middle of 15 starts | 0.108 s | 0.109 s |
+
+The kernel of the computer, with disks, ext4, the network, `/sys` and users,
+has 14,681 functions. It takes 5.8 minutes to compile there and 41 seconds to
+translate, once. The image that holds it is 77 MB, because it is the full
+Pharo image, which has the FFI that `/dev/kvm` needs.
+
+From `tools/computer/power-on.sh` to `login:`: 1.1 and 1.2 seconds there, 5.2
+seconds on two arm64 cores that other work was using. From `reboot` to
+`login:` again, with the services stopped and the disk unmounted: 2.8 and 3.5
+seconds, of which two are pauses of busybox's `init`.
+
+The power fails (`checks/disk`): a program writes, renames and deletes files
+and calls `sync` after each of 60 rounds, which makes 1,700 writes and flushes,
+183 of them flushes. At 200 moments of that, drawn at random, with any part of
+the unflushed sectors lost, `e2fsck` repaired every disk, and every file that
+had been flushed was there. With the flushes left out of the same replay (a record
+made on arm64), 23 of 30 disks were broken or had lost a file.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

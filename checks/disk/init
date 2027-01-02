@@ -1,0 +1,43 @@
+#!/bin/ash
+# /sbin/init of the disk that check.sh makes. Each start of the computer does
+# the next thing, and the disk is what remembers which one.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc
+mount -o remount,rw /
+starts=$(cat /starts)
+echo $((starts + 1)) > /starts
+echo "disk: start $starts, root is $(grep ' / ' /proc/mounts | head -n 1)"
+case "$starts" in
+	0)
+		echo "written before the restart" > /kept
+		mkdir /many
+		n=0
+		while [ "$n" -lt 50 ]; do echo "file $n" > "/many/$n"; n=$((n + 1)); done
+		sync
+		mount -o remount,ro /
+		reboot -f
+		;;
+	1)
+		echo "disk: kept: $(cat /kept)"
+		echo "disk: $(ls /many | wc -l) files, the last says: $(cat /many/49)"
+		sync
+		mount -o remount,ro /
+		poweroff -f
+		;;
+	*)
+		# Until the power fails. The second disk says how many of the files
+		# have to be there: it is written after they were flushed.
+		n=0
+		while [ "$n" -lt "${ROUNDS:-60}" ]; do
+			echo "round $n of the writer" > "/many/new$n"
+			mv "/many/new$n" "/many/round$n"
+			[ $((n % 3)) -ne 2 ] || rm "/many/round$((n - 1))"
+			sync
+			n=$((n + 1))
+			echo "$n" | dd of=/dev/pdb bs=512 conv=sync,fsync 2> /dev/null
+		done
+		echo "disk: $n rounds written"
+		# No sync and no unmounting: the power fails now.
+		poweroff -nf
+		;;
+esac

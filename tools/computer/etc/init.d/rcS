@@ -1,0 +1,20 @@
+#!/bin/sh
+# The start of the computer, after the kernel has mounted the disk and /dev.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /run
+mount -t tmpfs -o mode=1777 tmpfs /tmp
+mount -o remount,rw /
+hostname -F /etc/hostname
+ifconfig lo 127.0.0.1 up
+if [ -e /sys/class/net/eth0 ]; then
+	. /etc/network
+	ifconfig eth0 "$ADDRESS" netmask "$NETMASK" up
+	route add default gw "$GATEWAY"
+fi
+for service in /etc/init.d/S*; do
+	[ ! -x "$service" ] || "$service" start
+done

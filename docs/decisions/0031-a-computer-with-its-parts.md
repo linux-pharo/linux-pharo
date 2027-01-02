@@ -1,7 +1,7 @@
 # 0031 A computer with its parts
 
 - Date: 2027-01-02
-- Status: Working plan, being built
+- Status: Working plan, built
 - Decided by: Maintainer
 
 ## Context
@@ -27,9 +27,12 @@ that are allowed to open the file can too. It belongs to root there.
 **A container gets a device when it is asked for**, as everywhere:
 `docker run --device /dev/kvm`. The computer has it, the container does not.
 
-**What costs more than five percent is an option** of the kernel, and the
-computer is built with those options. The kernel of the quick checks stays
-small.
+**The kernel of the quick checks stays small.** What costs more than a few
+percent of its size (disks, network, users) is in the kernel of the computer
+only.
+
+**A small synchronous disk** instead of `virtio-blk`
+([computer.md](../design/computer.md#the-disk)).
 
 ## When to look at it again
 

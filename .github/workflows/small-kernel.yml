@@ -9,6 +9,8 @@ on:
     paths:
       - 'src/LinuxPharo-Machine/**'
       - 'src/LinuxPharo-Machine-Tests/**'
+      - 'src/LinuxPharo-Kernel/**'
+      - 'src/LinuxPharo-Kernel-Tests/**'
       - 'src/LinuxPharo-User/**'
       - 'src/LinuxPharo-User-Tests/**'
       - 'checks/small-kernel/**'
@@ -18,6 +20,8 @@ on:
     paths:
       - 'src/LinuxPharo-Machine/**'
       - 'src/LinuxPharo-Machine-Tests/**'
+      - 'src/LinuxPharo-Kernel/**'
+      - 'src/LinuxPharo-Kernel-Tests/**'
       - 'src/LinuxPharo-User/**'
       - 'src/LinuxPharo-User-Tests/**'
       - 'checks/small-kernel/**'

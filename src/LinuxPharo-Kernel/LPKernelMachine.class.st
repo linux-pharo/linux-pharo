@@ -12,6 +12,7 @@ The kernel's functions are methods of a subclass of mine that llvm2pharo creates
 - startedFiles: the programs of the files that were started, so that a file is read once; the package LinuxPharo-User fills it.
 - output: the stream the console writes to; the standard output unless set.
 - networkDevice: an LPNetworkDevice, the kernel's eth0; none unless set.
+- disks: the LPDisks, the kernel's pda, pdb and so on, in this order; none unless added. LPComputer keeps them over a restart.
 - kvm: an LPKvm, what the host's /dev/kvm is passed on by; none unless set. The package LinuxPharo-Kvm answers the kernel's requests (protocol *LinuxPharo-Kvm).
 - input: a stream that what is typed on the console comes from while the kernel runs; none unless set. type: puts bytes there directly.
 
@@ -41,11 +42,28 @@ Class {
 		'userLimit',
 		'spareUserMemories',
 		'startedFiles',
-		'kvm'
+		'kvm',
+		'disks'
 	],
 	#category : 'LinuxPharo-Kernel',
 	#package : 'LinuxPharo-Kernel'
 }
+
+{ #category : 'inspecting' }
+LPKernelMachine class >> missingParts [
+	"What the kernel needs and nobody defines, in words. What it asks about /dev/kvm only
+	when there is one is not missing: without LinuxPharo-Kvm there is none."
+
+	^ (self missingSelectors collect: [ :each | self requiredSelectors at: each ]) reject: [ :each |
+		  each includesSubstring: 'pharo_host_kvm_' ]
+]
+
+{ #category : 'accessing' }
+LPKernelMachine >> addDisk: aDisk [
+	"The kernel's next disk. Before the kernel starts: the driver asks once."
+
+	disks addLast: aDisk
+]
 
 { #category : 'running' }
 LPKernelMachine >> boot [
@@ -134,6 +152,86 @@ LPKernelMachine >> fn_pharo_host_console_write: anAddress _: aLength [
 ]
 
 { #category : 'host' }
+LPKernelMachine >> fn_pharo_host_describe: aNumber _: anAddress _: aSize [
+	"void pharo_host_describe(unsigned int what, char *buf, unsigned int size)"
+
+	| text bytes count |
+	text := (Smalltalk vm getSystemAttribute: (aNumber = 0
+			   ifTrue: [ 1006 ]
+			   ifFalse: [ 1003 ])) asString.
+	"1006: the version of the VM, and then what compiled it."
+	bytes := (text copyReplaceAll: ' Compiler' with: String lf) lines first asByteArray.
+	count := bytes size min: aSize - 1.
+	memory replaceFrom: anAddress + 1 to: anAddress + count with: bytes startingAt: 1.
+	memory at: anAddress + count + 1 put: 0.
+	^ 0
+]
+
+{ #category : 'host - disks' }
+LPKernelMachine >> diskRequest: aBlock [
+	"Answer 0 when aBlock could do it, and -EIO when it could not. The kernel says which
+	disk and which sector; the image knows why."
+
+	^ [
+	  aBlock value.
+	  0 ]
+		  on: Error
+		  do: [ :error |
+			  self output nextPutAll: '[pharo] disk: ' , error description; lf; flush.
+			  16rFFFFFFFB ]
+]
+
+{ #category : 'host - disks' }
+LPKernelMachine >> fn_pharo_host_disk_config: aNumber _: anAddress _: aSize [
+	"unsigned int pharo_host_disk_config(unsigned int dev, struct pharo_disk_config *config, unsigned int size)
+
+	struct pharo_disk_config: sectors, 64 bits; flags, 32 bits, of which bit 0 says read
+	only; 4 bytes that are not used."
+
+	| disk bytes count |
+	disk := disks at: aNumber + 1 ifAbsent: [ ^ 0 ].
+	bytes := ByteArray new: 16.
+	bytes uint64AtOffset: 0 put: disk sectors.
+	bytes uint32AtOffset: 8 put: (disk isReadOnly
+			 ifTrue: [ 1 ]
+			 ifFalse: [ 0 ]).
+	count := aSize min: bytes size.
+	memory replaceFrom: anAddress + 1 to: anAddress + count with: bytes startingAt: 1.
+	^ count
+]
+
+{ #category : 'host - disks' }
+LPKernelMachine >> fn_pharo_host_disk_flush: aNumber [
+	"int pharo_host_disk_flush(unsigned int dev)"
+
+	^ self diskRequest: [ (disks at: aNumber + 1) flush ]
+]
+
+{ #category : 'host - disks' }
+LPKernelMachine >> fn_pharo_host_disk_read: aNumber _: aSector _: anAddress _: aLength [
+	"int pharo_host_disk_read(unsigned int dev, unsigned long long sector, void *buf, unsigned int len)"
+
+	^ self diskRequest: [
+		  (disks at: aNumber + 1)
+			  read: aLength
+			  from: aSector
+			  into: memory
+			  startingAt: anAddress + 1 ]
+]
+
+{ #category : 'host - disks' }
+LPKernelMachine >> fn_pharo_host_disk_write: aNumber _: aSector _: anAddress _: aLength [
+	"int pharo_host_disk_write(unsigned int dev, unsigned long long sector, const void *buf, unsigned int len)"
+
+	^ self diskRequest: [
+		  (disks at: aNumber + 1)
+			  write: aLength
+			  to: aSector
+			  from: memory
+			  startingAt: anAddress + 1 ]
+]
+
+{ #category : 'host' }
 LPKernelMachine >> fn_pharo_host_initrd_read: anAddress [
 	"void pharo_host_initrd_read(void *to)"
 
@@ -214,6 +312,7 @@ LPKernelMachine >> imageOpened [
 LPKernelMachine >> initialize [
 
 	super initialize.
+	disks := OrderedCollection new.
 	typed := ByteArray new.
 	typedLock := Semaphore forMutualExclusion.
 	userMemories := Dictionary new.

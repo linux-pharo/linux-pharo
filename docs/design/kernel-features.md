@@ -191,10 +191,8 @@ function pointer lies in the code of the kernel, and here it never does.
 4. For a small distribution `all` is enough on the side of the kernel, as
    far as the questions tell. `fork` is there now
    ([decision 0025](../decisions/0025-a-memory-of-its-own-for-every-process.md));
-   this kernel was not tried with it. What it waits for is a disk
-   that outlives the kernel: the RAM disk passes the check of the stage "A
-   block device" ([plan.md](plan.md#stages)), but what is written to it is
-   gone at the end.
+   this kernel was not tried with it. A disk that outlives the kernel is there
+   too, and a small system starts from it ([computer.md](computer.md)).
 5. In the translator, `indirectbr` before the first program that filters
    packets, and the odd widths before nftables.
 

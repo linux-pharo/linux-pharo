@@ -1,0 +1,5 @@
+# What init does: once, always, and at the end.
+::sysinit:/etc/init.d/rcS
+ttyPharo0::respawn:/sbin/getty -L 0 ttyPharo0 vt100
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/init.d/rcK

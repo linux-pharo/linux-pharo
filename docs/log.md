@@ -1070,3 +1070,12 @@ the tag `v7.4`.
   again. Starting an old program would be a silent mistake, so a program of
   the boot writes one program over another in every way a file can change,
   and starts it each time.
+- **A computer with its parts** (2027-01-02). The kernel starts from a disk
+  that is a file of the host, to `login:`; `reboot` is another start with the
+  same disk ([computer.md](design/computer.md),
+  [0031](decisions/0031-a-computer-with-its-parts.md)). The driver for the
+  disk is small and synchronous and not `virtio-blk`, as planned. The first
+  start from it failed: without an initrd there was no `/dev` and no `/root`
+  to mount anything on. Every other kernel carries a small archive with
+  them, which is an assembler file, and this one is bitcode only.
+  `/dev/kvm` no longer has to be asked for.

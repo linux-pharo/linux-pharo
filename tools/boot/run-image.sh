@@ -12,6 +12,8 @@
 #   LINUX_PHARO_MEMORY  size of the linear memory in bytes (default: 64 MiB)
 #   METHOD_FILE         a method file to load instead of translating BUILD's
 #                       kernel; BUILD is then not read
+#   GROUPS_TO_LOAD      what to load of BaselineOfLinuxPharo, separated by
+#                       spaces (default: default, or debugging with DEBUGGING=1)
 #   DEBUGGING           when set to 1, the image also holds the classes of
 #                       LinuxPharo-Debugging, which run.sh's SAMPLES needs
 #
@@ -31,12 +33,13 @@ export PHARO_VM="${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}"
 # The classes the kernel runs on, for both images: the one that translates
 # puts the kernel's class under LPKernelMachine, and so does the one that loads.
 preload=${out%.image}.preload.st
+groups=${GROUPS_TO_LOAD:-$([ "${DEBUGGING:-}" = 1 ] && echo debugging || echo default)}
 cat > "$preload" <<PRELOAD
 [
 Metacello new
 	baseline: 'LinuxPharo';
 	repository: 'tonel://$(realpath "$HERE/../../src")';
-	load: #( '$([ "${DEBUGGING:-}" = 1 ] && echo debugging || echo default)' ) ]
+	load: #( $(printf "'%s' " $groups) ) ]
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !

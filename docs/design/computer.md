@@ -3,8 +3,17 @@
 The Linux in the image is meant to be used like a computer: switch it on, it
 starts from its disk, log in, what you write stays, restart it, and its parts
 are there without being asked for. Containers are something that runs on such
-a computer. This page lists the parts: what is there, what a real computer
-shows in its place, and what is missing.
+a computer.
+
+```sh
+./build.sh fetch
+tools/computer/power-on.sh
+```
+
+The first time this builds the kernel and the system and installs the system
+on a disk, a file. Then, and every time after that, it switches the computer
+on, which ends at `login:` (root, without a password). `reboot` starts it
+again with the same disk, `poweroff` ends Pharo.
 
 The image holds the parts in an `LPComputer`: disks, network card, console.
 Each start of the kernel is a new `LPKernelMachine`, whose memory and tasks
@@ -13,28 +22,42 @@ wrote to a disk.
 
 ## The parts
 
-"Which kernel" says whether the part is in every kernel for this machine, or
-only with an option, because it costs more than five percent of a start or of
-the kernel's size.
+| Part | Here | On a real computer | Missing |
+|---|---|---|---|
+| Processor | `/proc/cpuinfo` says "Pharo virtual machine", its version, and what it runs on; `uname -m` says `pharo`. One processor | Name, features, speed | More than one |
+| Virtualization | `/dev/kvm`, when the computer that Pharo runs on has one that you may open; otherwise nothing is there and nothing is said ([kvm.md](kvm.md)) | The same, if the processor can do it | Tried on x86_64 only |
+| Memory | 64 MiB unless `LINUX_PHARO_MEMORY` says otherwise when the image is made; no MMU | More, with an MMU | |
+| Disk | `/dev/pda`, `/dev/pdb`, and so on: files of the host, byte for byte | `/dev/sda`, `/dev/nvme0n1` | Discarding blocks; a host that is slow holds up the image |
+| Network card | `eth0`. Its cable leads to a gateway and through that to the Internet, without root ([network.md](network.md#out-to-the-internet-and-in)); `FORWARD=8080:80` leads in | There, with a cable or without | DHCP: the address is in `/etc/network`. Clients filter packets with a small program, and the function that runs those [cannot be translated](kernel-features.md#two-instructions) |
+| Console | One terminal, `/dev/ttyPharo0`, on Pharo's standard input and output | A serial port, or a screen and a keyboard | The size of the window |
+| Clock | The kernel starts with the host's date; `/dev/rtc0` reads it | A battery keeps the date | It cannot be set |
+| Restart, switching off | `reboot`, `poweroff`, `halt` | The same; after `halt` a PC stays on | |
+| What it is called | `/sys/devices/soc0`: machine "Pharo virtual machine", and the version of the VM | DMI or a device tree: maker, model, serial number | |
+| `/dev` | Filled by the kernel (`devtmpfs`) with the devices that are there | The same, and `udev` | |
+| System | musl, busybox, an init with scripts, on ext4 | A distribution | Packages |
 
-| Part | Here | On a real computer | Which kernel | Still to do |
-|---|---|---|---|---|
-| Processor | `/proc/cpuinfo` says "Pharo virtual machine", one processor; `uname -m` says `pharo` | Name, features, speed | Every one | More lines, and `/sys/devices/system/cpu` |
-| Virtualization (`/dev/kvm`) | There when the computer that Pharo runs on has one and lets you open it; otherwise nothing is there and nothing is said ([kvm.md](kvm.md)) | The same, if the processor can do it | Every one | Pharo's minimal image cannot: it has no FFI. arm64 is not tried |
-| `/dev` | Filled by the kernel (`devtmpfs`) with the devices that are there | The same, and `udev` | Every one | |
-| Memory | 64 MiB unless `LINUX_PHARO_MEMORY` says otherwise; no MMU | More, with an MMU | Every one | |
-| Console | One terminal on Pharo's standard input and output | A serial port, or a screen and a keyboard | Every one | |
-| Disk | Not there. An ext4 in memory works, and is gone at the end | `/dev/sda`, `/dev/nvme0n1` | Option `disk` | A file of the host as a disk, and a start from it |
-| Restart, switching off | `reboot` ends Pharo, like `poweroff` | Starts again; switches off | Every one | A restart with the same disk |
-| Clock | Counts from the start; the date is 1970 | A battery keeps the date | Every one | The host's date at the start, and `/dev/rtc0` |
-| Network card | `eth0` when somebody puts one into the machine ([network.md](network.md)) | There, with a cable or without | Option | One from the start, an address, a way out |
-| What the computer is called | Nothing | DMI or a device tree: maker, model, serial number | | `/sys` has to say that this is the Pharo VM and no other machine |
-| First programs | Test programs, or a shell, from an archive in memory | A distribution on the disk, its services, `login:` | | The same, from the disk |
-
-## Options and what they cost
-
-The rule for the kernel that everything here starts with: a part comes in
-when the start and the size stay within 1.05 times of what they were.
-Otherwise it is an option, and the computer as a whole uses the kernel with
-the options in it. Numbers are in
+`/dev/kvm`, `/dev`, the restart and the date are in every kernel for this
+machine. The disk, the network, `/sys` and users cost more than a few percent
+of its size, so they are in the kernel of the computer
+([computer.config](../../experiments/kernel-features/fragments/computer.config))
+and not in that of the quick checks. Numbers are in
 [measurements](../measurements.md#a-computer-with-its-parts).
+
+## The disk
+
+[disk.c](https://github.com/linux-pharo/linux/blob/pharo-7.4/arch/pharo/kernel/disk.c)
+is a small synchronous driver: the kernel asks the image to read, write or
+flush, and the request is done when the image answers. Linux's own
+`virtio-blk` would have needed a transport of our own, because there is no
+memory-mapped I/O here, and a queue that the image reads out of the kernel's
+memory; what it gives, several requests at once, one process that reads and
+writes a file cannot use.
+
+What was written is not safe before a flush. The driver says that there is a
+write cache, ext4 asks for flushes where the order matters to it, and a flush
+is the host's `fsync`. `checks/disk` records every write and every flush of a
+program that writes, makes the disk again as it may look when the power fails
+at one of many moments (all that was flushed, and any part of the rest in any
+order), and lets `e2fsck` repair it: what was flushed has to be there.
+
+Two kernels on one file system destroy it, so the scripts lock the file.

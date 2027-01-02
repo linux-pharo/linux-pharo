@@ -17,6 +17,12 @@
 #                       before it starts, followed by the end-of-file key
 #                       (default: none). INPUT=/dev/stdin reads standard
 #                       input to its end first.
+#   DISK                files that are the machine's disks, with colons between
+#                       them: the first is /dev/pda, the second /dev/pdb. What
+#                       the kernel writes is there at the next start. One that
+#                       may not be written can only be read. Each belongs to one
+#                       machine at a time. Only for a kernel with the block
+#                       layer (default: none)
 #   KVM                 whether the kernel's programs find a /dev/kvm, which is
 #                       the host's (docs/design/kvm.md): 1 or 0 (default: 1
 #                       when this process may open the host's)
@@ -52,6 +58,11 @@ export LINUX_PHARO_COMMAND_LINE="$*"
 # As with a processor that has no virtualization, nothing is said without one.
 if [ -z "${KVM:-}" ] && [ -c /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then KVM=1; fi
 [ "${KVM:-}" != 1 ] || export LINUX_PHARO_KVM=1
+if [ -n "${DISK:-}" ]; then
+	. "$HERE/disks.sh"
+	take_disks "$DISK"
+	export LINUX_PHARO_DISKS="$DISKS"
+fi
 if [ -n "${INITRD:-}" ]; then
 	LINUX_PHARO_INITRD=$(realpath "$INITRD")
 	export LINUX_PHARO_INITRD

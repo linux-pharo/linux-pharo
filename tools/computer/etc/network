@@ -1,0 +1,5 @@
+# The one network card. The other end of its cable answers as 10.0.2.2 and
+# passes questions for names on from 10.0.2.3 (/etc/resolv.conf).
+ADDRESS=10.0.2.15
+NETMASK=255.255.255.0
+GATEWAY=10.0.2.2
