@@ -150,7 +150,7 @@ inside() {
 			sort > "$OUT/$side/found"
 	done
 	diff "$OUT/outside/found" "$OUT/inside/found" > "$OUT/logs/found.diff" || echo "the two sides are configured differently: $OUT/logs/found.diff"
-	logged inside-cc1 make -k -C "$BUILD/gcc/gcc" -j"$JOBS" cc1 MAKEINFO=true USE_THIN_ARCHIVES=no \
+	logged inside-cc1 make -C "$BUILD/gcc/gcc" -j"$JOBS" cc1 MAKEINFO=true USE_THIN_ARCHIVES=no \
 		CC_FOR_BUILD=cc CXX_FOR_BUILD=c++
 	cp "$BUILD/gcc/gcc/cc1" "$OUT/cc1"
 	ls -l "$OUT/cc1"
@@ -173,12 +173,13 @@ tools() {
 count() {
 	[ -e "$OUT/cc1" ] || stop "no cc1 in $OUT: run '$0 inside' first"
 	LLVM2PHARO=${LLVM2PHARO:-$WORK/llvm2pharo}
-	PHARO_VM=${PHARO_VM:-$LLVM2PHARO/build/vm/pharo}
+	PHARO_VM=${PHARO_VM:-$WORK/vm/pharo}
 	: "${LLVM2PHARO_LIBLLVM:=libLLVM.so.$CLANG_VERSION.1}"
 	export PHARO_VM LLVM2PHARO_LIBLLVM
 	LINUX_PHARO_PROGRAM=$OUT/cc1 LINUX_PHARO_TABLE=$OUT/functions.tsv LLVM2PHARO_ROOT=$LLVM2PHARO \
 		"$PHARO_VM" --headless "${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
-		"$LLVM2PHARO/scripts/load.st" "$HERE/count.st" | tee "$OUT/count.txt"
+		"$LLVM2PHARO/scripts/load.st" "$HERE/count.st" > "$OUT/count.txt" || { tail "$OUT/count.txt"; exit 1; }
+	cat "$OUT/count.txt"
 }
 
 case "${1:-all}" in
