@@ -104,9 +104,9 @@ else:
         words = shlex.split(line)
         tool = words[0].removeprefix(target + '-')
         commands.append(f'/bin/{tool} {arguments(f"link{number}.{tool}", words[1:])}')
-        needed.update(w for w in words[1:] if (kernel / w).is_file() and w not in objects and not w.endswith('.a') and w != "vmlinux.inside")
+        needed.update(w for w in words[1:] if (kernel / w).is_file() and w not in objects and not w.endswith('.a') and not w.endswith('.inside'))
         needed.update(w.split('=', 1)[1] for w in words[1:] if w.startswith('--script='))
-    commands.append('send /linux/vmlinux.inside')
+    commands += ['send /linux/vmlinux.inside', 'send /linux/shell.inside']
 
 for name in sorted(needed):
     source, to = kernel / name, root / 'linux' / os.path.normpath(name)

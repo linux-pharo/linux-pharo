@@ -57,6 +57,20 @@ print(shlex.join([t + 'ld'] + flags + ['--script=arch/x86/kernel/vmlinux.lds', '
     '.vmlinux.export.o', 'init/version-timestamp.o', '--no-whole-archive', '--start-group'] + new[1:] + ['--end-group']))
 PYTHON
 	sh -e link.sh)
+	# The first program for it, recorded the way the kernel's build records.
+	cp "$HERE/shell.c" "$KERNEL/shell.c"
+	(cd "$KERNEL" &&
+		command="$TARGET-gcc -m32 -Os -Wall -static -fno-pic -fno-stack-protector -ffreestanding -nostdinc -Itools/include/nolibc -Iusr/include -c -o shell.o shell.c" &&
+		run headers > "$OUT/logs/kernel-headers.log" 2>&1 &&
+		$command &&
+		{
+			echo "savedcmd_shell.o := $command"
+			echo "source_shell.o := shell.c"
+			printf 'deps_shell.o := \\\n'
+			${command% -c*} -M shell.c | sed 's/^[^:]*://' | tr -d '\\' | tr -s ' \n' '\n\n' | sed '/^$/d;s|.*|  & \\|'
+			echo
+		} > .shell.o.cmd &&
+		echo "$TARGET-ld -m elf_i386 -static -o shell.inside shell.o" >> link.sh && tail -n 1 link.sh | sh -e)
 fi
 ls -l "$KERNEL/vmlinux.inside"
 "$HERE/commands.py" "$KERNEL" "$root" "$TARGET" "$@"
