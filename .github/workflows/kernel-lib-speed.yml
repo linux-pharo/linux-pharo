@@ -52,6 +52,9 @@ jobs:
 
       - name: Get the Pharo VM and image
         run: |
+          # The VM the kernel boots on, which compiles larger methods than the one llvm2pharo names.
+          . ./versions.lock
+          sed -i "s/^PHARO_VM_RELEASE=.*/PHARO_VM_RELEASE=$PHARO_VM_RELEASE/" llvm2pharo/scripts/pharo-version
           llvm2pharo/scripts/get-vm.sh
           llvm2pharo/scripts/get-image.sh
 
