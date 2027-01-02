@@ -469,11 +469,11 @@ LPGuest >> script [
 			  nextPutAll: '[ "$word" != '; nextPutAll: (self quote: self stopRequest);
 			  nextPutAll: ' ] || { word=linux-pharo-signal; number=15; pattern='; nextPutAll: (self quote: (self patternForSignal: 15));
 			  nextPutAll: '; }'; lf;
-			  nextPutAll: '[ "$word" != linux-pharo-signal ] || ! grep -q "$pattern" "/proc/$(cat ';
+			  nextPutAll: '[ "$word" != linux-pharo-signal ] || { grep -q "$pattern" "/proc/$(cat ';
 			  nextPutAll: self class commandFile;
-			  nextPutAll: ')/status" 2>/dev/null || kill "-$number" "$(cat ';
+			  nextPutAll: ')/status" 2>/dev/null && kill "-$number" "$(cat ';
 			  nextPutAll: self class commandFile;
-			  nextPutAll: ')"'; lf;
+			  nextPutAll: ')"; }'; lf;
 			  nextPutAll: 'done ) </dev/console >/dev/null 2>&1 &'; lf;
 			  nextPutAll: 'echo '; nextPutAll: (self quote: self class commandStarts); lf;
 			  nextPutAll: 'unset TERM'; lf;

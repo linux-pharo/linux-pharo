@@ -84,10 +84,10 @@ Works today:
   ([p4-pharo](https://github.com/linux-pharo/p4-pharo)) are projects of
   their own.
 - Ten machines of one kernel start in one image in about two seconds, and the
-  `docker` command lists them and starts more (`docker ps`, `docker run -d`)
-  through a server written in Pharo (`tools/machines/serve.sh`,
-  [hypervisor](docs/design/hypervisor.md)). `docker logs`, `docker stop` and
-  `docker rm` do not work yet
+  `docker` command runs, lists, reads, stops and removes them (`docker run`,
+  `logs`, `stop`, `rm`, `ps`, `inspect`, `-e`, `-p`) through a server written
+  in Pharo (`tools/machines/serve.sh`,
+  [hypervisor](docs/design/hypervisor.md))
 - Real kernel code runs as Pharo methods: nineteen files of the kernel's
   `lib/` (strings, sorting, number parsing, `vsnprintf`, CRCs, 64-bit
   division, bitmaps), compiled by an unpatched clang without the kernel's
