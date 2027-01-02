@@ -2,12 +2,15 @@
 LINUX_PHARO_SECTIONS, and call start_kernel on it, with the file named by
 LINUX_PHARO_INITRD as its initial RAM file system. The bytes of the file named by
 LINUX_PHARO_INPUT are typed on its console and followed by the end-of-file key; with
-LINUX_PHARO_TERMINAL set, what is typed on standard input goes there. See boot.sh."
+LINUX_PHARO_TERMINAL set, what is typed on standard input goes there. With LINUX_PHARO_KVM
+set, the host's /dev/kvm is passed on. See boot.sh."
 [
 Metacello new
 	baseline: 'LinuxPharo';
 	repository: 'tonel://' , (OSEnvironment current at: 'LINUX_PHARO_SRC');
-	load ]
+	load: ((OSEnvironment current includesKey: 'LINUX_PHARO_KVM')
+			 ifTrue: [ #( 'default' 'kvm' ) ]
+			 ifFalse: [ 'default' ]) ]
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !
@@ -49,6 +52,9 @@ machine commandLine: (environment at: 'LINUX_PHARO_COMMAND_LINE' ifAbsent: [ '' 
 	machine type: bytes , #[ 4 ].
 	note value: 'typed ahead: ' , bytes size printString , ' bytes and the end-of-file key' ].
 (environment includesKey: 'LINUX_PHARO_TERMINAL') ifTrue: [ machine input: Stdio stdin ].
+(environment includesKey: 'LINUX_PHARO_KVM') ifTrue: [
+	machine kvm: (Smalltalk at: #LPKvm) new.
+	note value: 'the host''s /dev/kvm is there for the programs' ].
 note value: 'calling start_kernel'.
 status := [
           | code |

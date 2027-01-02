@@ -11,6 +11,7 @@ The kernel's functions are methods of a subclass of mine that llvm2pharo creates
 - userMemories, userMemory, user, userLimit, spareUserMemories: the memories of the processes by their handles, the one the running task uses, its ByteArray (an empty one while there is none), how many bytes all of them together may take (nil: no limit), and the ByteArrays of processes that ended, kept for the next ones. The package LinuxPharo-User fills them too (protocol user memory).
 - output: the stream the console writes to; the standard output unless set.
 - networkDevice: an LPNetworkDevice, the kernel's eth0; none unless set.
+- kvm: an LPKvm, what the host's /dev/kvm is passed on by; none unless set. The package LinuxPharo-Kvm answers the kernel's requests (protocol *LinuxPharo-Kvm).
 - input: a stream that what is typed on the console comes from while the kernel runs; none unless set. type: puts bytes there directly.
 
 	machine := (compiler machineSuperclass: LPKernelMachine; compile: module) new.
@@ -37,7 +38,8 @@ Class {
 		'userMemory',
 		'user',
 		'userLimit',
-		'spareUserMemories'
+		'spareUserMemories',
+		'kvm'
 	],
 	#category : 'LinuxPharo-Kernel',
 	#package : 'LinuxPharo-Kernel'
@@ -145,6 +147,15 @@ LPKernelMachine >> fn_pharo_host_initrd_size [
 ]
 
 { #category : 'host' }
+LPKernelMachine >> fn_pharo_host_kvm_present [
+	"int pharo_host_kvm_present(void)"
+
+	^ kvm
+		  ifNil: [ 0 ]
+		  ifNotNil: [ 1 ]
+]
+
+{ #category : 'host' }
 LPKernelMachine >> fn_pharo_host_memory_size [
 	"unsigned long pharo_host_memory_size(void)"
 
@@ -188,6 +199,13 @@ LPKernelMachine >> fn_pharo_host_net_write: aNumber _: anAddress _: aLength [
 
 	networkDevice transmit: (memory copyFrom: anAddress + 1 to: anAddress + aLength).
 	^ 0
+]
+
+{ #category : 'events' }
+LPKernelMachine >> imageOpened [
+
+	super imageOpened.
+	kvm ifNotNil: [ kvm imageOpened ]
 ]
 
 { #category : 'initialization' }
@@ -285,6 +303,7 @@ LPKernelMachine >> stopProcesses [
 
 	(inputProcess notNil and: [ inputProcess ~~ Processor activeProcess ]) ifTrue: [ inputProcess terminate ].
 	inputProcess := nil.
+	kvm ifNotNil: [ kvm shutDown ].
 	super stopProcesses
 ]
 
