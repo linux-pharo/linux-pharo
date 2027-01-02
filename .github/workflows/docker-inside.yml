@@ -74,14 +74,24 @@ jobs:
           grep -F 'Hello from Docker!' out/outside.log
           grep -E 'guest: [0-9.]+ s: end' out/outside.log
 
-      - name: With a network, by a kvmtool with the address sanitizer
+      - name: With a network, by a kvmtool with musl, in gdb
         run: |
           git -C kvmtool clean -q -fdx
           sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
-          BIOS_CFLAGS=-fno-sanitize=address make -s -C kvmtool WERROR=0 CPPFLAGS='-fsanitize=address -fsanitize-recover=address -fno-omit-frame-pointer' LDFLAGS=-fsanitize=address lkvm > out/asan-build.log 2>&1 || tail -20 out/asan-build.log
           sed 's/^mode=none$/mode=user/' tools/kvmtool/guest-command.txt > out/network-command.txt
-          ASAN_OPTIONS=halt_on_error=0:detect_leaks=0:log_path=$PWD/out/asan.log TIMEOUT=120 COMMAND=$PWD/out/network-command.txt tools/kvmtool/start.sh kvmtool/lkvm out | tee out/outside-network.log
-          cat out/asan.log* | head -150 || true
+          cat > out/gdb.txt <<'EOF'
+          set pagination off
+          handle SIG32 SIG33 SIG34 SIG35 SIG36 SIG37 SIGUSR1 SIGPIPE nostop noprint pass
+          run
+          info threads
+          bt full 12
+          thread apply all bt 12
+          kill
+          EOF
+          docker run --rm --network host --device /dev/kvm -v "$PWD:/w" -w /w alpine sh -c '
+            apk add -q build-base linux-headers bash gdb musl-dbg && make -s -C kvmtool WERROR=0 CPPFLAGS=-U_FORTIFY_SOURCE lkvm-static > out/musl-build.log 2>&1
+            cd out; set --; while IFS= read -r line; do set -- "$@" "$line"; done < network-command.txt
+            timeout 90 gdb -batch -x gdb.txt --args ../kvmtool/lkvm-static "$@" < /dev/null' | tee out/gdb.log | tail -n 150
 
       - name: Keep the logs
         if: always()
