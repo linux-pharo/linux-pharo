@@ -145,6 +145,25 @@ LPDockerServerTest >> testAttachBeforeStart [
 ]
 
 { #category : 'tests' }
+LPDockerServerTest >> testAttachToARunningContainer [
+
+	| socket stream |
+	self create: 'r' body: '{"Image":"shell","Cmd":["step"]}'.
+	self client: '/containers/r/start' method: #POST body: nil.
+	(Delay forMilliseconds: 300) wait.
+	socket := Socket newTCP.
+	socket connectTo: #[ 127 0 0 1 ] port: server port.
+	stream := SocketStream on: socket.
+	stream binary.
+	[
+	self head: 'POST /containers/r/attach?stream=1&stdout=1&stderr=1 HTTP/1.1' stream: stream.
+	(Delay forMilliseconds: 300) wait.
+	(hypervisor guestNamed: 'r') type: 'go' , String lf.
+	"What was written before is for docker logs."
+	self assert: (self bodyOf: stream upToEnd asString) asByteArray equals: (self frame: 'two' , String lf) ] ensure: [ stream close ]
+]
+
+{ #category : 'tests' }
 LPDockerServerTest >> testAbandonedWaitsAndFollowsAreGivenUp [
 	"docker run -d asks to wait and goes; a person ends docker logs -f."
 
@@ -163,6 +182,47 @@ LPDockerServerTest >> testAbandonedWaitsAndFollowsAreGivenUp [
 	deadline := Time millisecondClockValue + 5000.
 	[ server connectionCount > 0 and: [ Time millisecondClockValue < deadline ] ] whileTrue: [ (Delay forMilliseconds: 100) wait ].
 	self assert: server connectionCount equals: 0
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> halfClose: aCount input: aString create: aBody [
+	"What checks/hypervisor/half-close.py prints: a client that closes its side before the
+	answer comes. It runs next to this process, which has to answer it."
+
+	| script output deadline |
+	script := (OSEnvironment current at: 'LINUX_PHARO_SRC' ifAbsent: [ '' ]) , '/../checks/hypervisor/half-close.py'.
+	script asFileReference exists ifFalse: [ ^ self skip: 'LINUX_PHARO_SRC does not name the sources' ].
+	output := FileReference newTempFilePrefix: 'half-close' suffix: '.txt'.
+	[
+	LibC system: ('(python3 "{1}" {2} {3} ''{4}'' ''{5}''; echo done) > "{6}" 2>&1 &' format: {
+				 script.
+				 server port.
+				 aCount.
+				 aString.
+				 aBody.
+				 output fullName }).
+	deadline := DateAndTime now + 120 seconds.
+	[ output exists and: [ output contents endsWith: 'done' , String lf ] ] whileFalse: [
+		DateAndTime now > deadline ifTrue: [ self fail: 'half-close.py does not end' ].
+		(Delay forMilliseconds: 50) wait ].
+	^ output contents allButLast: 5 ] ensure: [ output ensureDelete ]
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testAttachLosesNothingOfAShortCommand [
+	"The command writes and ends at once, and the client has closed its side before that. The
+	VM hears of the closing only when it still watches the connection for more to read, which
+	depends on how the request arrived; the watcher here makes that happen every time."
+
+	| watcher |
+	self timeLimit: 150 seconds.
+	watcher := [ [
+	           (server instVarNamed: 'server') connections copy do: [ :each | each socket ifNotNil: [ :socket | socket dataAvailable ] ].
+	           (Delay forMilliseconds: 1) wait ] repeat ] forkAt: Processor activePriority + 1.
+	[
+	self
+		assert: (self halfClose: 200 input: '' create: '{"Image":"shell","Cmd":["echo","hi"]}')
+		equals: '200 b''\x01\x00\x00\x00\x00\x00\x00\x03hi\n''' , String lf ] ensure: [ watcher terminate ]
 ]
 
 { #category : 'tests' }
