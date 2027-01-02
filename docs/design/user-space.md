@@ -389,7 +389,10 @@ threads want 10,000 times each; a condition variable, and a wait for one that
 times out; thread-local variables and keys; 100 detached threads; `malloc`
 and `printf` in four threads; a reader-writer lock; signals and `setjmp` in
 two threads; cancellation in `read`, in a wait for a condition and in a loop;
-`fork` from a thread; the end of a process with three threads.
+`fork` from a thread; the end of a process with three threads. Of 29 tests of
+musl's libc-test for threads and processes 26 pass, and pigz with three
+threads writes the bytes it writes outside
+([checks/threads](../../checks/threads/README.md)).
 
 **Not there:** a guard page below a thread's stack; mutexes and semaphores
 shared between processes, as no memory is.

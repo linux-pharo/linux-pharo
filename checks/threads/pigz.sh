@@ -20,7 +20,7 @@ fetch() { # NAME COMMIT
 fetch zlib 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf	# 1.3.1
 fetch pigz fe4894f57739e3039a2ffc2a2a360d35e19bacbe	# 2.8
 flags="-O2 -w -DNOZOPFLI -DHAVE_UNISTD_H -I$P/zlib"
-sources="zlib/adler32 zlib/crc32 zlib/deflate zlib/inflate zlib/inffast zlib/inftrees zlib/trees zlib/zutil
+sources="zlib/adler32 zlib/crc32 zlib/deflate zlib/inflate zlib/infback zlib/inffast zlib/inftrees zlib/trees zlib/zutil
 	pigz/pigz pigz/yarn pigz/try"
 objects=
 for source in $sources; do
@@ -37,7 +37,8 @@ cc -O2 "-DPIGZ=\"$P/pigz-outside\"" "-DDIRECTORY=\"$P/work\"" -o "$P/drive" "$HE
 
 cat "$WORK/linux/kernel/fork.c" "$WORK/linux/kernel/signal.c" "$WORK/linux"/kernel/futex/*.c | head -c 400000 > "$P/input"
 cp "$P/input" "$P/work/input"
-"$P/drive" > "$P/outside.txt"
+"$P/drive" > "$P/outside-all.txt"
+grep '^pigz: ' "$P/outside-all.txt" > "$P/outside.txt"
 cat > "$P/list" <<LIST
 dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
@@ -48,7 +49,9 @@ file /work/input $P/input 0644 0 0
 LIST
 boot "$P/list" "$OUT/pigz-inside.log" 1500
 tr -d '\r' < "$OUT/pigz-inside.log" | grep -a '^pigz: ' > "$P/inside.txt" || true
-tr -d '\r' < "$OUT/pigz-inside.log" | grep -a '^time: ' || true
+for side in "$P/outside-all.txt" "$OUT/pigz-inside.log"; do
+	echo "$(basename "$side"): $(tr -d '\r' < "$side" | grep -a '^time: ' | tr '\n' ' ')"
+done
 cat "$P/inside.txt"
 diff "$P/outside.txt" "$P/inside.txt"
 echo "the same outside"

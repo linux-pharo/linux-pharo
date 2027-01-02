@@ -1599,6 +1599,35 @@ On arm64 the peak is 11% higher with parameter 6 at 0, 480 MB in place of 433.
 1.12 of the time (three rounds). The survivor spaces grow with it, so they are
 full less often, and more is moved back and forth.
 
+## Threads
+
+2027-01-02, GitHub's runners with 4 cores
+([run 53262358988](https://github.com/linux-pharo/linux-pharo/actions/runs/53262358988)).
+Programs of one thread before and after threads were added, with the kernel,
+the translator and the C library of each side
+([experiments/program-speed](../experiments/program-speed)). After divided by
+before, the median of nine rounds in each of six boots:
+
+| Part | arm64 | x86_64 |
+|---|---|---|
+| A loop that calls a function | 1.005 | 1.004 |
+| A loop over words in memory | 0.996 | 1.004 |
+| `malloc` and `free` | 1.010 | 1.022 |
+| `snprintf` | 1.007 | 1.001 |
+| `putc` | 1.000 | 0.958 |
+| `getppid` | 1.003 | 1.007 |
+| `vfork` and `execve` | 1.033 | 1.013 |
+| `posix_spawn` | 1.016 | 0.992 |
+| `fork` | 1.039 | 1.018 |
+| A loop of the busybox shell | 1.018 | 1.026 |
+
+What makes the processes on arm64 a little slower was not looked for. A
+`fork` there went from 0.243 to 0.253 ms. The kernel has its futex turned on
+now, which has work to do when a task begins and ends.
+
+pigz 2.8 compressing 385 kB with three threads took 3.5 s on a busy arm64
+machine, translating pigz included, and 34 ms outside.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

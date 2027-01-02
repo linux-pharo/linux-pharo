@@ -89,15 +89,14 @@ LPUserProgram >> callsBelow: aContext [
 	"The contexts of my program's calls from aContext down to the one that called _start, or
 	the first function of a thread, which is last."
 
-	| contexts context bottoms |
-	bottoms := {
-		           (LPUserProgram >> #start).
-		           (LPUserProgram >> #startThread) }.
+	| contexts context program thread |
+	program := LPUserProgram >> #start.
+	thread := LPUserProgram >> #startThread.
 	contexts := OrderedCollection new.
 	context := aContext.
 	[
 	contexts add: context.
-	bottoms identityIncludes: context method ] whileFalse: [ context := context sender ].
+	context method == program or: [ context method == thread ] ] whileFalse: [ context := context sender ].
 	^ contexts
 ]
 
