@@ -198,6 +198,15 @@ LPDockerServerTest >> testFollowLogs [
 ]
 
 { #category : 'tests' }
+LPDockerServerTest >> testIgnoredOptionsAreSaid [
+
+	| warnings |
+	warnings := [ :aName :aString | (STONJSON fromString: (self create: aName body: aString) contents) at: 'Warnings' ].
+	self assert: (warnings value: 'plain' value: '{"Image":"shell","WorkingDir":"","OpenStdin":false,"HostConfig":{"Binds":null,"Memory":0}}') isEmpty.
+	self assert: (warnings value: 'asking' value: '{"Image":"shell","WorkingDir":"/tmp","OpenStdin":true,"HostConfig":{"Binds":["/a:/b"],"Memory":1048576}}') size equals: 4
+]
+
+{ #category : 'tests' }
 LPDockerServerTest >> testInspect [
 
 	| info |

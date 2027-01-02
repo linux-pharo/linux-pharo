@@ -162,9 +162,10 @@ How it differs from Docker:
   behave as if it were.
 - `-p` listens on 127.0.0.1 unless the request names an address, and publishes
   TCP only.
-- Volumes, the working directory, resource limits, `-i`, `-t`, `exec`, `pull`
-  and images from a registry are not there; what the server does not read of a
-  request is ignored.
+- Volumes, the working directory, resource limits and `-i` are ignored, and
+  the `docker` command says so in a warning. `-t` gets the output without a
+  terminal. `exec`, `pull` and images from a registry are not there, and what
+  else the server does not read of a request is ignored without a word.
 
 `checks/docker/compare.sh` runs the same commands against the Docker daemon of
 the computer and against the server, and compares their output and exit
@@ -178,7 +179,7 @@ workflows `hypervisor` and `docker`.
 
 | | 1, x86_64 | 10, x86_64 | 10, arm64 | 100, x86_64 |
 |---|---|---|---|---|
-| From the first start to the last prompt, translating busybox on the way | 1.7 s | 2.9 s | 3.8 s | 15.4 s |
+| From the first start to the last prompt, translating busybox on the way | 1.7 s | 2.9 s | 3.8 s | 12.0 to 16.4 s in three runs |
 | Resident memory of Pharo before the first machine | 292 MiB | 292 MiB | 284 MiB | 292 MiB |
 | The same with all machines | 317 MiB | 909 MiB | 903 MiB | 6867 MiB |
 | CPU time of the VM in 10 s with nothing typed | 0.08 s | 0.11 s | 0.04 s | 0.12 s |
@@ -186,7 +187,9 @@ workflows `hypervisor` and `docker`.
 Each further machine adds about 62 to 66 MiB, which is mostly its linear
 memory. With one of a hundred machines in a loop without end, the other 96
 that were left answered one command each, one after the other, in 13.4 s.
-Every check of `many.sh` passed at 1, 10 and 100.
+Every check of `many.sh` passed at 1, 10 and 100. A hundred machines started
+with `docker run -d` had each written their line after 17 s, `docker logs` read
+each, and `docker rm -f` of all of them took 1 s.
 
 ## Not there yet
 
