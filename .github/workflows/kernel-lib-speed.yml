@@ -1,0 +1,71 @@
+# The time of the calls of checks/kernel-lib, next to WebAssembly builds of the same
+# bitcode (experiments/kernel-lib-speed).
+name: kernel-lib-speed
+
+on:
+  push:
+    branches: [measure-kernel-lib]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LLVM_VERSION: 21
+  KERNEL_REF: v7.4-rc1
+  LLVM2PHARO_REF: 1fcfe8dcec5e51b7baa7d5f0e8b1d9365eea0b4b
+  NODE_VERSION: v26.15.1
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: linux-pharo/llvm2pharo
+          ref: ${{ env.LLVM2PHARO_REF }}
+          path: llvm2pharo
+
+      - name: Get the parts of the kernel's source that the check reads
+        run: |
+          git clone --depth 1 --branch "$KERNEL_REF" --filter=blob:none --sparse \
+            https://github.com/torvalds/linux.git linux
+          git -C linux sparse-checkout set include lib mm kernel
+
+      - name: Install clang, the LLVM tools, wasm-ld and libLLVM
+        run: |
+          sudo install -d /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key |
+            sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM_VERSION main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "clang-$LLVM_VERSION" "lld-$LLVM_VERSION" "llvm-$LLVM_VERSION" "libllvm$LLVM_VERSION" bc unzip
+
+      - name: Get the Pharo VM and image
+        run: |
+          llvm2pharo/scripts/get-vm.sh
+          llvm2pharo/scripts/get-image.sh
+
+      - name: Get node
+        run: |
+          machine=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
+          curl --fail --silent --show-error --location \
+            "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-$machine.tar.xz" | tar -xJ
+          mv "node-$NODE_VERSION-linux-$machine" node
+
+      - name: Build, check and time
+        run: |
+          export PATH="$PWD/node/bin:/usr/lib/llvm-$LLVM_VERSION/bin:$PATH"
+          export LLVM2PHARO_LIBLLVM="libLLVM.so.$LLVM_VERSION.1"
+          export LLVM2PHARO="$PWD/llvm2pharo"
+          KERNEL_SRC="$PWD/linux" checks/kernel-lib/run.sh
+          experiments/kernel-lib-speed/run.sh checks/kernel-lib/build
