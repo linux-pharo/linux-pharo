@@ -9,7 +9,8 @@
 #
 #   ./build.sh fetch && KERNEL_FEATURES=computer ./build.sh build
 #
-#   FAILURES  at how many moments the power fails (default: 200)
+#   FAILURES  at how many moments the power fails (default: 10: with the
+#             flushes left out, 23 of 30 broke the disk)
 #
 # The logs and the disks are in WORK/disk. Exit status: 0 when everything
 # that was written is there.
@@ -73,7 +74,7 @@ echo "== the power fails while a program writes"
 cp "$OUT/disk.img" "$OUT/before.img"
 DISK_RECORD=$OUT/record run writer.log
 expect writer.log "disk: 60 rounds written"
-"$HERE/crash.py" "$OUT/record" "$OUT/before.img" "$OUT/crashed.img" "${FAILURES:-200}" || failed=1
+"$HERE/crash.py" "$OUT/record" "$OUT/before.img" "$OUT/crashed.img" "${FAILURES:-10}" || failed=1
 
 echo "== and the kernel repairs it at the next start"
 run repaired.log init=/bin/ash -- -c '"ls /many | wc -l; echo disk: went on; poweroff -f"'
