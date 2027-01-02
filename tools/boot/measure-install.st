@@ -1,7 +1,7 @@
 "Translate the kernel, boot it to the prompt of busybox's shell and give it four jobs to do:
- a loop of 10,000 rounds, grep -c in 267 KB, ls / and /bin/true ten times. One line for each:
+ a loop of 10,000 rounds, grep -c in 267 KB, ls / a hundred times and /bin/true ten times. One line for each:
  MEASURED <name> <ms of the processor, the thread of the VM> <ms of the clock>; for the jobs
- the median of five rounds. Read after llvm2pharo's load.st."
+ the median of nine rounds. Read after llvm2pharo's load.st."
 [
 Metacello new
 	baseline: 'LinuxPharo';
@@ -50,7 +50,7 @@ machine output: console.
 jobs := {
 	('loop' -> 'for a in 0 1 2 3 4 5 6 7 8 9; do for b in 0 1 2 3 4 5 6 7 8 9; do for c in 0 1 2 3 4 5 6 7 8 9; do for d in 0 1 2 3 4 5 6 7 8 9; do :; done; done; done; done').
 	('grep' -> 'grep -c clocksource /bench').
-	('ls' -> 'ls /').
+	('ls100' -> 'for a in 0 1 2 3 4 5 6 7 8 9; do for b in 0 1 2 3 4 5 6 7 8 9; do ls /; done; done').
 	('true10' -> 'for i in 0 1 2 3 4 5 6 7 8 9; do /bin/true; done') }.
 job := [ :line | | from used wall |
 	from := console size. used := cpu value. wall := Time microsecondClockValue.
@@ -63,11 +63,11 @@ step value: 'boot' value: [
 	console waitFor: '/ # ' after: 0 ].
 jobs do: [ :each | job value: each value ].
 jobs do: [ :each | | times |
-	times := (1 to: 5) collect: [ :round | job value: each value ].
+	times := (1 to: 9) collect: [ :round | job value: each value ].
 	report
 		value: each key
-		value: (times collect: [ :time | time first ]) sorted third
-		value: (times collect: [ :time | time second ]) sorted third ].
+		value: (times collect: [ :time | time first ]) sorted fifth
+		value: (times collect: [ :time | time second ]) sorted fifth ].
 Smalltalk exit: 0 ]
 	on: Error
 	do: [ :error | Stdio stdout << 'ERROR ' << error description; lf; flush. Smalltalk exit: 1 ] ] forkAt: 70
