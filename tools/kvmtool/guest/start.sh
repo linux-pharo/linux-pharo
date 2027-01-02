@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs in the guest when Alpine has started: start the unchanged dockerd and
-# give it two images from files. Then demo.sh runs containers.
+# give it two images from files. Then demo.sh runs containers, or, when the
+# kernel's command line has the word "agent", agent.sh waits for commands.
 exec < /dev/console > /dev/console 2>&1
 at() { echo "guest: $(cut -d' ' -f1 /proc/uptime) s: $*"; }
 say() { echo "guest: \$ $*"; }
@@ -33,4 +34,8 @@ for image in hello-world alpine; do
 	docker load -i /images/$image.tar
 done
 at "images loaded"
-. /root/demo.sh
+if grep -q -w agent /proc/cmdline; then
+	. /root/agent.sh
+else
+	. /root/demo.sh
+fi

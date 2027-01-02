@@ -1,0 +1,18 @@
+expect / #
+type uname -a\n
+expect pharo
+expect / #
+type docker run hello-world\n
+expect Hello from Docker!
+expect / #
+type docker run --rm alpine uname -a\n
+expect x86_64
+expect / #
+type docker pull -q busybox && docker run --rm busybox sh -c 'echo $((6*7)) from busybox; exit 3'; echo status $?\n
+expect status
+expect / #
+type docker ps -a\n
+expect / #
+type tail -n 5 /tmp/docker-x86.log\n
+expect / #
+type exit\n

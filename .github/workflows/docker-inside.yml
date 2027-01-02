@@ -3,6 +3,7 @@
 #   outside   the same guest started by the same kvmtool on the machine itself,
 #             and what kvmtool asks of KVM
 #   inside    started by kvmtool as a program of the Linux in a Pharo image
+#   front     docker run of a container of the image, and docker run in that
 name: docker-inside
 
 on:
@@ -153,4 +154,71 @@ jobs:
             work/kvmtool/*.log
             logs/*.log
             work/build.log
+          if-no-files-found: warn
+
+  front:
+    needs: outside
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install clang, the LLVM tools and libLLVM
+        run: |
+          . ./versions.lock
+          sudo install -d /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key |
+            sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$CLANG_VERSION main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "clang-$CLANG_VERSION" "lld-$CLANG_VERSION" "llvm-$CLANG_VERSION" "libllvm$CLANG_VERSION" \
+            make gcc flex bison bc unzip python3 libelf-dev
+
+      - name: Fetch what versions.lock names
+        run: ./build.sh fetch
+
+      - name: Fetch kvmtool
+        run: |
+          . tools/kvmtool/versions.lock
+          git init -q kvmtool
+          git -C kvmtool fetch -q --depth 1 --no-tags https://github.com/kvmtool/kvmtool.git "$KVMTOOL_REF"
+          git -C kvmtool -c advice.detachedHead=false checkout -q FETCH_HEAD
+
+      - name: Take the guest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: guest
+          path: guest
+
+      - name: Let every user open /dev/kvm
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Serve the docker command
+        run: |
+          tools/kvmtool/serve.sh kvmtool guest > serve.log 2>&1 &
+          for i in $(seq 300); do
+            grep -q '^\[serve\] DOCKER_HOST' serve.log && break
+            sleep 2
+          done
+          tail -n 5 serve.log
+          grep '^\[serve\] DOCKER_HOST' serve.log
+
+      - name: docker run, and docker run in it
+        run: |
+          export DOCKER_HOST=tcp://127.0.0.1:2375
+          python3 checks/docker/terminal.py docker run --rm --device /dev/kvm -it x86 sh < tools/kvmtool/front-steps.txt | tee front.log
+          grep -F 'Hello from Docker!' front.log
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: front
+          path: |
+            serve.log
+            front.log
+            work/x86/*.log
+            work/machines-net-kvm/*.log
           if-no-files-found: warn
