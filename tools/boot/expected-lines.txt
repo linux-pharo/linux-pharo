@@ -29,6 +29,7 @@ fault: write ended with signal 11 (Segmentation fault)
 fault: call ended with signal 11 (Segmentation fault)
 fault: copy ended with signal 11 (Segmentation fault)
 fault: stack ended with signal 11 (Segmentation fault)
+fault: frame ended with signal 11 (Segmentation fault)
 fault: divide ended with signal 8 (Arithmetic exception)
 fault: trap ended with signal 4 (Illegal instruction)
 fault: ignoring the signal: 11, blocking it: 11, a handler that fails: 11, one that is not there: 11

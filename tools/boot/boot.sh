@@ -26,6 +26,9 @@
 #   KVM                 whether the kernel's programs find a /dev/kvm, which is
 #                       the host's (docs/design/kvm.md): 1 or 0 (default: 1
 #                       when this process may open the host's)
+#   SETUP               a file with a block of Smalltalk that is given the
+#                       machine before it starts, to attach more to it
+#                       (default: none; tools/kvmtool/gateway.st is one)
 #   CODE_SIZE           the room for the JIT's machine code, as the VM's
 #                       --codeSize takes it (default: 16m; run.sh says why).
 #                       The translator runs in the same image and is about a
@@ -63,6 +66,8 @@ if [ -n "${DISK:-}" ]; then
 	take_disks "$DISK"
 	export LINUX_PHARO_DISKS="$DISKS"
 fi
+[ -z "${SETUP:-}" ] || LINUX_PHARO_SETUP=$(realpath "$SETUP")
+[ -z "${SETUP:-}" ] || export LINUX_PHARO_SETUP
 if [ -n "${INITRD:-}" ]; then
 	LINUX_PHARO_INITRD=$(realpath "$INITRD")
 	export LINUX_PHARO_INITRD

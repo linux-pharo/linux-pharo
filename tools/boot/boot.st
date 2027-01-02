@@ -3,7 +3,8 @@ LINUX_PHARO_SECTIONS, and call start_kernel on it, with the file named by
 LINUX_PHARO_INITRD as its initial RAM file system. The bytes of the file named by
 LINUX_PHARO_INPUT are typed on its console and followed by the end-of-file key; with
 LINUX_PHARO_TERMINAL set, what is typed on standard input goes there. LINUX_PHARO_DISKS
-names the files of the disks, with colons between them. With LINUX_PHARO_KVM set, the host's /dev/kvm is passed on. See boot.sh."
+names the files of the disks, with colons between them. With LINUX_PHARO_KVM set, the host's /dev/kvm is passed on.
+LINUX_PHARO_SETUP names a file with a block that gets each machine before it starts. See boot.sh."
 [
 Metacello new
 	baseline: 'LinuxPharo';
@@ -62,6 +63,8 @@ computer
 (environment includesKey: 'LINUX_PHARO_KVM') ifTrue: [
 	computer beforeStart: [ :machine | machine kvm: (Smalltalk at: #LPKvm) new ].
 	note value: 'the host''s /dev/kvm is there for the programs' ].
+(environment at: 'LINUX_PHARO_SETUP' ifAbsent: [ '' ]) ifNotEmpty: [ :path |
+	computer beforeStart: (Smalltalk compiler evaluate: path asFileReference contents) ].
 computer beforeStart: [ :machine | note value: 'calling start_kernel' ].
 Smalltalk exit: (computer powerOnWithNotesTo: note)
 !

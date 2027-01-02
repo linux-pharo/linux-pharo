@@ -143,7 +143,7 @@ LPComputer >> powerOn [
 LPComputer >> powerOnWithNotesTo: aBlock [
 	"Switch on, tell aBlock how it ended, in lines of text, and answer an exit status: 0 when
 	the kernel stopped by itself, 1 when it stopped with an error, whose C functions are then
-	named, innermost first."
+	named, innermost first, and then the innermost methods of the image with their arguments."
 
 	| code |
 	code := [ self powerOn ]
@@ -152,6 +152,10 @@ LPComputer >> powerOnWithNotesTo: aBlock [
 			        machine output lf.
 			        aBlock value: 'stopped: ' , error description.
 			        (machine cStackFrom: error signalerContext) do: [ :name | aBlock value: '  in ' , name ].
+			        (error signalerContext stackOfSize: 12) do: [ :each |
+				        aBlock value: '  at ' , each printString , (String streamContents: [ :stream |
+						         each arguments do: [ :argument |
+							         stream space; nextPutAll: (argument printStringLimitedTo: 40) ] ]) ].
 			        ^ 1 ].
 	aBlock value: (code
 			 ifNil: [ 'start_kernel returned' ]

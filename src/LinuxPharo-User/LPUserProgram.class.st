@@ -110,6 +110,9 @@ LPUserProgram >> addressOf: aSelector with: anArray [
 	           start + length <= memory size
 		           ifTrue: [ nil ]
 		           ifFalse: [ start max: memory size ] ].
+	"A system call fails in the program when its stack, or the word of a cancellation point,
+	is outside."
+	((aSelector beginsWith: #fn___pharo_syscall) and: [ stackPointer < 0 ]) ifTrue: [ ^ stackPointer ].
 	^ (aSelector caseOf: {
 			   ([ #fn_memcpy:_:_: ] -> [
 				(outside value: anArray first value: anArray third) ifNil: [ outside value: anArray second value: anArray third ] ]).
@@ -196,7 +199,8 @@ LPUserProgram >> faultOf: anError from: anObject selector: aSelector arguments: 
 	nowhere := { 0. 0 }.
 	(anError isKindOf: ZeroDivide) ifTrue: [ ^ { 1. 0 } ].
 	anObject == functionTable ifTrue: [ ^ { 0. (anArray first bitAnd: 16rFFFFFFFF) } ].
-	(anObject == memory or: [ #( #fn_memcpy:_:_: #fn_memmove:_:_: #fn_memset:_:_: #clearMemoryAt:size: #fn___pharo_longjmp:_: ) includes: aSelector ])
+	(anObject == memory or: [ #( #fn_memcpy:_:_: #fn_memmove:_:_: #fn_memset:_:_: #clearMemoryAt:size: #fn___pharo_longjmp:_:
+		#fn___pharo_syscall:_:_:_:_:_:_: #fn___pharo_syscall_cp:_:_:_:_:_:_:_: ) includes: aSelector ])
 		ifTrue: [ ^ { 0. ((self addressOf: aSelector with: anArray) bitAnd: 16rFFFFFFFF) } ].
 	anObject == self ifFalse: [ ^ code ].
 	(aSelector == #doesNotUnderstand: and: [ anArray first selector isNil ]) ifTrue: [ ^ nowhere ].
@@ -280,10 +284,14 @@ LPUserProgram >> fn___pharo_syscall: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5
 
 	The kernel cannot rewind user code to the call, so a system call that a signal
 	interrupted is made again here, once the handlers have run. The kernel answers
-	ERESTARTSYS or ERESTARTNOINTR only in that case; user code never sees them."
+	ERESTARTSYS or ERESTARTNOINTR only in that case; user code never sees them.
+
+	A function with a large frame can take the stack below 0 and touch none of it. The
+	kernel has no number for that, so it is the program's error here, as a load there is."
 
 	| saved result |
 	saved := stackPointer.
+	saved < 0 ifTrue: [ memory uint32AtOffset: saved ].
 	kernel userCode: nil.
 	[
 	result := kernel fn_pharo_syscall: saved _: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5.
@@ -311,6 +319,7 @@ LPUserProgram >> fn___pharo_syscall_cp: anAddress _: aNumber _: a0 _: a1 _: a2 _
 	| saved result |
 	memory uint32AtOffset: anAddress.
 	saved := stackPointer.
+	saved < 0 ifTrue: [ memory uint32AtOffset: saved ].
 	kernel userCode: nil.
 	result := 16rFFFFFE00.
 	[
