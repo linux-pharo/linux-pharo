@@ -27,13 +27,62 @@ LPKernelMachine >> fn_pharo_host_exec_load: anAddress _: aSize _: anInfoAddress 
 	Answer a handle for the program in the file and fill in what memory its variables
 	need (two 32-bit words: size, alignment), or ENOEXEC."
 
-	| handle room |
+	| handle |
 	handle := self loader load: (memory copyFrom: anAddress + 1 to: anAddress + aSize).
 	handle ifNil: [ ^ 16r100000000 - 8 ].
-	room := self loader roomOf: handle.
-	memory uint32AtOffset: anInfoAddress put: room first.
-	memory uint32AtOffset: anInfoAddress + 4 put: room second.
+	self writeRoomOf: handle at: anInfoAddress.
 	^ handle
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_exec_known: aFileAddress _: anInfoAddress [
+	"long pharo_host_exec_known(const struct pharo_exec_file *file, struct pharo_exec *info)
+
+	What fn_pharo_host_exec_load:_:_: answers, for a file whose program I was told to
+	remember; 0 for any other. The file itself is not read."
+
+	| handle |
+	handle := self loader loadAgain:
+		          (self startedFiles at: (self fileNumbersAt: aFileAddress) ifAbsent: [ ^ 0 ]).
+	self writeRoomOf: handle at: anInfoAddress.
+	^ handle
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_exec_remember: aHandle _: aFileAddress [
+	"void pharo_host_exec_remember(long handle, const struct pharo_exec_file *file)
+
+	A file that was changed or removed is never asked for again, and nobody says so. When
+	there are many, all are forgotten, and each is read once more when it is started."
+
+	self startedFiles size >= 1000 ifTrue: [ startedFiles := nil ].
+	self startedFiles at: (self fileNumbersAt: aFileAddress) put: (self loader programOf: aHandle).
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fileNumbersAt: anAddress [
+	"The bytes of a struct pharo_exec_file, by which the kernel knows a file and its contents."
+
+	^ memory copyFrom: anAddress + 1 to: anAddress + 32
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> startedFiles [
+	"The classes of the programs that were started, by what the kernel knows their files by.
+	Mine and not the loader's: the numbers mean something in one kernel only."
+
+	^ startedFiles ifNil: [ startedFiles := Dictionary new ]
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> writeRoomOf: aHandle at: anInfoAddress [
+	"Fill in a struct pharo_exec: what memory the variables of the program need."
+
+	| room |
+	room := self loader roomOf: aHandle.
+	memory uint32AtOffset: anInfoAddress put: room first.
+	memory uint32AtOffset: anInfoAddress + 4 put: room second
 ]
 
 { #category : '*LinuxPharo-User' }

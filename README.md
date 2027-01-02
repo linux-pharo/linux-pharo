@@ -275,7 +275,7 @@ BusyBox v1.38.0 (...) hush - the humble shell
 / # 1             4             cpuinfo       kmsg          sys
 ...
 / # tests: /bin/sh exited with 0
-tests: 13 programs, 0 failed
+tests: 14 programs, 0 failed
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 [pharo] stopped: LPMachineError: task 1: LPKernelPanic: Attempted to kill init! exitcode=0x00000000
@@ -284,7 +284,7 @@ Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 found:   Linux version
 ...
-found:   tests: 13 programs, 0 failed
+found:   tests: 14 programs, 0 failed
 ```
 
 The lines that start with `init:` are printed by a program: the small
