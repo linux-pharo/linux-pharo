@@ -1,0 +1,3 @@
+ipc_sem                        System V semaphores are not in the kernel's configuration
+sem_open                       a file mapped with MAP_SHARED, which no process can have here
+pthread_atfork-errno-clobber   the limit of processes does not hold for root, who runs it
