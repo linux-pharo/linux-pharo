@@ -145,6 +145,7 @@ jobs:
           grep '^\[serve\] DOCKER_HOST' serve.log
 
       - name: docker run, and docker run in it
+        shell: bash
         run: |
           export DOCKER_HOST=tcp://127.0.0.1:2375
           python3 checks/docker/terminal.py docker run --rm --device /dev/kvm -it x86 sh < tools/kvmtool/front-steps.txt | tee front.log

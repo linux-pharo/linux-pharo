@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build kvmtool, unchanged, twice: for this machine, and as bitcode for the
-# Linux in the image.
+# Build kvmtool twice: for this machine, and as bitcode for the Linux in the
+# image. It is unchanged but for a mistake (uip-use-after-free.diff).
 #
 #   tools/kvmtool/build.sh KVMTOOL LIBC HEADERS OUT
 #
@@ -35,6 +35,7 @@ if [ ! -x "$OUT/lkvm-host" ]; then
 	rm -rf "$SRC"
 	mkdir -p "$SRC"
 	git -C "$KVMTOOL" archive HEAD | tar -x -C "$SRC"
+	patch -s -d "$SRC" -p1 < "$HERE/uip-use-after-free.diff"
 	# WERROR=0: newer C libraries make warnings of a few of its lines.
 	make -s -C "$SRC" WERROR=0 ARCH=x86_64 CROSS_COMPILE="${CROSS_COMPILE:-}" \
 		-j"$(nproc)" lkvm-static > "$OUT/host-build.log" 2>&1 ||

@@ -234,6 +234,13 @@ static void serve(int socket, char *request, size_t size)
 	}
 	data[0] = status_of(status);
 	send_frame(socket, STATUS, data, 1);
+	/*
+	 * Let the other side close first: kvmtool's network drops what comes
+	 * in one segment with the end of the connection.
+	 */
+	fds[0].revents = 0;
+	while (poll(fds, 1, 5000) == 1 && read(socket, data, FRAME_MAX) > 0)
+		;
 	return;
 gone:
 	/* As when a terminal is closed. */

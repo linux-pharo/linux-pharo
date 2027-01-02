@@ -1,0 +1,24 @@
+In the network for users, a TCP connection that both sides have closed is freed, and
+then its lock is looked up in it. With musl, whose free() may give the memory back,
+that ends the program or leaves the lock held.
+
+diff --git a/net/uip/tcp.c b/net/uip/tcp.c
+index 42e6e99..d18194c 100644
+--- a/net/uip/tcp.c
++++ b/net/uip/tcp.c
+@@ -25,11 +25,13 @@ static int uip_tcp_socket_close_locked(struct uip_tcp_socket *sk, int how)
+ 
+ static int uip_tcp_socket_close(struct uip_tcp_socket *sk, int how)
+ {
++	/* sk may be freed below, its lock belongs to the device */
++	struct mutex *lock = sk->lock;
+ 	int ret;
+ 
+-	mutex_lock(sk->lock);
++	mutex_lock(lock);
+ 	ret = uip_tcp_socket_close_locked(sk, how);
+-	mutex_unlock(sk->lock);
++	mutex_unlock(lock);
+ 
+ 	return ret;
+ }
