@@ -13,6 +13,7 @@ init: lines printed 3
 hello from /hello: printf works, 0 arguments, 40 + 2 = 42
 signals: read went on after the handler and got 1 byte, 'x'
 signals: done
+jump: the sum of 64 values kept across a jump is 2016
 jump: out of the handler of signal 10, which is not blocked any more
 was started by vfork and execve
 was started by posix_spawn

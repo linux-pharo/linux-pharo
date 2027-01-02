@@ -210,7 +210,8 @@ LPUserProgram >> fn___pharo_longjmp: anAddress _: aValue [
 	The function that called the C library's setjmp with this buffer goes on as if that
 	call had returned aValue: its context gets back the place, the temporaries and the
 	stack it had then, the calls made since are dropped, and aValue is returned to it.
-	Variables the program keeps in memory are as they are now, as on every machine."
+	A function with many values keeps some in Arrays held by temporaries, which get the
+	contents they had then too. Variables the program keeps in memory are as they are now, as on every machine."
 
 	| record contexts target |
 	record := jumps at: anAddress ifAbsent: [ ^ self error: 'longjmp with a buffer that setjmp has not filled' ].
@@ -221,6 +222,8 @@ LPUserProgram >> fn___pharo_longjmp: anAddress _: aValue [
 	target pc: (record at: 3).
 	target stackp: (record at: 4) size.
 	(record at: 4) doWithIndex: [ :each :index | target at: index put: each ].
+	(record at: 6) keysAndValuesDo: [ :index :contents |
+		(target at: index) replaceFrom: 1 to: contents size with: contents startingAt: 1 ].
 	stackPointer := record at: 5.
 	thisContext terminateTo: target.
 	^ aValue
@@ -235,14 +238,19 @@ LPUserProgram >> fn___pharo_setjmp: anAddress [
 	with the arguments already taken from its stack. Those functions must take nothing from
 	the C stack, since the stack pointer remembered here is taken to be their caller's."
 
-	| caller |
+	| caller values vectors |
 	caller := thisContext sender sender.
+	values := (1 to: caller stackPtr) collect: [ :index | caller at: index ].
+	"The temporaries that hold an Array hold values of the function too."
+	vectors := Dictionary new.
+	values doWithIndex: [ :each :index | each isArray ifTrue: [ vectors at: index put: each copy ] ].
 	jumps at: anAddress put: {
 			(self callsBelow: caller) size - 1.
 			caller method.
 			caller pc.
-			((1 to: caller stackPtr) collect: [ :index | caller at: index ]).
-			stackPointer }.
+			values.
+			stackPointer.
+			vectors }.
 	^ 0
 ]
 
