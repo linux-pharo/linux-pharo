@@ -4,6 +4,7 @@ name: threads
 
 on:
   push:
+    branches: [main, next]
     paths:
       - 'versions.lock'
       - 'checks/threads/**'

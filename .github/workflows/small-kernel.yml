@@ -6,6 +6,7 @@ name: small-kernel
 
 on:
   push:
+    branches: [main, next]
     paths:
       - 'src/LinuxPharo-Machine/**'
       - 'src/LinuxPharo-Machine-Tests/**'

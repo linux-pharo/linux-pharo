@@ -6,6 +6,7 @@ name: kernel-lib
 
 on:
   push:
+    branches: [main, next]
     paths:
       - 'checks/kernel-lib/**'
       - 'src/LinuxPharo-Machine/**'

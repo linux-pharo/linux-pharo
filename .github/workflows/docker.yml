@@ -6,6 +6,7 @@ name: docker
 
 on:
   push:
+    branches: [main, next]
     paths:
       - 'versions.lock'
       - 'src/**'

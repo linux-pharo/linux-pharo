@@ -5,6 +5,7 @@ name: hypervisor
 
 on:
   push:
+    branches: [main, next]
     paths:
       - 'versions.lock'
       - 'src/**'

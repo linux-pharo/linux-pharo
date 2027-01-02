@@ -9,6 +9,7 @@ name: boot
 
 on:
   push:
+    branches: [main, next]
     paths:
       - 'build.sh'
       - 'versions.lock'

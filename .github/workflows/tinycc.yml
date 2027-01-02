@@ -5,6 +5,7 @@ name: tinycc
 
 on:
   push:
+    branches: [main, next]
     paths:
       - 'versions.lock'
       - 'tools/tinycc/**'
