@@ -1630,6 +1630,43 @@ from one run to the other.
 pigz 2.8 compressing 385 kB with three threads took 3.5 s on a busy arm64
 machine, translating pigz included, and 34 ms outside.
 
+## Guests on the real CPU
+
+2027-01-02, on GitHub's machines for x86_64 (`.github/workflows/kvm.yml`).
+[kvm.md](design/kvm.md) says how it works. Their `/dev/kvm` belongs to root
+and the group `kvm`; the workflow opens it to every user. The machines for
+arm64 have none.
+
+From Pharo, without a Linux in the image (`checks/kvm`), in every run so far:
+
+| | |
+|---|---|
+| From one exit of a guest to the next (`out dx, al` in a loop, 2,000 times) | 99, 123, 75, 46, 31 and 47 us |
+| A process that waits 10 ms each time, for one second alone | 90, 63, 90, 80, 90 and 62 times, longest gap 12.0, 25.2, 11.7, 124.7, 13.6 and 28.2 ms |
+| The same while a guest keeps its processor busy | 90, 40, 90, 90, 91 and 51 times, longest gap 11.6, 28.3, 12.1, 11.6, 11.7 and 28.2 ms |
+
+The numbers of the last two rows belong together: one pair, one after the
+other. The second pair and the third are from one machine. A bad second
+happens with and without a guest, and what makes one was not looked for. The
+first run had nothing to compare with; it saw 69 times and 28.1 ms while a
+guest ran.
+
+From a program of the Linux in the image, and the same source as a program of
+the machine itself (`tools/kvm/run.sh`), three runs, two on Granite
+Rapids and one on an EPYC of family 19h, model 11h:
+
+| | Inside | Outside |
+|---|---|---|
+| One exit of a guest, 2,000 times | 55.5, 51.9 and 64.7 us | 11.0, 10.9 and 7.2 us |
+| An x86_64 Linux 7.4 from its start to its end, 12,200 to 14,100 exits | 2,023, 1,541 and 1,566 ms | 1,309, 885 and 760 ms |
+
+In the first run the guest's program slept for 1 second of that time, in the
+others for 0.6.
+
+Almost all of the exits of that Linux are its serial port, two for every
+character. What the guest computes between two exits runs at the speed of the
+processor, which is why it is not slower than that.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on
