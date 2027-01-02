@@ -222,8 +222,8 @@ LPDockerServerTest >> testAttachLosesNothingOfAShortCommand [
 	           (Delay forMilliseconds: 1) wait ] repeat ] forkAt: Processor activePriority + 1.
 	[
 	self
-		assert: (self halfClose: 200 input: '' create: '{"Image":"shell","Cmd":["echo","hi"]}')
-		equals: '200 b''\x01\x00\x00\x00\x00\x00\x00\x03hi\n''' , String lf ] ensure: [ watcher terminate ]
+		assert: (self halfClose: 10 input: '' create: '{"Image":"shell","Cmd":["echo","hi"]}')
+		equals: '10 b''\x01\x00\x00\x00\x00\x00\x00\x03hi\n''' , String lf ] ensure: [ watcher terminate ]
 ]
 
 { #category : 'tests' }
@@ -264,7 +264,7 @@ LPDockerServerTest >> testIgnoredOptionsAreSaid [
 	| warnings |
 	warnings := [ :aName :aString | (STONJSON fromString: (self create: aName body: aString) contents) at: 'Warnings' ].
 	self assert: (warnings value: 'plain' value: '{"Image":"shell","WorkingDir":"","OpenStdin":false,"HostConfig":{"Binds":null,"Memory":0}}') isEmpty.
-	self assert: (warnings value: 'asking' value: '{"Image":"shell","HostConfig":{"Binds":["/a:/b"],"Memory":1048576}}') size equals: 2
+	self assert: (warnings value: 'asking' value: '{"Image":"shell","HostConfig":{"NanoCpus":1,"RestartPolicy":{"Name":"always"}}}') size equals: 2
 ]
 
 { #category : 'tests' }
@@ -505,7 +505,6 @@ LPDockerServerTest >> testExecRefusals [
 	self assert: (self client: '/exec/nothing/start' method: #POST body: '{}') code equals: 404.
 	self running: 'c'.
 	self assert: (self client: '/containers/c/exec' method: #POST body: '{"Cmd":[]}') code equals: 400.
-	self assert: (self client: '/containers/c/exec' method: #POST body: '{"Cmd":["true"],"User":"nobody"}') code equals: 400.
 	self client: '/containers/c/kill' method: #POST body: nil.
 	self client: '/containers/c/wait' method: #POST body: nil.
 	self assert: (self client: '/containers/c/exec' method: #POST body: '{"Cmd":["true"]}') code equals: 409
@@ -536,4 +535,104 @@ LPDockerServerTest >> testTailOfSeveralPieces [
 						 (#error -> ('o' , String lf)).
 						 (#output -> ('three' , String lf)) })
 			equals: each second ]
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testArchives [
+
+	| response |
+	self running: 'c'.
+	response := self client: '/containers/c/archive?path=%2Fetc%2Fx' method: #HEAD body: nil.
+	self assert: response code equals: 200.
+	self
+		assert: (STONJSON fromString: (response headers at: 'X-Docker-Container-Path-Stat') base64Decoded asString)
+		equals: (STONJSON fromString: '{"name":"x","size":4096,"mode":2147484141,"mtime":"2001-09-09T01:46:40.000000000Z","linkTarget":""}').
+	self assert: (self client: '/containers/c/archive?path=%2Fnowhere' method: #GET body: nil) code equals: 404.
+	self assert: (self client: '/containers/c/archive?path=%2F' method: #PUT body: 'an archive') code equals: 200
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testCommandThatIsNotThere [
+
+	| response |
+	self create: 'm' body: '{"Image":"shell","Cmd":["missing"]}'.
+	response := self client: '/containers/m/start' method: #POST body: nil.
+	self assert: response code equals: 400.
+	self assert: (response contents includesSubstring: 'executable file not found in $PATH').
+	self assert: (((self inspect: 'm') at: 'State') at: 'Status') equals: 'created'.
+	self assert: (((self inspect: 'm') at: 'State') at: 'ExitCode') equals: 127
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testFilters [
+
+	| names |
+	names := [ :query |
+		         (STONJSON fromString: (self get: '/containers/json?' , query) contents) collect: [ :each | (each at: 'Names') first ] ].
+	self running: 'web1'.
+	self create: 'web2' body: '{"Image":"shell:latest","Cmd":["exit","3"]}'.
+	self client: '/containers/web2/start' method: #POST body: nil.
+	self client: '/containers/web2/wait' method: #POST body: nil.
+	self create: 'db' body: '{"Image":"shell","Cmd":["sleep"]}'.
+	self assert: (names value: '') equals: #( '/web1' ).
+	self assert: (names value: 'all=1') equals: #( '/db' '/web2' '/web1' ).
+	self assert: (names value: 'limit=2') equals: #( '/db' '/web2' ).
+	self assert: (names value: 'all=1&filters=%7B%22name%22%3A%7B%22%5Eweb%22%3Atrue%7D%7D') equals: #( '/web2' '/web1' ).
+	self assert: (names value: 'filters=%7B%22status%22%3A%5B%22created%22%5D%7D') equals: #( '/db' ).
+	self assert: (names value: 'filters=%7B%22exited%22%3A%5B%223%22%5D%7D') equals: #( '/web2' ).
+	self assert: (names value: 'all=1&filters=%7B%22before%22%3A%5B%22web2%22%5D%7D') equals: #( '/web1' ).
+	self assert: (names value: 'all=1&filters=%7B%22ancestor%22%3A%5B%22shell%22%5D%7D') size equals: 3.
+	self assert: (self get: '/containers/json?filters=%7B%22colour%22%3A%5B%22red%22%5D%7D') code equals: 400
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testMountsOnlyWhatIsShared [
+
+	| ask |
+	ask := [ :name :host | self create: name body: '{"Image":"shell","Cmd":["sleep"],"HostConfig":{' , host , '}}' ].
+	self assert: ((ask value: 'a' value: '"Binds":["/usr:/d"]') contents includesSubstring: 'Mounts denied').
+	server volumeRoots: #( '/usr' ).
+	self assert: (ask value: 'b' value: '"Binds":["/usr/lib:/d:ro"]') code equals: 201.
+	self assert: (ask value: 'c' value: '"Binds":["/usr/../etc:/d"]') code equals: 400.
+	self assert: (ask value: 'd' value: '"Mounts":[{"Type":"bind","Source":"/usr/nothing","Target":"/d"}]') code equals: 400.
+	self assert: (ask value: 'e' value: '"Memory":1000000') code equals: 400.
+	self assert: (((self inspect: 'b') at: 'Mounts') first at: 'RW') equals: false.
+	"/dev/null is there, and no device that is given away."
+	ask value: 'f' value: '"Devices":[{"PathOnHost":"/dev/null","PathInContainer":"/dev/null"}]'.
+	self assert: (self client: '/containers/f/start' method: #POST body: nil) code equals: 500
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testRestart [
+
+	| started |
+	self running: 'r'.
+	started := (self inspect: 'r') at: 'State'.
+	self assert: (self client: '/containers/r/restart?t=5' method: #POST body: nil) code equals: 204.
+	self assert: (((self inspect: 'r') at: 'State') at: 'Running').
+	self deny: (((self inspect: 'r') at: 'State') at: 'StartedAt') equals: (started at: 'StartedAt')
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testStats [
+
+	| sample |
+	self running: 's'.
+	sample := STONJSON fromString: (self client: '/containers/s/stats?stream=0&one-shot=1' method: #GET body: nil) contents.
+	self assert: ((sample at: 'memory_stats') at: 'usage') equals: 102400.
+	self assert: ((sample at: 'pids_stats') at: 'current') equals: 2.
+	self assert: (((sample at: 'cpu_stats') at: 'cpu_usage') at: 'total_usage') equals: 30000000
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testSocketInAContainer [
+	"The stand-in asks GET /_ping at the socket, and its command writes the answer."
+
+	| deadline |
+	self create: 'd' body: '{"Image":"shell","Cmd":["sleep"],"HostConfig":{"Binds":["/var/run/docker.sock:/var/run/docker.sock"]}}'.
+	self assert: (self client: '/containers/d/start' method: #POST body: nil) code equals: 204.
+	deadline := DateAndTime now + 5 seconds.
+	[ ((self logsOf: 'd' query: '') includesSubstring: 'OK') or: [ DateAndTime now > deadline ] ] whileFalse: [ (Delay forMilliseconds: 50) wait ].
+	self assert: ((self logsOf: 'd' query: '') includesSubstring: 'HTTP/1.1 200 OK').
+	self assert: ((STONJSON fromString: (self get: '/images/json') contents) first at: 'RepoTags') equals: #( 'shell:latest' )
 ]

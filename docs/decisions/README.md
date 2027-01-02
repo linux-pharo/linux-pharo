@@ -41,3 +41,4 @@ here by [0010](0010-documentation-lives-here.md).
 | [0029 /dev/kvm is the host's, passed on](0029-dev-kvm-is-the-hosts.md) | Working plan, built |
 | [0030 An agent runs the programs of a guest](0030-an-agent-runs-the-programs-of-a-guest.md) | Proposed, built |
 | [0031 A computer with its parts](0031-a-computer-with-its-parts.md) | Working plan, built |
+| [0032 Directories of the host over 9P, and only those that were named](0032-directories-of-the-host-over-9p.md) | Proposed, built |

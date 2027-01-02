@@ -51,12 +51,13 @@ await() {
 	done
 }
 
-docker rm -f lp-a lp-b lp-c lp-e lp-f lp-i lp-p lp-r lp-t lp-w lp-x > /dev/null 2>&1
+docker rm -f lp-a lp-b lp-c lp-e lp-f lp-i lp-p lp-r lp-t lp-w lp-x lp-g lp-h > /dev/null 2>&1
 
 echo "# run, in the foreground"
 d run --rm busybox echo hello
 d run --rm busybox sh -c 'exit 3'
 d run --rm busybox sh -c 'echo one; echo two'
+d run --rm busybox sh -c '[ $(date +%Y) -gt 2025 ] && echo now'
 d run --rm busybox sh -c 'echo out; echo err >&2; exit 4'
 
 echo "# a container that stays after its end"
@@ -176,6 +177,8 @@ typed run --rm -it busybox sh <<'STEPS'
 expect / # 
 type echo hi; tty; stty size; echo $TERM $HOME\r
 expect /root\r\n/ # 
+size 31 99
+pause 2
 size 30 100
 pause 3
 type stty size\r
@@ -202,6 +205,7 @@ echo "# Ctrl-C, and the end of the input, for process 1"
 # Nothing is typed before the docker command has the terminal for itself.
 typed run --rm -it busybox sh -c 'echo ready; exec sleep 5' <<'STEPS'
 expect ready
+pause 1
 type \x03
 STEPS
 typed run --rm -it busybox sh -c 'echo ready; exec cat' <<'STEPS'
@@ -266,6 +270,105 @@ d kill lp-x
 d exec lp-x true
 d rm lp-x
 d exec lp-x true
+
+echo "# a command that cannot be started"
+d run --name lp-a busybox nope
+d ps -a -f name=lp-a --format '{{.Status}} {{.State}}'
+d inspect -f '{{.State.Status}} {{.State.ExitCode}} {{.State.Error}}' lp-a
+d logs lp-a
+d start lp-a
+d rm lp-a
+d run --rm busybox /tmp
+d run --rm --device /dev/nothing busybox true
+
+echo "# users"
+d run --rm -u nobody busybox sh -c 'id; echo $HOME'
+d run --rm -u 1000:5 busybox sh -c 'id; echo $HOME'
+d run --rm -u nosuch busybox id
+d run -d --name lp-g -u daemon busybox sleep 600
+d exec lp-g id
+d exec -u root lp-g id
+d exec -u nosuch lp-g id
+d exec -u 0:nosuch lp-g id
+d exec -d lp-g nope
+d rm -f lp-g
+
+echo "# directories and files of the host"
+mkdir -p "$work/dir/below"
+echo one > "$work/dir/file"
+echo deep > "$work/dir/below/file"
+d run --rm -v "$work/dir:/data" busybox sh -c 'cat /data/file /data/below/file; echo two > /data/new; echo more >> /data/new; mv /data/file /data/moved; ln -s new /data/link; cat /data/link; rm /data/below/file; ls /data'
+(cd "$work/dir" && find . | sort && cat new moved)
+d run --rm -v "$work/dir:/data:ro" busybox sh -c 'cat /data/moved; echo x > /data/new; echo $?'
+d run --rm -v "$work/dir/moved:/etc/one" busybox cat /etc/one
+d run --rm -v "$work/made:/data" busybox sh -c 'ls -A /data; echo $?'
+ls -d "$work/made"
+d run --rm --mount "type=bind,src=$work/nothing,dst=/data" busybox true
+printf '#!/bin/sh\necho from a volume, in $PWD\n' > "$work/dir/script"
+chmod 755 "$work/dir/script"
+d run --rm -v "$work/dir:/data" -w /data busybox ./script
+d run --rm -v "$work/dir:/data" busybox /data/moved
+d run -d --name lp-h -v "$work/dir:/data" busybox sleep 600
+echo changed > "$work/dir/moved"
+d exec lp-h cat /data/moved
+echo again > "$work/dir/moved"
+d exec lp-h cat /data/moved
+d rm -f lp-h
+
+echo "# cp"
+d run -d --name lp-g busybox sleep 600
+mkdir -p "$work/tree/below"
+echo first > "$work/tree/a"
+seq 30000 > "$work/tree/below/numbers"
+ln -s a "$work/tree/link"
+d cp "$work/tree" lp-g:/tmp
+d exec lp-g sh -c 'find /tmp | sort'
+d exec lp-g sh -c 'cat /tmp/tree/link; wc -l /tmp/tree/below/numbers'
+d cp "$work/tree/a" lp-g:/tmp/renamed
+d exec lp-g cat /tmp/renamed
+d cp lp-g:/tmp/tree "$work/back"
+diff -r "$work/tree" "$work/back" && echo "the same came back"
+d cp lp-g:/tmp/tree/link "$work/link"
+readlink "$work/link"
+d cp lp-g:/nowhere "$work/back"
+d cp "$work/tree/a" lp-g:/nowhere/a
+d cp "$work/tree/a" nosuch:/tmp
+d rm -f lp-g
+
+echo "# restart"
+d run -d --name lp-g busybox sh -c 'echo hello; sleep 600'
+await lp-g hello
+d restart -t 0 lp-g
+await lp-g hello 2
+d logs lp-g
+d ps -f name=lp-g --format '{{.Names}} {{.Status}}'
+d restart nosuch
+
+echo "# the filters of ps"
+d run --name lp-h busybox sh -c 'exit 3'
+d create --name lp-a busybox true
+d ps -a -f name=lp- -f status=exited --format '{{.Names}}'
+d ps -a -f name=lp- -f status=created -f status=running --format '{{.Names}}'
+d ps -a -f name='^lp-[gh]$' --format '{{.Names}}'
+d ps -a -f name=lp- -f exited=3 --format '{{.Names}}'
+d ps -a -f name=lp- -f ancestor=busybox --format '{{.Names}}'
+d ps -a -f name=lp- -f ancestor=other --format '{{.Names}}'
+d ps -a -f name=lp- -f before=lp-h --format '{{.Names}}'
+d ps -a -f name=lp- -f since=lp-h --format '{{.Names}}'
+d ps -l --format '{{.Names}}'
+d ps -n 2 --format '{{.Names}}'
+d ps -f colour=red
+d ps -f status=asleep
+
+echo "# stats, and a limit of the memory"
+d stats --no-stream --format '{{.Name}} {{.PIDs}}' lp-g
+d stats --no-stream --format '{{.Name}} {{.PIDs}}' lp-h
+d stats --no-stream nosuch
+d rm -f lp-g lp-h lp-a
+d run --name lp-g -m 64m busybox echo fits
+d inspect -f '{{.HostConfig.Memory}}' lp-g
+d rm lp-g
+d run --rm -m 1m busybox true
 
 if [ "${PORTS:-}" = 1 ]; then
 	echo "# a published port"

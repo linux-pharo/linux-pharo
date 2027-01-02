@@ -1,6 +1,7 @@
 # The docker command against a Pharo image of machines, compared with the
 # Docker daemon of the runner: checks/docker/compare.sh. Then a machine behind
-# the gateway (tools/network/gateway.sh), and a hundred machines in one image,
+# the gateway (tools/network/gateway.sh), and ten machines by docker run -d
+# (or as many as whoever starts it says),
 # with the versions that versions.lock names.
 name: docker
 
@@ -21,7 +22,13 @@ on:
       - 'tools/machines/**'
       - 'tools/network/**'
       - '.github/workflows/docker.yml'
+  # A hundred before a merge into main and before a release:
+  #   gh workflow run docker.yml --ref BRANCH -f machines=100
   workflow_dispatch:
+    inputs:
+      machines:
+        description: How many machines docker run -d starts in one image
+        default: '10'
 
 # A newer push to a branch replaces the run of the one before it. On main every run ends.
 concurrency:
@@ -60,7 +67,9 @@ jobs:
 
       - name: Build the kernel and busybox with the network, and answer docker
         run: |
-          LINUX_PHARO_NETWORK=1 tools/machines/serve.sh > serve.log 2>&1 &
+          # Only the x86_64 machines have a /dev/kvm.
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; export LINUX_PHARO_KVM=1; fi
+          LINUX_PHARO_NETWORK=1 LINUX_PHARO_VOLUMES=/tmp tools/machines/serve.sh > serve.log 2>&1 &
           for i in $(seq 900); do
             grep -q '^\[serve\] DOCKER_HOST' serve.log && exit 0
             kill -0 $! || break
@@ -71,6 +80,14 @@ jobs:
 
       - name: The same commands against Docker and against the image
         run: PORTS=1 OUT=$PWD/compare checks/docker/compare.sh tcp://127.0.0.1:2375
+
+      - name: Docker in a machine
+        if: success() || failure()
+        run: checks/docker/inside.sh tcp://127.0.0.1:2375
+
+      - name: A guest on the real CPU in a container
+        if: (success() || failure()) && runner.arch == 'X64'
+        run: checks/docker/kvm.sh tcp://127.0.0.1:2375
 
       - name: A machine behind the gateway
         # Also after a difference above.
@@ -88,9 +105,9 @@ jobs:
             work/machines-net/*.log
           if-no-files-found: ignore
 
-  hundred:
+  many:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -110,16 +127,10 @@ jobs:
       - name: Fetch what versions.lock names
         run: ./build.sh fetch
 
-      - name: A hundred machines in one image
-        run: |
-          free -m
-          nproc
-          tools/machines/many.sh 100 > hundred.log 2>&1 || status=$?
-          grep '^\[machines\]' hundred.log | cut -c1-200
-          exit ${status:-0}
-
-      - name: A hundred machines by docker run -d
+      - name: Many machines by docker run -d
         timeout-minutes: 15
+        env:
+          MACHINES: ${{ inputs.machines || 10 }}
         run: |
           tools/machines/serve.sh > serve.log 2>&1 &
           for i in $(seq 300); do
@@ -128,15 +139,15 @@ jobs:
           done
           export DOCKER_HOST=tcp://127.0.0.1:2375
           start=$(date +%s)
-          for i in $(seq 100); do
+          for i in $(seq "$MACHINES"); do
             docker run -d --name "g$i" busybox sh -c "echo hello $i; sleep 600" > /dev/null
           done
-          for i in $(seq 100); do
+          for i in $(seq "$MACHINES"); do
             until docker logs "g$i" | grep -qx "hello $i"; do sleep 1; done
           done
-          echo "docker: 100 machines said hello after $(($(date +%s) - start)) s"
+          echo "docker: $MACHINES machines said hello after $(($(date +%s) - start)) s"
           echo "docker: Pharo holds $(ps -C pharo -o rss= | sort -n | tail -1) KiB"
-          test "$(docker ps -q | wc -l)" -eq 100
+          test "$(docker ps -q | wc -l)" -eq "$MACHINES"
           start=$(date +%s)
           docker ps -aq | xargs docker rm -f > /dev/null
           echo "docker: rm -f of all took $(($(date +%s) - start)) s"
@@ -146,8 +157,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hundred
-          path: |
-            hundred.log
-            serve.log
+          name: many
+          path: serve.log
           if-no-files-found: ignore

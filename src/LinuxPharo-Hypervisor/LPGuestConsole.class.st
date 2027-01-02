@@ -6,6 +6,8 @@ I am the console of a guest, or of a program in it: every byte written, in order
 	console waitFor: '# ' after: position timeoutSeconds: 10.
 	console contentsFrom: position
 
+A console that one reader follows does not have to keep what was read: forgetUpTo: gives it up. The positions stay what they are. With forgetsAll nothing is kept at all.
+
 The bytes are the ones the kernel wrote, one Character for each. Decoding them is the reader's business.
 
 I know of each byte whether it is a program's #output (its standard output or its terminal), its #error, or what the #kernel wrote around it. contents has every byte. outputFrom: leaves out the kernel's, and piecesFrom: answers the two kinds apart. With openForProgram nothing is output until programStarted; a boot that closes before that shows what the kernel wrote, so that one can see why.
@@ -20,7 +22,9 @@ Class {
 		'waiters',
 		'closed',
 		'kinds',
-		'held'
+		'held',
+		'forgotten',
+		'forgets'
 	],
 	#category : 'LinuxPharo-Hypervisor',
 	#package : 'LinuxPharo-Hypervisor'
@@ -45,9 +49,9 @@ LPGuestConsole >> contents [
 
 { #category : 'accessing' }
 LPGuestConsole >> contentsFrom: aPosition [
-	"What was written after the first aPosition bytes."
+	"What was written after the first aPosition bytes, and not forgotten."
 
-	^ lock critical: [ buffer copyFrom: aPosition + 1 to: position ]
+	^ lock critical: [ self copyFrom: aPosition to: position ]
 ]
 
 { #category : 'private' }
@@ -56,9 +60,9 @@ LPGuestConsole >> endOf: aString after: aPosition upTo: anEnd [
 	within the first anEnd bytes."
 
 	| start |
-	start := buffer findString: aString startingAt: aPosition + 1.
-	(start = 0 or: [ start + aString size - 1 > anEnd ]) ifTrue: [ ^ nil ].
-	^ start + aString size - 1
+	start := buffer findString: aString startingAt: (aPosition - forgotten max: 0) + 1.
+	(start = 0 or: [ forgotten + start + aString size - 1 > anEnd ]) ifTrue: [ ^ nil ].
+	^ forgotten + start + aString size - 1
 ]
 
 { #category : 'writing' }
@@ -71,7 +75,8 @@ LPGuestConsole >> initialize [
 
 	super initialize.
 	buffer := String new: 4096.
-	position := 0.
+	position := forgotten := 0.
+	forgets := false.
 	lock := Semaphore forMutualExclusion.
 	waiters := OrderedCollection new.
 	closed := false.
@@ -104,7 +109,7 @@ LPGuestConsole >> waitFor: aString after: aPosition timeoutSeconds: aNumber [
 	ended := closed.
 	seen := position.
 	end := lock critical: [ self endOf: aString after: aPosition upTo: seen ].
-	end ifNotNil: [ ^ lock critical: [ buffer copyFrom: aPosition + 1 to: end ] ].
+	end ifNotNil: [ ^ lock critical: [ self copyFrom: aPosition to: end ] ].
 	left := deadline - Time millisecondClockValue.
 	(ended or: [ left <= 0 ]) ifTrue: [ ^ nil ].
 	self waitPast: seen milliseconds: left ] repeat
@@ -156,11 +161,14 @@ LPGuestConsole >> nextPutAll: aString from: aSymbol [
 	"aSymbol says what wrote it: #output, #error or #kernel."
 
 	aString isEmpty ifTrue: [ ^ self ].
+	forgets ifTrue: [ ^ self ].
 	lock critical: [
-		| end |
+		| end there |
 		end := position + aString size.
-		end > buffer size ifTrue: [ buffer := (String new: end * 2) replaceFrom: 1 to: position with: buffer startingAt: 1; yourself ].
-		buffer replaceFrom: position + 1 to: end with: aString startingAt: 1.
+		there := position - forgotten.
+		there + aString size > buffer size ifTrue: [
+			buffer := (String new: there + aString size * 2) replaceFrom: 1 to: there with: buffer startingAt: 1; yourself ].
+		buffer replaceFrom: there + 1 to: there + aString size with: aString startingAt: 1.
 		position := end.
 		(kinds isNotEmpty and: [ kinds last value == aSymbol ])
 			ifTrue: [ kinds last key: end ]
@@ -209,7 +217,7 @@ LPGuestConsole >> piecesFrom: aPosition [
 	^ lock critical: [
 		  | end from pieces index |
 		  end := self outputEnd.
-		  from := aPosition min: end.
+		  from := (aPosition max: forgotten) min: end.
 		  pieces := OrderedCollection new.
 		  from < end ifTrue: [
 			  index := self indexOfKindAt: from.
@@ -217,7 +225,7 @@ LPGuestConsole >> piecesFrom: aPosition [
 				  | part to |
 				  part := kinds at: index.
 				  to := part key min: end.
-				  part value == #kernel ifFalse: [ pieces add: part value -> (buffer copyFrom: from + 1 to: to) ].
+				  part value == #kernel ifFalse: [ pieces add: part value -> (self copyFrom: from to: to) ].
 				  from := to.
 				  index := index + 1 ] ].
 		  end -> pieces asArray ]
@@ -242,4 +250,33 @@ LPGuestConsole >> showFrom: aPosition [
 		kinds add: aPosition -> (kinds at: index) value beforeIndex: index.
 		index := index + 1 ].
 	index to: kinds size do: [ :each | (kinds at: each) value: #output ]
+]
+
+{ #category : 'private' }
+LPGuestConsole >> copyFrom: aPosition to: anEnd [
+	"The bytes between the two, without those that are forgotten. Only from inside lock."
+
+	^ buffer copyFrom: (aPosition max: forgotten) - forgotten + 1 to: anEnd - forgotten
+]
+
+{ #category : 'writing' }
+LPGuestConsole >> forgetUpTo: aPosition [
+	"Nobody reads again what was written before aPosition."
+
+	lock critical: [
+		| count left |
+		count := aPosition - forgotten.
+		"Little is not worth moving the rest for."
+		count > 65536 ifTrue: [
+			left := position - aPosition.
+			buffer := (String new: (left * 2 max: 4096)) replaceFrom: 1 to: left with: buffer startingAt: count + 1; yourself.
+			forgotten := aPosition.
+			kinds removeAllSuchThat: [ :each | each key <= aPosition and: [ each ~~ kinds last ] ] ] ]
+]
+
+{ #category : 'writing' }
+LPGuestConsole >> forgetsAll [
+	"Keep nothing of what is written from now on."
+
+	forgets := true
 ]

@@ -295,7 +295,8 @@ LPHypervisorTest >> testCommandThatCannotBeStarted [
 	| guest |
 	guest := self ran: #( 'missing' ).
 	self assert: guest exitCode equals: 127.
-	self assert: guest output equals: 'exec: "missing": executable file not found in $PATH' , String lf
+	self assert: guest startFailure equals: 'exec: "missing": executable file not found in $PATH'.
+	self assert: guest output equals: ''
 ]
 
 { #category : 'tests' }
@@ -381,7 +382,7 @@ LPHypervisorTest >> testProgramsNextToTheCommand [
 		environment: #( 'B=3' 'A' 'C=it''s "so"' );
 		start.
 	self assert: (one waitTimeoutSeconds: 10) equals: 0.
-	self assert: one console contents lines equals: #( 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'HOSTNAME=sleeper' 'B=3' 'C=it''s "so"' 'HOME=/root' ).
+	self assert: one console contents lines equals: #( 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'HOSTNAME=sleeper' 'B=3' 'C=it''s "so"' ).
 	one := guest newProcess: #( 'fail' 'no' ).
 	two := guest newProcess: #( 'exit' '4' ).
 	one start.
@@ -426,4 +427,41 @@ LPHypervisorTest >> testTerminalChangesItsSize [
 	process rows: 50 columns: 300.
 	self assert: (process waitTimeoutSeconds: 10) equals: 0.
 	self assert: process console contents equals: '50 300' , String lf
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testConsoleForgets [
+
+	| console |
+	console := LPGuestConsole new.
+	console nextPutAll: (String new: 100000 withAll: $a) from: #output.
+	console nextPutAll: 'bc' from: #error.
+	console forgetUpTo: 100001.
+	self assert: console position equals: 100002.
+	self assert: (console piecesFrom: 0) value equals: { (#error -> 'c') }.
+	console nextPutAll: 'def' from: #output.
+	self assert: (console outputFrom: 100002) value equals: 'def'.
+	self assert: (console waitFor: 'ef' after: 100001 timeoutSeconds: 1) equals: 'cdef'.
+	console forgetsAll.
+	console nextPutAll: 'g' from: #output.
+	self assert: console position equals: 100005
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testVolumesAreMountedFirst [
+
+	| guest |
+	guest := hypervisor create: 'volumes'.
+	guest command: #( 'echo' 'run' ).
+	#( nil 'no room' ) do: [ :failure |
+		| served |
+		served := LPStandInVolumeServer new.
+		served failure: failure.
+		guest addVolume: (LPGuestVolume server: [ served ] target: '/v').
+		guest start.
+		self assert: guest waitStarted equals: (failure ifNotNil: [ 'mounting /v: no room' ]).
+		self assert: (guest waitTimeoutSeconds: 10) notNil.
+		self assert: served isClosed.
+		self assert: guest output equals: 'run' , String lf ].
+	self assert: guest startFailure equals: 'mounting /v: no room'
 ]

@@ -36,7 +36,13 @@ LPDockerWaitResponse >> writeOn: aStream [
 		nextPutAll: ('HTTP/1.1 200 OK' , crlf , 'Connection: close' , crlf , 'Content-Type: application/json' , crlf
 				 , 'Api-Version: 1.47' , crlf , crlf) asByteArray;
 		flush.
-	(block value: aStream) ifNotNil: [ :json |
+	"An error that nobody handles would end the image, and all machines with it. A client that
+	has left is the server's to notice."
+	([ block value: aStream ]
+		 on: Error - NetworkError
+		 do: [ :error |
+			 error traceCr.
+			 error return: nil ]) ifNotNil: [ :json |
 		aStream
 			nextPutAll: json asByteArray;
 			flush ]

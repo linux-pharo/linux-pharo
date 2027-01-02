@@ -30,8 +30,10 @@ BaselineOfLinuxPharo >> baseline: spec [
 			package: 'LinuxPharo-Debugging-Tests' with: [ spec requires: #( 'LinuxPharo-Debugging' ) ];
 			package: 'LinuxPharo-Hypervisor' with: [ spec requires: #( 'LinuxPharo-User' ) ];
 			package: 'LinuxPharo-Hypervisor-Tests' with: [ spec requires: #( 'LinuxPharo-Hypervisor' ) ];
-			package: 'LinuxPharo-Docker' with: [ spec requires: #( 'LinuxPharo-Hypervisor' ) ];
-			package: 'LinuxPharo-Docker-Tests' with: [ spec requires: #( 'LinuxPharo-Docker' 'LinuxPharo-Hypervisor-Tests' ) ];
+			package: 'LinuxPharo-Files' with: [ spec requires: #( 'LinuxPharo-Kvm' ) ];
+			package: 'LinuxPharo-Files-Tests' with: [ spec requires: #( 'LinuxPharo-Files' ) ];
+			package: 'LinuxPharo-Docker' with: [ spec requires: #( 'LinuxPharo-Hypervisor' 'LinuxPharo-Files' ) ];
+			package: 'LinuxPharo-Docker-Tests' with: [ spec requires: #( 'LinuxPharo-Docker' 'LinuxPharo-Hypervisor-Tests' 'LinuxPharo-Files-Tests' ) ];
 			baseline: 'MininetPharo' with: [ spec repository: self mininetRepository ];
 			baseline: 'Gns3Pharo' with: [ spec repository: self gns3Repository ];
 			package: 'LinuxPharo-Network' with: [ spec requires: #( 'LinuxPharo-User' 'MininetPharo' ) ].
@@ -44,7 +46,7 @@ BaselineOfLinuxPharo >> baseline: spec [
 			group: 'network' with: #( 'LinuxPharo-Network' );
 			group: 'lab' with: #( 'LinuxPharo-Network' 'Gns3Pharo' );
 			group: 'kernel-tests' with: #( 'LinuxPharo-Kernel-Tests' );
-			group: 'tests' with: #( 'LinuxPharo-Kernel-Tests' 'LinuxPharo-Debugging-Tests' 'LinuxPharo-Hypervisor-Tests' 'LinuxPharo-Docker-Tests' ) ]
+			group: 'tests' with: #( 'LinuxPharo-Kernel-Tests' 'LinuxPharo-Debugging-Tests' 'LinuxPharo-Hypervisor-Tests' 'LinuxPharo-Files-Tests' 'LinuxPharo-Docker-Tests' ) ]
 ]
 
 { #category : 'accessing' }

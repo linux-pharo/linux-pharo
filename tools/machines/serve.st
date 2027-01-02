@@ -7,6 +7,11 @@ server := LPDockerServer on: (Smalltalk at: #LPMachines).
 server
 	addImage: 'busybox' initrd: (Smalltalk at: #LPInitrd) command: #( 'sh' );
 	port: port.
+((OSEnvironment current at: 'LINUX_PHARO_IMAGES' ifAbsent: [ '' ]) substrings: ' ') do: [ :each |
+	server
+		addImage: (each copyUpTo: $=)
+		initrd: ((each copyAfter: $=) asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ])
+		command: #( 'sh' ) ].
 "With the network, every machine is on a switch behind a gateway, through which docker run -p
 publishes a port and machines reach the Internet."
 (OSEnvironment current at: 'LINUX_PHARO_NETWORK' ifAbsent: [ '' ]) isEmpty ifFalse: [
@@ -15,6 +20,8 @@ publishes a port and machines reach the Internet."
 	gateway := (Smalltalk at: #VGGateway) new.
 	switch connect: gateway named: 'gateway'.
 	server network: switch gateway: gateway ].
+server volumeRoots: ((OSEnvironment current at: 'LINUX_PHARO_VOLUMES' ifAbsent: [ '' ]) substrings: ':').
+(OSEnvironment current at: 'LINUX_PHARO_KVM' ifAbsent: [ '' ]) isEmpty ifFalse: [ server kvm: [ (Smalltalk at: #LPKvm) new ] ].
 server start.
 Stdio stdout
 	nextPutAll: '[serve] DOCKER_HOST=tcp://127.0.0.1:';

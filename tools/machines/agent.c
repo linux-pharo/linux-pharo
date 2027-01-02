@@ -11,30 +11,43 @@
  * are ASCII, so whatever stands between two frames is the kernel's.
  *
  *   to the agent
- *     R  run: struct run, then the working directory, the arguments and
- *        the environment, each ending in a zero byte
+ *     R  run: struct run, then the working directory, the user, the
+ *        arguments and the environment, each ending in a zero byte
  *     I  input for the program; with a length of 0, the end of its input
  *     W  the size of its terminal: rows and columns, 16 bits each
  *     K  a signal for it: one byte
+ *     L  listen at the Unix socket whose path this is; it is a program that
+ *        never ends
  *   from the agent
  *     H  the agent is there
+ *     S  the program has been started
  *     O  the program wrote this to its standard output, or its terminal
  *     E  the program wrote this to its standard error
  *     A  so many bytes of its input have been taken (32 bits). The other
  *        end never has more than INPUT_ROOM bytes under way
  *     X  the program has ended: its exit status, one byte, or 128 plus the
  *        number of the signal. Everything it wrote has been sent before
+ *     N  somebody has connected to a socket: the number of the socket, 16
+ *        bits. The number of the frame is from now on the connection's,
+ *        which is as good as a program's: O is what the client sends, I what
+ *        it gets, X says that both have ended
+ *     Z  the client of a connection sends nothing more
  *     F  the program could not be started: at what (a letter of enum step)
  *        and why (errno), a byte each
  *
- * The first program is the command of the guest. It is process 1 of a PID
- * namespace, in which all the others run too, as in a container: it gets
- * only the signals that it handles, and when it ends, so does everything.
- * The agent ends with its status, and with the agent the machine.
+ * Instead of a program it can be a task that the agent does itself, in a
+ * process of its own (tasks.h).
+ *
+ * The first program that is no task is the command of the guest. It is
+ * process 1 of a PID namespace, in which all that come after it run too, as
+ * in a container: it gets only the signals that it handles, and when it
+ * ends, so does everything. The agent ends with its status, and with the
+ * agent the machine.
  */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -43,10 +56,14 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+
+#include "tasks.h"
 
 #define CONSOLE 0
 #define MARK 0xff
@@ -59,6 +76,8 @@
 struct run {
 	uint8_t terminal;
 	uint8_t input;
+	uint8_t task;		/* enum task, or 0 */
+	uint8_t unused;
 	uint16_t rows;
 	uint16_t columns;
 	uint16_t arguments;
@@ -69,6 +88,8 @@ enum step {
 	AT_DIRECTORY = 'd',
 	AT_EXECUTION = 'x',
 	AT_A_DIRECTORY = 'i',	/* what should be executed is one */
+	AT_USER = 'u',		/* there is none of this name */
+	AT_GROUP = 'g',
 };
 
 struct program {
@@ -79,7 +100,10 @@ struct program {
 	int input;		/* -1 when closed; so are the others */
 	int output;
 	int error;
+	int starting;		/* ends when the program is executed */
 	int input_ended;
+	int listens;		/* output is a socket that is listened at */
+	int connection;
 	int ended;
 	int status;
 	unsigned int from, to;	/* what is there of pending */
@@ -133,6 +157,9 @@ static void close_end(int *fd)
 /* Input and output of a terminal are one descriptor. */
 static void close_input(struct program *program)
 {
+	/* The descriptor of its output is another, of the same socket. */
+	if (program->connection && program->input >= 0)
+		shutdown(program->input, SHUT_WR);
 	if (program->input == program->output)
 		program->input = -1;
 	else
@@ -149,6 +176,7 @@ static void forget(struct program *program)
 	close_input(program);
 	close_end(&program->output);
 	close_end(&program->error);
+	close_end(&program->starting);
 	free(program);
 }
 
@@ -161,13 +189,32 @@ static struct program *program_numbered(unsigned int number)
 	return program;
 }
 
-/* What the child of vfork() tells its parent, whose memory it uses. */
-static volatile int failed_step, failed_reason;
+static struct program *new_program(unsigned int number)
+{
+	struct program *program = calloc(1, sizeof(*program));
+
+	if (!program)
+		return NULL;
+	program->number = number;
+	program->input = program->output = program->error = program->starting = -1;
+	program->next = programs;
+	programs = program;
+	return program;
+}
+
+/*
+ * In the child, until it executes the program: where it tells why it cannot.
+ * The agent does not wait for it, and looks at no file itself. They may be on
+ * a volume, whose server is reached only through the agent.
+ */
+static int starting = -1;
 
 static void fail(enum step step)
 {
-	failed_reason = errno;
-	failed_step = step;
+	uint8_t why[2] = { step, errno };
+
+	if (write(starting, why, sizeof(why)) < 0)
+		_exit(255);
 	_exit(127);
 }
 
@@ -213,39 +260,172 @@ static void execute(char **arguments, char **environment)
 	fail(AT_EXECUTION);
 }
 
-static void make_directories(char *path)
-{
-	char *slash = path;
+/* Who a program runs as. */
+struct user {
+	uid_t uid;
+	gid_t gid;
+	int count;
+	gid_t groups[64];
+	char home[256];		/* HOME=... */
+};
 
-	while (*slash && (slash = strchr(slash + 1, '/'))) {
-		*slash = 0;
-		mkdir(path, 0755);
-		*slash = '/';
+/* The line of a file such as /etc/passwd whose field is text, or whose third
+ * one is when that is a number; cut into its fields. The file is at most as
+ * long as the buffer. */
+static int find_line(const char *path, const char *text, char **fields, int count)
+{
+	static char buffer[65536];
+	char *line, *next, *at;
+	int fd, i, number = *text && !text[strspn(text, "0123456789")];
+	ssize_t size;
+
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	size = read(fd, buffer, sizeof(buffer) - 1);
+	close(fd);
+	buffer[size < 0 ? 0 : size] = 0;
+	for (line = buffer; *line; line = next) {
+		next = strchrnul(line, '\n');
+		if (*next)
+			*next++ = 0;
+		for (i = 0, at = line; i < count; i++) {
+			fields[i] = at;
+			at = strchrnul(at, ':');
+			if (*at)
+				*at++ = 0;
+		}
+		if (!strcmp(fields[0], text) || (number && !strcmp(fields[2], text)))
+			return 1;
 	}
-	mkdir(path, 0755);
+	return 0;
 }
 
-static void child(int first, int terminal, const int fds[3], char *directory, char **arguments,
-		  char **environment)
+/* The groups of /etc/group that name is a member of. */
+static void find_groups(struct user *user, const char *name)
 {
+	static char buffer[65536];
+	size_t length = strlen(name);
+	char *line, *next, *at;
+	ssize_t size;
+	int fd;
+
+	fd = open("/etc/group", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	size = read(fd, buffer, sizeof(buffer) - 1);
+	close(fd);
+	buffer[size < 0 ? 0 : size] = 0;
+	for (line = buffer; *line; line = next) {
+		next = strchrnul(line, '\n');
+		if (*next)
+			*next++ = 0;
+		at = strrchr(line, ':');
+		while (at && *at) {
+			at++;
+			if (!strncmp(at, name, length) && (!at[length] || at[length] == ',')) {
+				at = strchr(line, ':');
+				at = at ? strchr(at + 1, ':') : NULL;
+				if (at && user->count < 64)
+					user->groups[user->count++] = strtoul(at + 1, NULL, 10);
+				break;
+			}
+			at = strchr(at, ',');
+		}
+	}
+}
+
+/* USER or USER:GROUP, names or numbers; empty for root. */
+static int find_user(char *text, struct user *user)
+{
+	char *group = strchr(text, ':'), *fields[6];
+
+	memset(user, 0, sizeof(*user));
+	/* The first is the group of the user itself, known below. */
+	user->count = 1;
+	strcpy(user->home, "HOME=/");
+	if (group)
+		*group++ = 0;
+	if (!*text)
+		text = "0";
+	if (find_line("/etc/passwd", text, fields, 6)) {
+		user->uid = strtoul(fields[2], NULL, 10);
+		user->gid = strtoul(fields[3], NULL, 10);
+		if (*fields[5])
+			strncpy(user->home + 5, fields[5], sizeof(user->home) - 6);
+		if (!group)
+			find_groups(user, fields[0]);
+	} else if (!text[strspn(text, "0123456789")]) {
+		user->uid = strtoul(text, NULL, 10);
+		/* A file system without /etc/passwd. */
+		if (!user->uid)
+			strcpy(user->home, "HOME=/root");
+	} else {
+		return AT_USER;
+	}
+	if (group && *group) {
+		if (find_line("/etc/group", group, fields, 3))
+			user->gid = strtoul(fields[2], NULL, 10);
+		else if (!group[strspn(group, "0123456789")])
+			user->gid = strtoul(group, NULL, 10);
+		else
+			return AT_GROUP;
+	}
+	user->groups[0] = user->gid;
+	return 0;
+}
+
+static void child(int first, const struct run *run, const int fds[3], char **words)
+{
+	char **arguments = words + 2, **environment = arguments + run->arguments + 1;
+	static struct user user;
+	struct program *program;
 	sigset_t none;
 	int i;
 
 	sigemptyset(&none);
 	sigprocmask(SIG_SETMASK, &none, NULL);
+	signal(SIGPIPE, SIG_DFL);
 	setsid();
 	/* /proc shows the namespace of who mounts it. */
 	if (first) {
 		mount("proc", "/proc", "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL);
 		/* docker run -w makes the directory. */
-		make_directories(directory);
+		make_directories(words[0]);
 	}
-	if (terminal)
+	errno = 0;
+	i = find_user(words[1], &user);
+	if (i)
+		fail(i);
+	for (i = 0; environment[i] && strncmp(environment[i], "HOME=", 5); i++)
+		;
+	/* There is room for it. */
+	if (!environment[i])
+		environment[i] = user.home;
+	if (run->terminal) {
 		ioctl(fds[0], TIOCSCTTY, 0);
+		if (fchown(fds[0], user.uid, -1))
+			fail(AT_MEMORY);
+	}
 	for (i = 0; i < 3; i++)
 		dup2(fds[i], i);
-	if (chdir(directory))
+	if (run->task) {
+		/* Nothing is executed that would close them. */
+		for (program = programs; program; program = program->next) {
+			close(program->input);
+			close(program->output);
+			close(program->error);
+			close(program->starting);
+		}
+		for (i = 0; i < 3; i++)
+			close(fds[i]);
+		close(starting);
+		_exit(run_task(run->task, arguments));
+	}
+	if (chdir(words[0]))
 		fail(AT_DIRECTORY);
+	if (setgroups(user.count, user.groups) || setgid(user.gid) || setuid(user.uid))
+		fail(AT_MEMORY);
 	execute(arguments, environment);
 }
 
@@ -301,74 +481,144 @@ static int open_ends(struct program *program, const struct run *run, int theirs[
 	return 0;
 }
 
+/* The program could not be started. When it was the command, that is the end. */
+static void fail_program(struct program *program, enum step step, int reason)
+{
+	int first = program == command;
+
+	send_failure(program->number, step, reason);
+	if (first)
+		_exit(reason == ENOENT ? 127 : 126);
+	forget(program);
+}
+
 static void run_program(unsigned int number, uint8_t *data, unsigned int size)
 {
 	static char *words[4096];
 	struct program *program;
 	struct run run;
-	int theirs[3] = { -1, -1, -1 };
+	int theirs[3] = { -1, -1, -1 }, ends[2] = { -1, -1 };
 	unsigned int count = 0, at = sizeof(run), i;
-	char **environment;
-	int first = !command;
+	int first, reason = 0;
 
 	memcpy(&run, data, sizeof(run));
-	program = calloc(1, sizeof(*program));
+	first = !command && !run.task;
+	program = new_program(number);
 	if (!program) {
 		send_failure(number, AT_MEMORY, ENOMEM);
 		if (first)
 			_exit(126);
 		return;
 	}
-	program->number = number;
 	program->terminal = run.terminal;
-	program->input = program->output = program->error = -1;
-	program->next = programs;
-	programs = program;
+	if (first)
+		command = program;
 
-	/* The directory, the arguments, a null, the environment, a null. */
-	failed_step = 0;
-	while (at < size && count < sizeof(words) / sizeof(*words) - 2) {
-		if (count == 1u + run.arguments)
+	/* The directory, the user, the arguments, a null, the environment, room
+	 * for one more, a null. */
+	while (at < size && count < sizeof(words) / sizeof(*words) - 3) {
+		if (count == 2u + run.arguments)
 			words[count++] = NULL;
 		words[count++] = (char *)data + at;
 		at += strlen((char *)data + at) + 1;
 	}
-	if (count == 1u + run.arguments)
+	if (count == 2u + run.arguments)
 		words[count++] = NULL;
-	words[count] = NULL;
-	environment = words + run.arguments + 2;
+	words[count] = words[count + 1] = NULL;
 
 	if (at < size) {
-		failed_step = AT_MEMORY;
-		failed_reason = E2BIG;
-	} else if (open_ends(program, &run, theirs)) {
-		failed_step = AT_MEMORY;
-		failed_reason = errno;
+		reason = E2BIG;
+	} else if (open_ends(program, &run, theirs) || pipe2(ends, O_CLOEXEC)) {
+		reason = errno;
 	} else {
+		program->starting = ends[0];
 		if (program->input >= 0)
 			fcntl(program->input, F_SETFL, O_NONBLOCK);
-		program->pid = vfork();
-		if (!program->pid)
-			child(first, run.terminal, theirs, words[0], words + 1, environment);
-		if (program->pid < 0) {
-			failed_step = AT_MEMORY;
-			failed_reason = errno;
+		if (first)
+			unshare(CLONE_NEWPID);
+		program->pid = fork();
+		if (!program->pid) {
+			starting = ends[1];
+			child(first, &run, theirs, words);
 		}
+		if (program->pid < 0)
+			reason = errno;
 	}
 	for (i = 0; i < 3; i++)
 		if (theirs[i] >= 0 && (!i || theirs[i] != theirs[0]))
 			close(theirs[i]);
-	if (failed_step) {
-		if (program->pid > 0)
+	if (ends[1] >= 0)
+		close(ends[1]);
+	if (reason)
+		fail_program(program, AT_MEMORY, reason);
+}
+
+/* The child has executed the program, or says why not. Answers whether the
+ * program is still there. */
+static int hear_start(struct program *program)
+{
+	uint8_t why[2];
+	ssize_t count;
+
+	do
+		count = read(program->starting, why, sizeof(why));
+	while (count < 0 && errno == EINTR);
+	close_end(&program->starting);
+	if (count == sizeof(why)) {
+		if (!program->ended)
 			waitpid(program->pid, NULL, 0);
-		send_failure(number, failed_step, failed_reason);
-		forget(program);
-		if (first)
-			_exit(failed_reason == ENOENT ? 127 : 126);
+		fail_program(program, why[0], why[1]);
+		return 0;
+	}
+	send_frame('S', program->number, NULL, 0);
+	return 1;
+}
+
+static void listen_at(unsigned int number, char *path)
+{
+	struct sockaddr_un address = { .sun_family = AF_UNIX };
+	struct program *program = new_program(number);
+
+	if (!program || strlen(path) >= sizeof(address.sun_path)) {
+		send_failure(number, AT_MEMORY, ENOMEM);
 		return;
 	}
-	if (first)
-		command = program;
+	strcpy(address.sun_path, path);
+	make_parents(path);
+	unlink(path);
+	program->listens = 1;
+	program->output = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (program->output < 0 || bind(program->output, (struct sockaddr *)&address, sizeof(address)) ||
+	    listen(program->output, 64)) {
+		send_failure(number, AT_MEMORY, errno);
+		forget(program);
+		return;
+	}
+	chmod(path, 0660);
+	send_frame('S', number, NULL, 0);
+}
+
+static void connected(struct program *listener)
+{
+	static unsigned int last;
+	struct program *program;
+	uint8_t data[2] = { listener->number, listener->number >> 8 };
+	int fd = accept4(listener->output, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+
+	if (fd < 0)
+		return;
+	do
+		last = (last + 1) & 0x7fff;
+	while (program_numbered(0x8000 | last));
+	program = new_program(0x8000 | last);
+	if (!program) {
+		close(fd);
+		return;
+	}
+	program->connection = 1;
+	program->output = fd;
+	program->input = fcntl(fd, F_DUPFD_CLOEXEC, 3);
+	send_frame('N', program->number, data, sizeof(data));
 }
 
 static void take_input(struct program *program, const uint8_t *data, unsigned int size)
@@ -395,6 +645,10 @@ static void take_frame(int kind, unsigned int number, uint8_t *data, unsigned in
 	if (kind == 'R') {
 		if (size >= sizeof(struct run))
 			run_program(number, data, size);
+		return;
+	}
+	if (kind == 'L') {
+		listen_at(number, (char *)data);
 		return;
 	}
 	/* It may have ended while this was on its way. */
@@ -496,6 +750,8 @@ static int pass_output(struct program *program, int kind, int *fd)
 		if (fd == &program->output && program->input == *fd)
 			program->input = -1;
 		close_end(fd);
+		if (program->connection)
+			send_frame('Z', program->number, NULL, 0);
 		return 0;
 	}
 	send_frame(kind, program->number, data, count);
@@ -516,6 +772,8 @@ static void finish(struct program *program)
 {
 	uint8_t status = WIFSIGNALED(program->status) ? 128 + WTERMSIG(program->status) : WEXITSTATUS(program->status);
 
+	if (program->starting >= 0 && !hear_start(program))
+		return;
 	while (readable(program->output) && pass_output(program, 'O', &program->output))
 		;
 	while (readable(program->error) && pass_output(program, 'E', &program->error))
@@ -544,6 +802,15 @@ static void reap(void)
 		if (program->ended && program != command)
 			finish(program);
 	}
+	for (program = programs; program; program = next) {
+		next = program->next;
+		if (program->connection && program->input < 0 && program->output < 0) {
+			uint8_t none = 0;
+
+			send_frame('X', program->number, &none, 1);
+			forget(program);
+		}
+	}
 	if (command && command->ended)
 		finish(command);
 }
@@ -567,7 +834,7 @@ int main(void)
 	struct sigaction action = { .sa_handler = child_ended };
 	sigset_t blocked, open;
 	struct termios console;
-	struct program *program;
+	struct program *program, *next;
 	int count;
 
 	/* The image and the kernel have them in memory. */
@@ -584,7 +851,6 @@ int main(void)
 	sigprocmask(SIG_BLOCK, &blocked, &open);
 	sigaction(SIGCHLD, &action, NULL);
 	signal(SIGPIPE, SIG_IGN);
-	unshare(CLONE_NEWPID);
 	send_frame('H', 0, NULL, 0);
 
 	for (;;) {
@@ -597,13 +863,19 @@ int main(void)
 				pass_input(program);
 			if (program->from < program->to)
 				wait_for(program->input, POLLOUT, polled, &count);
+			wait_for(program->starting, POLLIN, polled, &count);
 			wait_for(program->output, POLLIN, polled, &count);
 			wait_for(program->error, POLLIN, polled, &count);
 		}
 		if (ppoll(polled, count, NULL, &open) > 0) {
-			for (program = programs; program; program = program->next) {
+			for (program = programs; program; program = next) {
+				next = program->next;
+				if (readable(program->starting) && !hear_start(program))
+					continue;
 				pass_input(program);
-				if (readable(program->output))
+				if (program->listens && readable(program->output))
+					connected(program);
+				else if (readable(program->output))
 					pass_output(program, 'O', &program->output);
 				if (readable(program->error))
 					pass_output(program, 'E', &program->error);

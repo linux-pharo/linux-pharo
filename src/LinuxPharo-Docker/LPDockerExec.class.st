@@ -9,7 +9,8 @@ Class {
 		'container',
 		'process',
 		'attached',
-		'detachKeys'
+		'detachKeys',
+		'endedAt'
 	],
 	#category : 'LinuxPharo-Docker',
 	#package : 'LinuxPharo-Docker'
@@ -43,11 +44,10 @@ LPDockerExec >> detachKeys [
 
 { #category : 'accessing' }
 LPDockerExec >> failureText [
-	"What Docker writes to the output when the process could not be started."
+	"What Docker says when the process could not be started."
 
-	^ process failure
-		  ifNil: [ '' ]
-		  ifNotNil: [ :reason | 'OCI runtime exec failed: exec failed: unable to start container process: ' , reason , String crlf ]
+	(process failure beginsWith: 'unable to find') ifTrue: [ ^ process failure ].
+	^ 'OCI runtime exec failed: exec failed: unable to start container process: ' , process failure
 ]
 
 { #category : 'accessing' }
@@ -85,6 +85,15 @@ LPDockerExec >> inspection [
 			  ('Pid' -> (process isRunning ifTrue: [ process number ] ifFalse: [ 0 ])) }
 ]
 
+{ #category : 'testing' }
+LPDockerExec >> isOld [
+	"Whether it ended so long ago that nobody asks for its exit code any more."
+
+	process hasEnded ifFalse: [ ^ false ].
+	endedAt ifNil: [ endedAt := DateAndTime now ].
+	^ DateAndTime now - endedAt > 5 minutes
+]
+
 { #category : 'accessing' }
 LPDockerExec >> process [
 
@@ -101,9 +110,11 @@ LPDockerExec >> setContainer: aContainer request: aDictionary [
 	detachKeys := (aDictionary at: 'DetachKeys' ifAbsent: [ nil ]) ifNil: [ '' ].
 	process := aContainer guest newProcess: (aDictionary at: 'Cmd').
 	process
+		user: ((aDictionary at: 'User' ifAbsent: [ nil ]) ifNil: [ '' ]);
 		environment: ((aDictionary at: 'Env' ifAbsent: [ nil ]) ifNil: [ #(  ) ]);
 		terminal: (aDictionary at: 'Tty' ifAbsent: [ false ]) == true;
 		takesInput: (attached includes: #input).
+	process user ifEmpty: [ process user: aContainer guest process user ].
 	LPDockerContainer size: (aDictionary at: 'ConsoleSize' ifAbsent: [ nil ]) of: process.
 	"Without one of its own it starts where the container does."
 	process directory: (((aDictionary at: 'WorkingDir' ifAbsent: [ nil ]) ifNil: [ '' ]) ifEmpty: [ aContainer guest process directory ])

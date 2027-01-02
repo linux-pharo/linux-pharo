@@ -16,6 +16,10 @@ An exited guest can be started again. It gets a new machine, and its console goe
 
 What to run. initrd is a cpio archive, not compressed. Without a command the kernel starts its /init. With one, I put a second archive behind yours with the agent of my hypervisor in it, which becomes the first program (rdinit=), runs the command and ends the machine with the command's exit status. process is then the command as an LPGuestProcess: before start, set there whether it has a terminal, takes input, and where it runs. environment: gives variables to every program of the guest, hostname: a name to the machine, and nameServer: a name server.
 
+Files of the host. addVolume: gives the command a directory or a file of the host (LPGuestVolume). Volumes are mounted before the command starts; when one cannot be, the guest ends. startFailure says why, as it does when the command could not be started; waitStarted waits for that answer.
+
+More. kvm: gives the programs a /dev/kvm, and memoryLimit: is how many bytes the memories of all programs may take together.
+
 More programs. While I run a command, newProcess: answers an LPGuestProcess for another one, which shares the files and the processes of the machine.
 
 What it wrote. console holds every byte, also what the kernel wrote. output is what the command wrote, of each boot, and what the kernel wrote in one in which the command did not start.
@@ -54,7 +58,11 @@ Class {
 		'nameServer',
 		'exits',
 		'process',
-		'link'
+		'link',
+		'volumes',
+		'device',
+		'memoryLimit',
+		'startFailure'
 	],
 	#category : 'LinuxPharo-Hypervisor',
 	#package : 'LinuxPharo-Hypervisor'
@@ -167,10 +175,14 @@ LPGuest >> ended: aCode failure: anError [
 	port ifNotNil: [ network disconnect: port ].
 	port := nil.
 	machine := nil.
+	startFailure := process ifNotNil: [ process failure ].
 	finishedAt := DateAndTime now.
 	state := #exited.
 	link ifNotNil: [ link close ].
 	link := nil.
+	"Of a command that was still waiting for the volumes."
+	process ifNotNil: [ process ended: exitCode ].
+	self volumes do: [ :each | each close ].
 	console close.
 	exits := exits + 1.
 	"Signalled before the announcement, so that who hears it can send me wait."
@@ -315,6 +327,7 @@ LPGuest >> initrdToBoot [
 		archive
 			addDirectory: 'etc';
 			addFile: 'etc/resolv.conf' contents: ('nameserver ' , nameServer , String lf) asByteArray ].
+	device ifNotNil: [ archive addCharacterDevice: 'dev/kvm' major: 10 minor: 232 ].
 	archive addExecutable: self class initName contents: hypervisor agent.
 	^ base , (ByteArray new: 4 - (base size \\ 4) \\ 4) , archive contents
 ]
@@ -374,11 +387,13 @@ LPGuest >> newMachine [
 		output: (command ifNil: [ console ] ifNotNil: [ link := (LPAgentLink on: self) machine: new ]);
 		commandLine: self commandLine;
 		initrd: self initrdToBoot.
+	memoryLimit ifNotNil: [ new userLimit: memoryLimit ].
+	device ifNotNil: [ new kvm: device value ].
 	network ifNotNil: [
-		| device |
-		device := LPNetworkDevice hardwareAddress: self hardwareAddress.
-		new networkDevice: device.
-		port := network connect: device named: name ].
+		| card |
+		card := LPNetworkDevice hardwareAddress: self hardwareAddress.
+		new networkDevice: card.
+		port := network connect: card named: name ].
 	^ new
 ]
 
@@ -430,6 +445,8 @@ LPGuest >> start [
 	| new |
 	(state == #running or: [ state == #removed ]) ifTrue: [ ^ LPHypervisorError signal: name , ' is ' , state ].
 	(command notNil and: [ hypervisor agent isNil ]) ifTrue: [ ^ LPHypervisorError signal: 'A command needs the agent of the hypervisor' ].
+	"Of a guest that has run, a new one."
+	self process.
 	new := self newMachine.
 	state == #exited ifTrue: [ ended := Semaphore new ].
 	machine := new.
@@ -439,7 +456,11 @@ LPGuest >> start [
 	cut := false.
 	command ifNil: [ console open ] ifNotNil: [
 		console openForProgram.
-		self process startOver: link ].
+		startFailure := nil.
+		self volumes
+			ifEmpty: [ process startOver: link ]
+			ifNotEmpty: [
+				[ self startWithVolumes ] forkAt: hypervisor guestPriority + 1 named: 'volumes of ' , name ] ].
 	hypervisor guestStarted: self.
 	new start: 'start_kernel' withArguments: #(  ).
 	[ self watch: new ] forkAt: new clockPriority named: 'linux guest ' , name
@@ -582,4 +603,77 @@ LPGuest >> startProcess: aProcess [
 
 	(state == #running and: [ link notNil ]) ifFalse: [ ^ LPHypervisorError signal: name , ' is not running a command' ].
 	aProcess startOver: link
+]
+
+{ #category : 'files' }
+LPGuest >> addVolume: anLPGuestVolume [
+	"Before start."
+
+	volumes := self volumes copyWith: anLPGuestVolume
+]
+
+{ #category : 'accessing' }
+LPGuest >> kvm: aBlockOrNil [
+	"Give the programs /dev/kvm: aBlock answers what the machine of each boot takes, an LPKvm.
+	The kernel needs its driver (CONFIG_PHARO_KVM)."
+
+	device := aBlockOrNil
+]
+
+{ #category : 'accessing' }
+LPGuest >> memoryLimit [
+
+	^ memoryLimit
+]
+
+{ #category : 'accessing' }
+LPGuest >> memoryLimit: aNumberOfBytesOrNil [
+	"A program that asks for more than is left is told that there is none. The memory of the
+	kernel, where the files are, is not part of it."
+
+	memoryLimit := aNumberOfBytesOrNil
+]
+
+{ #category : 'accessing' }
+LPGuest >> startFailure [
+	"Why the command of the last boot could not be started, or nil."
+
+	^ startFailure
+]
+
+{ #category : 'private' }
+LPGuest >> startWithVolumes [
+	"Mount what the command finds in place, then start it."
+
+	| program boot |
+	program := process.
+	boot := link.
+	self volumes do: [ :each |
+		(each mountIn: self) ifNotNil: [ :reason |
+			program failed: reason.
+			^ self kill ] ].
+	link == boot ifTrue: [ program startOver: boot ]
+]
+
+{ #category : 'files' }
+LPGuest >> volumes [
+
+	^ volumes ifNil: [ #(  ) ]
+]
+
+{ #category : 'starting' }
+LPGuest >> waitStarted [
+	"Wait until the command has been started or could not be. Answer nil, or why not."
+
+	process ifNil: [ ^ nil ].
+	^ process waitStarted
+]
+
+{ #category : 'accessing' }
+LPGuest >> userMemorySize [
+	"How many bytes the memories of my programs have now."
+
+	| running |
+	running := machine ifNil: [ ^ 0 ].
+	^ (running userMemories ifNil: [ #(  ) ]) inject: 0 into: [ :sum :each | sum + each size ]
 ]
