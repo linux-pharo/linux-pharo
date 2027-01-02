@@ -49,6 +49,11 @@ def compile_(*more):
 # Nothing to link: one call of clang.
 if any(a in ('-c', '-S', '-E', '-M', '-MM', '--version', '-v', '-V', '-qversion', '-dumpversion', '-dumpmachine', '-fsyntax-only')
        or a.startswith('-print-') for a in arguments):
+    # Without -o clang would name bitcode .bc, and configure would believe that
+    # this is what object files are called here.
+    sources = [a for a in arguments if a.endswith(SOURCES) and not a.startswith('-')]
+    if '-c' in arguments and '-o' not in arguments and len(sources) == 1:
+        arguments += ['-o', pathlib.Path(sources[0]).stem + '.o']
     sys.exit(compile_(*arguments))
 
 output, directories, inputs, options, objects = 'a.out', [], [], [], []
