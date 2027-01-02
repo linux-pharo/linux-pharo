@@ -58,6 +58,10 @@ threads: 3 of 4 canceled, cleaned up 51111
 threads: a child of a thread exited with 46, the thread has 20, the count is as it was
 threads: a process with three threads exited with 9
 threads: one that a thread's signal ended: 15
+replace: the root file system: 274 programs started, 0 wrong
+replace: a program that runs, opened to be written: Text file busy
+replace: a tmpfs: 274 programs started, 0 wrong
+replace: 6 tmpfs with one device number: 24 programs started, 0 wrong
 alarm: signal 14 ended the loop after some rounds
 echo: read "a line for the echo", 19 characters
 shell: hello from a script that /bin/sh runs
@@ -84,4 +88,4 @@ faults: done
 / # the prompt is back, and it ended with 139
 / # Linux pharo
 tests: /bin/sh exited with 0
-tests: 13 programs, 0 failed
+tests: 14 programs, 0 failed
