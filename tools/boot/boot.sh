@@ -21,6 +21,9 @@
 #                       /dev/kvm (docs/design/kvm.md). Only for a kernel with
 #                       CONFIG_PHARO_KVM; this process has to be allowed to
 #                       open the device
+#   SETUP               a file with a block of Smalltalk that is given the
+#                       machine before it starts, to attach more to it
+#                       (default: none; tools/kvmtool/gateway.st is one)
 #   CODE_SIZE           the room for the JIT's machine code, as the VM's
 #                       --codeSize takes it (default: 16m; run.sh says why).
 #                       The translator runs in the same image and is about a
@@ -51,6 +54,8 @@ export LINUX_PHARO_BITCODE="$BUILD/vmlinux.bc"
 export LINUX_PHARO_SECTIONS="$BUILD/arch/pharo/kernel/vmlinux.sections"
 export LINUX_PHARO_COMMAND_LINE="$*"
 [ "${KVM:-}" != 1 ] || export LINUX_PHARO_KVM=1
+[ -z "${SETUP:-}" ] || LINUX_PHARO_SETUP=$(realpath "$SETUP")
+[ -z "${SETUP:-}" ] || export LINUX_PHARO_SETUP
 if [ -n "${INITRD:-}" ]; then
 	LINUX_PHARO_INITRD=$(realpath "$INITRD")
 	export LINUX_PHARO_INITRD

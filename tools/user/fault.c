@@ -50,6 +50,16 @@ static int __attribute__((noinline)) use_up_the_stack(int depth)
 	return use_up_the_stack(depth + 1) + room[depth & 255];
 }
 
+/* A system call with the stack pointer below address 0, untouched until then. */
+static int __attribute__((noinline)) call_from_a_large_frame(void)
+{
+	volatile char room[4 << 20];
+
+	if (!nowhere)
+		room[zero] = room[zero + 1];
+	return getppid() < 0;
+}
+
 static int do_it(const char *what)
 {
 	char small[16] = "";
@@ -64,6 +74,8 @@ static int do_it(const char *what)
 		memcpy((char *)nowhere, small, sizeof(small));
 	else if (!strcmp(what, "stack"))
 		return use_up_the_stack(0);
+	else if (!strcmp(what, "frame"))
+		return call_from_a_large_frame();
 	else if (!strcmp(what, "divide"))
 		return 1000 / zero;
 	else if (!strcmp(what, "trap"))
@@ -169,7 +181,8 @@ int main(int argc, char **argv)
 		int sig;
 	} cases[] = {
 		{ "read", SIGSEGV }, { "write", SIGSEGV }, { "call", SIGSEGV },
-		{ "copy", SIGSEGV }, { "stack", SIGSEGV }, { "divide", SIGFPE },
+		{ "copy", SIGSEGV }, { "stack", SIGSEGV }, { "frame", SIGSEGV },
+		{ "divide", SIGFPE },
 		{ "trap", SIGILL },
 	};
 	static volatile int round;

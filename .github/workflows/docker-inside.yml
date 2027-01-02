@@ -1,0 +1,156 @@
+# Docker in an ordinary Linux for x86_64, in a virtual machine that kvmtool
+# starts (tools/kvmtool). Needs a /dev/kvm, which GitHub's x86_64 machines have.
+#   outside   the same guest started by the same kvmtool on the machine itself,
+#             and what kvmtool asks of KVM
+#   inside    started by kvmtool as a program of the Linux in a Pharo image
+name: docker-inside
+
+on:
+  push:
+    paths:
+      - 'tools/kvmtool/**'
+      - 'src/LinuxPharo-Kvm/**'
+      - 'versions.lock'
+      - '.github/workflows/docker-inside.yml'
+  workflow_dispatch:
+
+# A newer push to a branch replaces the run of the one before it. On main every run ends.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  outside:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Let every user open /dev/kvm
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Install what the guest is made with
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends squashfs-tools strace
+
+      - name: Build kvmtool for this machine
+        run: |
+          . tools/kvmtool/versions.lock
+          git init -q kvmtool
+          git -C kvmtool fetch -q --depth 1 --no-tags https://github.com/kvmtool/kvmtool.git "$KVMTOOL_REF"
+          git -C kvmtool -c advice.detachedHead=false checkout -q FETCH_HEAD
+          make -s -C kvmtool WERROR=0 -j"$(nproc)" lkvm-static
+          mkdir -p out && cp kvmtool/lkvm-static out/lkvm-host
+
+      - name: Make the guest
+        run: tools/kvmtool/guest.sh out
+
+      - name: Keep the guest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guest
+          path: |
+            out/vmlinuz
+            out/initramfs
+            out/disk.squashfs
+          compression-level: 0
+
+      - name: Run it
+        run: tools/kvmtool/start.sh out/lkvm-host out | tee out/outside.log
+
+      - name: Count what kvmtool asks for
+        run: |
+          STRACE="strace -f -o $PWD/out/strace.log" tools/kvmtool/start.sh out/lkvm-host out > out/outside-strace.log
+          tools/kvmtool/count.sh out/strace.log | tee out/count.txt
+
+      - name: Look for the end of the demonstration
+        run: |
+          grep -F 'Hello from Docker!' out/outside.log
+          grep -E 'guest: [0-9.]+ s: end' out/outside.log
+
+      # The C library of the program in the image is musl, and its malloc
+      # notices mistakes that others do not.
+      - name: With a network, by a kvmtool built with musl
+        continue-on-error: true
+        run: |
+          git -C kvmtool clean -q -fdx
+          docker run --rm -v "$PWD/kvmtool:/k" -w /k alpine sh -c \
+            'apk add -q build-base linux-headers bash && make -s WERROR=0 CPPFLAGS=-U_FORTIFY_SOURCE lkvm-static' > out/musl-build.log 2>&1
+          sed 's/^mode=none$/mode=user/' tools/kvmtool/guest-command.txt > out/network-command.txt
+          COMMAND=$PWD/out/network-command.txt tools/kvmtool/start.sh kvmtool/lkvm-static out | tee out/outside-network.log
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outside
+          path: |
+            out/*.log
+            out/count.txt
+          if-no-files-found: warn
+
+  inside:
+    needs: outside
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install clang, the LLVM tools and libLLVM
+        run: |
+          . ./versions.lock
+          sudo install -d /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key |
+            sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$CLANG_VERSION main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "clang-$CLANG_VERSION" "lld-$CLANG_VERSION" "llvm-$CLANG_VERSION" "libllvm$CLANG_VERSION" \
+            make gcc flex bison bc unzip python3 libelf-dev
+
+      - name: Fetch what versions.lock names
+        run: ./build.sh fetch
+
+      - name: Build the kernel with /dev/kvm
+        run: KERNEL_FEATURES=kvm+events+net+proc+multiuser+gateway ./build.sh build
+
+      - name: Fetch kvmtool
+        run: |
+          . tools/kvmtool/versions.lock
+          git init -q kvmtool
+          git -C kvmtool fetch -q --depth 1 --no-tags https://github.com/kvmtool/kvmtool.git "$KVMTOOL_REF"
+          git -C kvmtool -c advice.detachedHead=false checkout -q FETCH_HEAD
+
+      - name: Take the guest
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: guest
+          path: guest
+
+      - name: Let every user open /dev/kvm
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Run it from the Linux in the image
+        run: tools/kvmtool/run.sh kvmtool guest
+
+      - name: The same with a network, and an image pulled through it
+        if: '!cancelled()'
+        run: |
+          mkdir -p logs && cp work/kvmtool/boot.log logs/ || true
+          NETWORK=1 tools/kvmtool/run.sh kvmtool guest
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inside
+          path: |
+            work/kvmtool/*.log
+            logs/*.log
+            work/build.log
+          if-no-files-found: warn

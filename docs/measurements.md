@@ -1709,6 +1709,21 @@ Almost all of the exits of that Linux are its serial port, two for every
 character. What the guest computes between two exits runs at the speed of the
 processor, which is why it is not slower than that.
 
+Docker in an ordinary Linux, started by kvmtool as a program of the Linux in
+the image, and by the same kvmtool on the machine itself
+(`.github/workflows/docker-inside.yml`, [`tools/kvmtool`](../tools/kvmtool)):
+Alpine 3.25.1, Docker 29.10.2, one processor and 512 MiB for the guest. Two
+runs without a network, each side on a machine of its own.
+
+| | Inside | Outside |
+|---|---|---|
+| From the start of kvmtool to its end: Alpine, `dockerd`, two images from files, two containers | 11.0 and 11.5 s | 6.8 s (the first run) |
+| By the guest's clock, until `docker run hello-world` has ended | 6.4 and 7.0 s | 6.2 s (the first run) |
+
+The translation of the kernel (11 s) and the start of the Linux in the image
+come before that. Not looked for: where the seconds before the guest's clock
+starts go; kvmtool copies 90 MB of files into its memory in them.
+
 ## What was read, and what was not
 
 The design cites sources by link. Everything cited was fetched and read on

@@ -8,6 +8,8 @@
  *   kvm            the guest's line, and what a program must not be able to do
  *   kvm exits N    N exits of a guest that does nothing else, for timing
  *   kvm spin       a guest that never stops, until an alarm does
+ *   kvm events     writes of the guest that only make an eventfd count; the
+ *                  Linux in the image needs CONFIG_EVENTFD for it
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -16,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -201,8 +204,63 @@ static int count_exits(int count)
 	return 0;
 }
 
+static int wait_for(int event, int port, int len, int flags, int data)
+{
+	struct kvm_ioeventfd args = {
+		.addr = port,
+		.len = len,
+		.fd = event,
+		.flags = KVM_IOEVENTFD_FLAG_PIO | flags,
+		.datamatch = data,
+	};
+
+	return ioctl(vm, KVM_IOEVENTFD, &args) ? errno : 0;
+}
+
+static int events(void)
+{
+	/* mov dx, 0x3f8; out dx, al three times; inc dx; mov al, 7;
+	   out dx, al; mov al, 8; out dx, al; hlt */
+	static const unsigned char code[] = {
+		0xba, 0xf8, 0x03, 0xee, 0xee, 0xee, 0x42, 0xb0, 0x07, 0xee,
+		0xb0, 0x08, 0xee, 0xf4
+	};
+	unsigned char *memory = pages(4096);
+	unsigned long long any = 0, seven = 0;
+	int first = eventfd(0, EFD_NONBLOCK), second = eventfd(0, EFD_NONBLOCK), exits = 0;
+
+	if (first < 0 || second < 0)
+		stop("eventfd");
+	memcpy(memory, code, sizeof(code));
+	make(0x1000, memory, 4096, 0x1000);
+	if (wait_for(first, 0x3f8, 1, 0, 0) ||
+	    wait_for(second, 0x3f9, 1, KVM_IOEVENTFD_FLAG_DATAMATCH, 7))
+		stop("KVM_IOEVENTFD");
+	printf("kvm: the same again: %s\n",
+	       wait_for(second, 0x3f8, 1, 0, 0) == EEXIST ? "EEXIST" : "another answer");
+	for (;;) {
+		if (ioctl(vcpu, KVM_RUN, 0))
+			stop("KVM_RUN");
+		exits++;
+		if (run->exit_reason != KVM_EXIT_IO)
+			break;
+		printf("kvm: the program sees %d written to port 0x%x\n",
+		       written_to(run->io.port), run->io.port);
+	}
+	if (read(first, &any, sizeof(any)) < 0 || read(second, &seven, sizeof(seven)) < 0)
+		printf("kvm: an eventfd did not count\n");
+	printf("kvm: %d exits, one eventfd counted %llu and one %llu\n", exits, any, seven);
+	any = wait_for(first, 0x3f8, 1, KVM_IOEVENTFD_FLAG_DEASSIGN, 0);
+	seven = wait_for(first, 0x3f8, 1, KVM_IOEVENTFD_FLAG_DEASSIGN, 0);
+	printf("kvm: taken away: %s, and again: %s\n", any ? "no" : "yes",
+	       seven == ENOENT ? "ENOENT" : "another answer");
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
+	if (argc == 2 && !strcmp(argv[1], "events"))
+		return events();
 	if (argc == 3 && !strcmp(argv[1], "exits"))
 		return count_exits(atoi(argv[2]));
 	if (argc == 2 && !strcmp(argv[1], "spin"))

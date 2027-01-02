@@ -28,7 +28,8 @@ LPKvmGuest class >> numberRequests [
 { #category : 'requests' }
 LPKvmGuest class >> ownRequests [
 
-	^ #( 16rAE03 #extension: "KVM_CHECK_EXTENSION" 16rAE41 #createProcessor: "KVM_CREATE_VCPU" 16r4020AE46 #setMemory: "KVM_SET_USER_MEMORY_REGION" )
+	^ #( 16rAE03 #extension: "KVM_CHECK_EXTENSION" 16rAE41 #createProcessor: "KVM_CREATE_VCPU" 16r4020AE46 #setMemory: "KVM_SET_USER_MEMORY_REGION"
+	16r4010AE67 #coalesce: "KVM_REGISTER_COALESCED_MMIO" 16r4010AE68 #coalesce: "KVM_UNREGISTER_COALESCED_MMIO" )
 ]
 
 { #category : 'requests' }
@@ -37,7 +38,8 @@ LPKvmGuest class >> structureRequests [
 	^ #( 16r4008AE48 "KVM_SET_IDENTITY_MAP_ADDR" 16r4008AE61 "KVM_IRQ_LINE"
 	16rC008AE67 "KVM_IRQ_LINE_STATUS" 16rC208AE62 "KVM_GET_IRQCHIP" 16r8208AE63 "KVM_SET_IRQCHIP"
 	16r4040AE77 "KVM_CREATE_PIT2" 16r8070AE9F "KVM_GET_PIT2" 16r4070AEA0 "KVM_SET_PIT2"
-	16r4030AE7B "KVM_SET_CLOCK" 16r8030AE7C "KVM_GET_CLOCK" 16r4020AEA5 "KVM_SIGNAL_MSI" )
+	16r4030AE7B "KVM_SET_CLOCK" 16r8030AE7C "KVM_GET_CLOCK" 16r4020AEA5 "KVM_SIGNAL_MSI"
+	#( 16r4008AE6A 8 48 ) "KVM_SET_GSI_ROUTING" )
 ]
 
 { #category : 'closing' }
@@ -46,6 +48,17 @@ LPKvmGuest >> close [
 	processors copy do: [ :each | each close ].
 	super close.
 	thread release
+]
+
+{ #category : 'requests' }
+LPKvmGuest >> coalesce: anAddress [
+	"KVM_REGISTER_COALESCED_MMIO and the request that takes it back. KVM may then keep the
+	guest's writes to a range in a ring behind struct kvm_run instead of stopping for each.
+	The ring is one page that all processors of a guest share, and a program here has a copy
+	for each. So the host is not told: the ring stays empty and every write stops the guest,
+	which the program has to expect anyway, because a ring can be full."
+
+	^ (self holds: anAddress size: 16) ifTrue: [ 0 ] ifFalse: [ self badAddress ]
 ]
 
 { #category : 'requests' }

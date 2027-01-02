@@ -3,7 +3,8 @@ LINUX_PHARO_SECTIONS, and call start_kernel on it, with the file named by
 LINUX_PHARO_INITRD as its initial RAM file system. The bytes of the file named by
 LINUX_PHARO_INPUT are typed on its console and followed by the end-of-file key; with
 LINUX_PHARO_TERMINAL set, what is typed on standard input goes there. With LINUX_PHARO_KVM
-set, the host's /dev/kvm is passed on. See boot.sh."
+set, the host's /dev/kvm is passed on. LINUX_PHARO_SETUP names a file with a block that
+gets the machine before it starts. See boot.sh."
 [
 Metacello new
 	baseline: 'LinuxPharo';
@@ -55,6 +56,8 @@ machine commandLine: (environment at: 'LINUX_PHARO_COMMAND_LINE' ifAbsent: [ '' 
 (environment includesKey: 'LINUX_PHARO_KVM') ifTrue: [
 	machine kvm: (Smalltalk at: #LPKvm) new.
 	note value: 'the host''s /dev/kvm is there for the programs' ].
+(environment at: 'LINUX_PHARO_SETUP' ifAbsent: [ '' ]) ifNotEmpty: [ :path |
+	(Smalltalk compiler evaluate: path asFileReference contents) value: machine ].
 note value: 'calling start_kernel'.
 status := [
           | code |
@@ -68,6 +71,9 @@ status := [
 		          out lf.
 		          note value: 'stopped: ' , error description.
 		          (machine cStackFrom: error signalerContext) do: [ :name | note value: '  in ' , name ].
+		          "Where in the image, and with what: the innermost methods and their arguments"
+		          (error signalerContext stackOfSize: 12) do: [ :each |
+			          note value: '  at ' , each printString , ' ' , ((each arguments collect: [ :argument | argument printString truncateTo: 40 ]) joinUsing: ', ') ].
 		          1 ].
 Smalltalk exit: status
 !
