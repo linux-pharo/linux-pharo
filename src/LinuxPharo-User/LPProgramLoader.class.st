@@ -14,7 +14,9 @@ The kernel loads a program in four steps, and each is one message to me:
 	loader place: handle at: address in: memory.
 	thread := loader threadOf: handle kernel: kernel memory: memory stackPointer: sp
 
-A handle names one loading, not one file: every load: answers a new one, and threadOf:kernel:memory:stackPointer: forgets it. A handle whose loading the kernel gave up before that stays; forget: drops it.
+A kernel that knows which program a file holds without showing me the file (programs started before, LPKernelMachine>>fn_pharo_host_exec_known:_:) sends loadAgain: with the class in place of load:. It gets the class from programOf: while the handle of an earlier loading is there.
+
+A handle names one loading, not one file: every load: and loadAgain: answers a new one, and threadOf:kernel:memory:stackPointer: forgets it. A handle whose loading the kernel gave up before that stays; forget: drops it.
 
 What I keep between loadings:
 
@@ -91,10 +93,22 @@ LPProgramLoader >> load: aByteArray [
 		  | programClass |
 		  programClass := programs at: aByteArray ifAbsent: [
 			                  (self programIn: aByteArray) ifNotNil: [ :made | programs at: aByteArray copy put: made ] ].
-		  programClass ifNotNil: [
-			  lastHandle := lastHandle + 1.
-			  loadings at: lastHandle put: programClass -> nil.
-			  lastHandle ] ]
+		  programClass ifNotNil: [ self newLoadingOf: programClass ] ]
+]
+
+{ #category : 'loading' }
+LPProgramLoader >> loadAgain: aProgramClass [
+	"Answer a new handle for a program that I loaded before."
+
+	^ lock critical: [ self newLoadingOf: aProgramClass ]
+]
+
+{ #category : 'private' }
+LPProgramLoader >> newLoadingOf: aProgramClass [
+
+	lastHandle := lastHandle + 1.
+	loadings at: lastHandle put: aProgramClass -> nil.
+	^ lastHandle
 ]
 
 { #category : 'loading' }
@@ -159,6 +173,13 @@ LPProgramLoader >> programInMethodFile: aByteArray [
 ]
 
 { #category : 'accessing' }
+LPProgramLoader >> programOf: aHandle [
+	"The class of the program that is loaded under aHandle."
+
+	^ (lock critical: [ loadings at: aHandle ]) key
+]
+
+{ #category : 'accessing' }
 LPProgramLoader >> programSuperclass [
 
 	^ LPUserProgram
@@ -183,7 +204,7 @@ LPProgramLoader >> roomOf: aHandle [
 	"The size in bytes and the alignment of the memory the program's variables need."
 
 	| programClass |
-	programClass := (lock critical: [ loadings at: aHandle ]) key.
+	programClass := self programOf: aHandle.
 	^ {
 		  programClass dataSize.
 		  programClass dataAlignment }
