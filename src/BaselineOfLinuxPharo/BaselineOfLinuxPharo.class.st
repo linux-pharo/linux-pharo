@@ -23,6 +23,8 @@ BaselineOfLinuxPharo >> baseline: spec [
 			package: 'LinuxPharo-Machine';
 			package: 'LinuxPharo-Kernel' with: [ spec requires: #( 'LinuxPharo-Machine' ) ];
 			package: 'LinuxPharo-User' with: [ spec requires: #( 'LinuxPharo-Kernel' ) ];
+			package: 'LinuxPharo-Kvm' with: [ spec requires: #( 'LinuxPharo-User' ) ];
+			package: 'LinuxPharo-Kvm-Tests' with: [ spec requires: #( 'LinuxPharo-Kvm' ) ];
 			package: 'LinuxPharo-Debugging' with: [ spec requires: #( 'LinuxPharo-User' ) ];
 			package: 'LinuxPharo-Debugging-Tests' with: [ spec requires: #( 'LinuxPharo-Debugging' ) ];
 			package: 'LinuxPharo-Hypervisor' with: [ spec requires: #( 'LinuxPharo-User' ) ];
@@ -33,6 +35,8 @@ BaselineOfLinuxPharo >> baseline: spec [
 			baseline: 'Gns3Pharo' with: [ spec repository: self gns3Repository ];
 			package: 'LinuxPharo-Network' with: [ spec requires: #( 'LinuxPharo-User' 'MininetPharo' ) ].
 		spec group: 'default' with: #( 'LinuxPharo-User' );
+			group: 'kvm' with: #( 'LinuxPharo-Kvm' );
+			group: 'kvm-tests' with: #( 'LinuxPharo-Kvm-Tests' );
 			group: 'debugging' with: #( 'LinuxPharo-Debugging' );
 			group: 'hypervisor' with: #( 'LinuxPharo-Hypervisor' );
 			group: 'docker' with: #( 'LinuxPharo-Docker' );

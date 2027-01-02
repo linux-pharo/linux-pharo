@@ -1,0 +1,14 @@
+# What the console shows when the guests ran (run.sh).
+kvm: virtual machines run on the host's /dev/kvm
+Hello from a guest on the real CPU
+kvm: exit reason 5 after
+kvm: a child of fork: EIO
+kvm: memory outside of the program is refused: Bad address
+init: /kvm exited with 0
+kvm: a guest that never stops: Interrupted system call
+kvm: 2000 exits,
+guest: Linux x86_64 on a
+2 3 5 7 11 13 17 19 23 29 31 37 41 43 47
+boot: the guest ended after
+init: /boot exited with 0
+init: done
