@@ -6,7 +6,7 @@ I answer part of the Docker Engine API for the guests of a hypervisor, so that t
 	server start.
 	""DOCKER_HOST=tcp://127.0.0.1:2375 docker run --rm busybox uname -a""
 
-An image here is a name for an initrd and the command to run when the request names none. Of a request to create, Image, Entrypoint, Cmd, Env, Hostname, Tty, StopTimeout, HostConfig.AutoRemove and HostConfig.PortBindings are obeyed.
+An image here is a name for an initrd and the command to run when the request names none. Of a request to create, Image, Entrypoint, Cmd, Env, Hostname, Tty, StopTimeout, HostConfig.AutoRemove and HostConfig.PortBindings are obeyed; of volumes, a working directory, standard input and resource limits I say in Warnings that they were ignored.
 
 Published ports need a network: network: aSwitch gateway: aGateway, such as a VSSwitch and a VGGateway of mininet-pharo that is connected to it. Every container made afterwards is on the switch.
 
@@ -163,7 +163,7 @@ LPDockerServer >> create: aRequest [
 	^ self
 		  json: (Dictionary newFrom: {
 					   ('Id' -> container id).
-					   ('Warnings' -> #(  )) })
+					   ('Warnings' -> (self warningsFor: body)) })
 		  status: 201
 ]
 
@@ -462,6 +462,27 @@ LPDockerServer >> version [
 					   ('Os' -> 'linux').
 					   ('Arch' -> 'wasm') })
 		  status: 200
+]
+
+{ #category : 'private' }
+LPDockerServer >> warningsFor: aBody [
+	"What a request to create asks for and does not get."
+
+	| host warnings asked |
+	host := (aBody at: 'HostConfig' ifAbsent: [ nil ]) ifNil: [ Dictionary new ].
+	"Whether a key has a value other than the one that the docker command sends for nothing."
+	asked := [ :dictionary :key |
+		         | value |
+		         value := dictionary at: key ifAbsent: [ nil ].
+		         value notNil and: [ value ~= false and: [ value ~= 0 and: [ value ~= '' and: [ value ~= #(  ) ] ] ] ] ].
+	warnings := OrderedCollection new.
+	((asked value: host value: 'Binds') or: [ asked value: host value: 'Mounts' ])
+		ifTrue: [ warnings add: 'Volumes are not supported and were ignored' ].
+	(asked value: aBody value: 'WorkingDir') ifTrue: [ warnings add: 'The working directory is not supported and was ignored' ].
+	(asked value: aBody value: 'OpenStdin') ifTrue: [ warnings add: 'Standard input is not supported: the command reads nothing' ].
+	((asked value: host value: 'Memory') or: [ asked value: host value: 'NanoCpus' ])
+		ifTrue: [ warnings add: 'Resource limits are not supported and were ignored' ].
+	^ warnings asArray
 ]
 
 { #category : 'requests' }
