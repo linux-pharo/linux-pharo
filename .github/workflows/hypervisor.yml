@@ -1,0 +1,70 @@
+# The hypervisor, on x86_64 and on arm64: its tests with machines that stand
+# in for a kernel, then ten machines of the real kernel in one image
+# (tools/machines/many.sh), with the versions that versions.lock names.
+name: hypervisor
+
+on:
+  push:
+    paths:
+      - 'versions.lock'
+      - 'src/**'
+      - 'checks/hypervisor/**'
+      - 'tools/machines/**'
+      - '.github/workflows/hypervisor.yml'
+  pull_request:
+    paths:
+      - 'versions.lock'
+      - 'src/**'
+      - 'checks/hypervisor/**'
+      - 'tools/machines/**'
+      - '.github/workflows/hypervisor.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  machines:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install clang, the LLVM tools and libLLVM
+        run: |
+          . ./versions.lock
+          sudo install -d /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key |
+            sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$CLANG_VERSION main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "clang-$CLANG_VERSION" "lld-$CLANG_VERSION" "llvm-$CLANG_VERSION" "libllvm$CLANG_VERSION" \
+            make gcc flex bison bc unzip python3
+
+      - name: Fetch what versions.lock names
+        run: ./build.sh fetch
+
+      - name: Run the tests
+        run: LLVM2PHARO=work/llvm2pharo PHARO_VM=$PWD/work/vm/pharo checks/hypervisor/check.sh
+
+      - name: Build the kernel as bitcode
+        run: ./build.sh build
+
+      - name: One machine, then ten
+        run: |
+          tools/machines/many.sh 1
+          tools/machines/many.sh 10
+
+      - name: Keep the logs of the builds
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: machines-${{ matrix.runner }}
+          path: work/machines/*.log
+          if-no-files-found: ignore

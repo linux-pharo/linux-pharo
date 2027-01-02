@@ -25,14 +25,20 @@ BaselineOfLinuxPharo >> baseline: spec [
 			package: 'LinuxPharo-User' with: [ spec requires: #( 'LinuxPharo-Kernel' ) ];
 			package: 'LinuxPharo-Debugging' with: [ spec requires: #( 'LinuxPharo-User' ) ];
 			package: 'LinuxPharo-Debugging-Tests' with: [ spec requires: #( 'LinuxPharo-Debugging' ) ];
+			package: 'LinuxPharo-Hypervisor' with: [ spec requires: #( 'LinuxPharo-User' ) ];
+			package: 'LinuxPharo-Hypervisor-Tests' with: [ spec requires: #( 'LinuxPharo-Hypervisor' ) ];
+			package: 'LinuxPharo-Docker' with: [ spec requires: #( 'LinuxPharo-Hypervisor' ) ];
+			package: 'LinuxPharo-Docker-Tests' with: [ spec requires: #( 'LinuxPharo-Docker' 'LinuxPharo-Hypervisor-Tests' ) ];
 			baseline: 'MininetPharo' with: [ spec repository: self mininetRepository ];
 			baseline: 'Gns3Pharo' with: [ spec repository: self gns3Repository ];
 			package: 'LinuxPharo-Network' with: [ spec requires: #( 'LinuxPharo-User' 'MininetPharo' ) ].
 		spec group: 'default' with: #( 'LinuxPharo-User' );
 			group: 'debugging' with: #( 'LinuxPharo-Debugging' );
+			group: 'hypervisor' with: #( 'LinuxPharo-Hypervisor' );
+			group: 'docker' with: #( 'LinuxPharo-Docker' );
 			group: 'network' with: #( 'LinuxPharo-Network' );
 			group: 'lab' with: #( 'LinuxPharo-Network' 'Gns3Pharo' );
-			group: 'tests' with: #( 'LinuxPharo-Debugging-Tests' ) ]
+			group: 'tests' with: #( 'LinuxPharo-Debugging-Tests' 'LinuxPharo-Hypervisor-Tests' 'LinuxPharo-Docker-Tests' ) ]
 ]
 
 { #category : 'accessing' }

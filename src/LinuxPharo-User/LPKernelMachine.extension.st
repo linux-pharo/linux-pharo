@@ -132,6 +132,14 @@ LPKernelMachine >> loader [
 ]
 
 { #category : '*LinuxPharo-User' }
+LPKernelMachine >> loader: aLoader [
+	"Share a loader with other machines, so that a program that several of them run is read
+	and translated once. Before the machine starts."
+
+	loader := aLoader
+]
+
+{ #category : '*LinuxPharo-User' }
 LPKernelMachine >> fn_pharo_host_task_fork: aFunctionNumber _: anArgument _: aStackTop _: aHandle [
 	"unsigned long pharo_host_task_fork(long (*entry)(void *), void *arg, unsigned long stack_top, long user)
 

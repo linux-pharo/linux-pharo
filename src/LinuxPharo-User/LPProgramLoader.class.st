@@ -19,6 +19,8 @@ A handle names one loading, not one file: every load: answers a new one, and thr
 What I keep between loadings:
 
 - programs: the class of a program, by the bytes of its file. A file is read, and translated if it is bitcode, once. The methods of the class do not depend on where the variables of a process are (LPUserProgram), so every process that runs the file is an instance of that one class, and starting a program again copies its variables and nothing else.
+
+Several machines can share me (LPKernelMachine>>loader:). Their tasks are processes, so what reads or changes what I keep is done one process at a time.
 "
 Class {
 	#name : 'LPProgramLoader',
@@ -27,7 +29,8 @@ Class {
 		'programs',
 		'loadings',
 		'lastHandle',
-		'refusal'
+		'refusal',
+		'lock'
 	],
 	#category : 'LinuxPharo-User',
 	#package : 'LinuxPharo-User'
@@ -53,7 +56,7 @@ LPProgramLoader >> bitcodeReader [
 { #category : 'loading' }
 LPProgramLoader >> forget: aHandle [
 
-	loadings removeKey: aHandle ifAbsent: [  ]
+	lock critical: [ loadings removeKey: aHandle ifAbsent: [  ] ]
 ]
 
 { #category : 'initialization' }
@@ -62,7 +65,8 @@ LPProgramLoader >> initialize [
 	super initialize.
 	programs := Dictionary new.
 	loadings := Dictionary new.
-	lastHandle := 0
+	lastHandle := 0.
+	lock := Semaphore forMutualExclusion
 ]
 
 { #category : 'private' }
@@ -83,14 +87,14 @@ LPProgramLoader >> load: aByteArray [
 	it is not a program I can read. The handle's loading is the program's class and, once
 	the variables are placed, the dataBase of the process."
 
-	| programClass |
-	programClass := programs at: aByteArray ifAbsent: [
-		                (self programIn: aByteArray)
-			                ifNil: [ ^ nil ]
-			                ifNotNil: [ :made | programs at: aByteArray copy put: made ] ].
-	lastHandle := lastHandle + 1.
-	loadings at: lastHandle put: programClass -> nil.
-	^ lastHandle
+	^ lock critical: [
+		  | programClass |
+		  programClass := programs at: aByteArray ifAbsent: [
+			                  (self programIn: aByteArray) ifNotNil: [ :made | programs at: aByteArray copy put: made ] ].
+		  programClass ifNotNil: [
+			  lastHandle := lastHandle + 1.
+			  loadings at: lastHandle put: programClass -> nil.
+			  lastHandle ] ]
 ]
 
 { #category : 'loading' }
@@ -99,7 +103,7 @@ LPProgramLoader >> place: aHandle at: anAddress in: aMemory [
 	Write their initial contents there and answer the program's class."
 
 	| loading |
-	loading := loadings at: aHandle.
+	loading := lock critical: [ loadings at: aHandle ].
 	loading value: (loading key placeDataIn: aMemory at: anAddress).
 	^ loading key
 ]
@@ -179,7 +183,7 @@ LPProgramLoader >> roomOf: aHandle [
 	"The size in bytes and the alignment of the memory the program's variables need."
 
 	| programClass |
-	programClass := (loadings at: aHandle) key.
+	programClass := (lock critical: [ loadings at: aHandle ]) key.
 	^ {
 		  programClass dataSize.
 		  programClass dataAlignment }
@@ -191,7 +195,7 @@ LPProgramLoader >> threadOf: aHandle kernel: aKernel memory: aMemory stackPointe
 	the kernel is about to start it."
 
 	| loading |
-	loading := loadings removeKey: aHandle.
+	loading := lock critical: [ loadings removeKey: aHandle ].
 	^ loading key
 		  on: aKernel
 		  memory: aMemory
