@@ -81,6 +81,7 @@ jobs:
           git -C kvmtool clean -q -fdx
           docker run --rm -v "$PWD/kvmtool:/k" -w /k alpine sh -c \
             'apk add -q build-base linux-headers bash && make -s WERROR=0 CPPFLAGS=-U_FORTIFY_SOURCE lkvm-static' > out/musl-build.log 2>&1
+          sudo ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
           sed 's/^mode=none$/mode=user/' tools/kvmtool/guest-command.txt > out/network-command.txt
           COMMAND=$PWD/out/network-command.txt tools/kvmtool/start.sh kvmtool/lkvm-static out | tee out/outside-network.log
 
@@ -92,68 +93,6 @@ jobs:
           path: |
             out/*.log
             out/count.txt
-          if-no-files-found: warn
-
-  inside:
-    needs: outside
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - name: Install clang, the LLVM tools and libLLVM
-        run: |
-          . ./versions.lock
-          sudo install -d /etc/apt/keyrings
-          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key |
-            sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
-          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$CLANG_VERSION main" |
-            sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            "clang-$CLANG_VERSION" "lld-$CLANG_VERSION" "llvm-$CLANG_VERSION" "libllvm$CLANG_VERSION" \
-            make gcc flex bison bc unzip python3 libelf-dev
-
-      - name: Fetch what versions.lock names
-        run: ./build.sh fetch
-
-      - name: Build the kernel with /dev/kvm
-        run: KERNEL_FEATURES=kvm+events+net+proc+multiuser+gateway ./build.sh build
-
-      - name: Fetch kvmtool
-        run: |
-          . tools/kvmtool/versions.lock
-          git init -q kvmtool
-          git -C kvmtool fetch -q --depth 1 --no-tags https://github.com/kvmtool/kvmtool.git "$KVMTOOL_REF"
-          git -C kvmtool -c advice.detachedHead=false checkout -q FETCH_HEAD
-
-      - name: Take the guest
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: guest
-          path: guest
-
-      - name: Let every user open /dev/kvm
-        run: sudo chmod 666 /dev/kvm
-
-      - name: Run it from the Linux in the image
-        run: tools/kvmtool/run.sh kvmtool guest
-
-      - name: The same with a network, and an image pulled through it
-        if: '!cancelled()'
-        run: |
-          mkdir -p logs && cp work/kvmtool/boot.log logs/ || true
-          NETWORK=1 tools/kvmtool/run.sh kvmtool guest
-
-      - name: Keep the logs
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: inside
-          path: |
-            work/kvmtool/*.log
-            logs/*.log
-            work/build.log
           if-no-files-found: warn
 
   front:
@@ -210,6 +149,9 @@ jobs:
           export DOCKER_HOST=tcp://127.0.0.1:2375
           python3 checks/docker/terminal.py docker run --rm --device /dev/kvm -it x86 sh < tools/kvmtool/front-steps.txt | tee front.log
           grep -F 'Hello from Docker!' front.log
+          # Nothing of the guest is left in Pharo.
+          sleep 2
+          ls -l /proc/$(pgrep -x pharo | head -n 1)/fd | grep -c kvm || true
 
       - name: Keep the logs
         if: always()

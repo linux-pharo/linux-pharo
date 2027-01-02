@@ -5,14 +5,31 @@ expect / #
 type docker run hello-world\n
 expect Hello from Docker!
 expect / #
-type docker run --rm alpine uname -a\n
-expect x86_64
+type docker run --rm -it alpine sh\n
 expect / #
-type docker pull -q busybox && docker run --rm busybox sh -c 'echo $((6*7)) from busybox; exit 3'; echo status $?\n
-expect status
+type uname -m; tty; stty size\n
+expect /dev/pts
+size 30 100
+pause 1
+type stty size\n
+expect 30 100
+type exit 5\n
 expect / #
+type echo status $?\n
+expect status 5
+expect / #
+type mkdir /tmp/w; echo from the image > /tmp/w/in; cd /tmp/w\n
+expect /tmp/w #
+type docker run --rm -v /tmp/w:/w alpine sh -c 'cat /w/in; echo from the container > /w/out'; cat out\n
+expect from the container
+expect /tmp/w #
+type docker run --rm alpine ls /none 2> errors; echo status $?; cat errors\n
+expect No such file
+expect /tmp/w #
+type docker pull -q busybox && echo typed | docker run --rm -i busybox cat\n
+expect /tmp/w #
 type docker ps -a\n
-expect / #
-type tail -n 5 /tmp/docker-x86.log\n
-expect / #
+expect /tmp/w #
+type docker x86 stop; sleep 1; ls /tmp; tail -n 3 /tmp/docker-x86.log\n
+expect /tmp/w #
 type exit\n

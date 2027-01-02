@@ -43,6 +43,8 @@ for image in hello-world alpine; do
 done
 sudo cp "$HERE/guest/inittab" "$ROOT/etc/inittab"
 sudo install -m 0755 "$HERE"/guest/*.sh "$ROOT/root/"
+"${HOSTCC:-cc}" -O2 -Wall -static -o agent "$HERE/guest/agent.c" -lutil
+sudo install -m 0755 agent "$ROOT/root/agent"
 echo guest | sudo tee "$ROOT/etc/hostname" > /dev/null
 for service in devfs dmesg mdev; do sudo ln -sf /etc/init.d/$service "$ROOT/etc/runlevels/sysinit/"; done
 for service in modules sysctl hostname bootmisc; do sudo ln -sf /etc/init.d/$service "$ROOT/etc/runlevels/boot/"; done

@@ -15,5 +15,7 @@ disk.squashfs,ro
 serial
 --network
 mode=user
+--9p
+/,host
 --params
 root=/dev/vda rootfstype=squashfs overlaytmpfs=yes modules=virtio_pci,virtio_blk,virtio_net,squashfs,overlay loglevel=4 agent

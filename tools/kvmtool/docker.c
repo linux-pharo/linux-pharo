@@ -8,21 +8,24 @@
  * Docker is a program for a real processor, so it cannot run here. The
  * first call starts the other Linux in the background and waits until its
  * dockerd answers; it stays for the calls after that. The directory of this
- * program, or the one that DOCKER_X86 names, holds what it needs: lkvm, docker-command.txt (kvmtool's arguments, one in each
- * line), vmlinuz, initramfs, disk.squashfs.
+ * program, or the one that DOCKER_X86 names, holds what it needs: lkvm,
+ * docker-command.txt (kvmtool's arguments, one in each line), vmlinuz,
+ * initramfs, disk.squashfs.
  *
  *   docker ... <-- socket --> the one in the background
- *                               <-- TCP --> guest/agent.sh --> docker ...
+ *                               <-- TCP --> guest/agent.c --> docker ...
  *
  * kvmtool's network leads a connection of the guest to 192.168.33.1 to
- * 127.0.0.1 here. The guest keeps connections open that wait for a line:
- * the arguments, quoted for a shell. What comes back is the output, and at
- * the end a byte 0 and the exit status in three digits. Standard input is
- * passed on when one of the arguments is -i.
+ * 127.0.0.1 here, and the guest keeps some open that wait for a request
+ * (frames.h). kvmtool also shows the files of this Linux to the other, so
+ * docker can take -v and the files of the directory it is called in.
+ *
+ *   docker x86 stop     end the other Linux, with all that is in it
  */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -36,12 +39,13 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
-#define PORT 2377
+#include "frames.h"
+
 #define PLACE "/tmp/docker-x86"
-#define TRAILER 4	/* 0, and three digits */
 
 static const struct sockaddr_un place = { .sun_family = AF_UNIX, .sun_path = PLACE ".socket" };
 
@@ -49,21 +53,6 @@ static void stop(const char *what)
 {
 	fprintf(stderr, "docker: %s: %s\n", what, strerror(errno));
 	exit(125);
-}
-
-static int write_all(int fd, const char *from, size_t size)
-{
-	while (size) {
-		ssize_t done = write(fd, from, size);
-
-		if (done < 0 && errno == EINTR)
-			continue;
-		if (done <= 0)
-			return -1;
-		from += done;
-		size -= done;
-	}
-	return 0;
 }
 
 /* kvmtool, with what it and the guest's console print in a file. */
@@ -122,6 +111,19 @@ static void relay(int here, int guest)
 	}
 }
 
+static pid_t kvmtool;
+
+/* The other Linux does not outlive this. What it wrote is in its memory only. */
+static void end_it(int signal)
+{
+	(void)signal;
+	unlink(PLACE ".socket");
+	unlink(PLACE ".pid");
+	if (kvmtool > 0)
+		kill(kvmtool, SIGKILL);
+	_exit(0);
+}
+
 /* In the background: join each call to a connection of the guest's. */
 static void serve(const char *directory, int calls)
 {
@@ -129,7 +131,7 @@ static void serve(const char *directory, int calls)
 	int guests = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0), one = 1, call, guest, status;
 	struct ifreq loopback = { .ifr_name = "lo" };
 	struct pollfd wait[1];
-	pid_t kvmtool;
+	FILE *file;
 
 	/* The loopback device may still be down. */
 	ioctl(guests, SIOCGIFFLAGS, &loopback);
@@ -140,13 +142,19 @@ static void serve(const char *directory, int calls)
 	if (guests < 0 || bind(guests, (void *)&any, sizeof(any)) || listen(guests, 16))
 		_exit(1);
 	kvmtool = start_kvmtool(directory);
+	signal(SIGTERM, end_it);
+	file = fopen(PLACE ".pid", "w");
+	if (file) {
+		fprintf(file, "%d\n", getpid());
+		fclose(file);
+	}
 	for (;;) {
 		wait[0] = (struct pollfd){ calls, POLLIN, 0 };
 		poll(wait, 1, 500);
 		while ((call = waitpid(-1, &status, WNOHANG)) > 0)
 			if (call == kvmtool) {
-				unlink(place.sun_path);
-				_exit(1);
+				kvmtool = 0;
+				end_it(0);
 			}
 		if (!wait[0].revents)
 			continue;
@@ -154,6 +162,7 @@ static void serve(const char *directory, int calls)
 		if (call < 0)
 			continue;
 		if (fork() == 0) {
+			signal(SIGTERM, SIG_DFL);
 			/* Comes when the guest has started; no longer than it takes. */
 			wait[0] = (struct pollfd){ guests, POLLIN, 0 };
 			if (poll(wait, 1, 180000) == 1 && (guest = accept(guests, NULL, NULL)) >= 0)
@@ -197,47 +206,102 @@ static int call_it(const char *directory)
 	return call;
 }
 
-static int send_arguments(int call, int argc, char **argv)
+static int send_request(int call, int terminal, int argc, char **argv)
 {
-	char *line, *to;
-	size_t room = 2;
-	int i, result;
+	static char request[FRAME_MAX];
+	size_t size = 0;
+	int i;
 
-	for (i = 1; i < argc; i++)
-		room += 4 * strlen(argv[i]) + 3;
-	line = to = malloc(room);
-	if (!line)
-		stop("memory");
+	size += sprintf(request, "%s", terminal ? "t" : "-") + 1;
+	if (!getcwd(request + size, PATH_MAX))
+		strcpy(request + size, "/");
+	size += strlen(request + size) + 1;
 	for (i = 1; i < argc; i++) {
-		*to++ = '\'';
-		for (const char *from = argv[i]; *from; from++) {
-			if (*from == '\n') {
-				errno = EINVAL;
-				stop("a line break in an argument");
-			}
-			if (*from == '\'')
-				to += sprintf(to, "'\\''");
-			else
-				*to++ = *from;
+		size_t length = strlen(argv[i]) + 1;
+
+		if (size + length > sizeof(request)) {
+			errno = E2BIG;
+			stop("arguments");
 		}
-		*to++ = '\'';
-		*to++ = ' ';
+		memcpy(request + size, argv[i], length);
+		size += length;
 	}
-	*to++ = '\n';
-	result = write_all(call, line, to - line);
-	free(line);
-	return result;
+	return send_frame(call, REQUEST, request, size);
+}
+
+static struct termios before;
+static int terminal, happened[2];
+
+static void put_back(void)
+{
+	if (terminal)
+		tcsetattr(0, TCSADRAIN, &before);
+}
+
+static void note_signal(int signal)
+{
+	char number = signal;
+	int saved = errno;
+
+	while (write(happened[1], &number, 1) < 0 && errno == EINTR)
+		continue;
+	errno = saved;
+}
+
+static void send_size(int call)
+{
+	struct winsize now;
+	unsigned short both[2];
+
+	if (!terminal || ioctl(0, TIOCGWINSZ, &now))
+		return;
+	both[0] = now.ws_row;
+	both[1] = now.ws_col;
+	send_frame(call, SIZE, both, 4);
+}
+
+/*
+ * Whether docker would read standard input. Without a terminal nothing else
+ * may take it from a script that calls docker.
+ */
+static int reads_input(int argc, char **argv)
+{
+	for (int i = 1; i < argc; i++) {
+		const char *what = argv[i];
+
+		if (!strcmp(what, "-") || !strcmp(what, "--interactive") || !strcmp(what, "--password-stdin") ||
+		    (i < 3 && (!strcmp(what, "load") || !strcmp(what, "import"))))
+			return 1;
+		if (what[0] == '-' && strchr(what, 'i') && strspn(what + 1, "ditPq") == strlen(what + 1))
+			return 1;
+	}
+	return 0;
+}
+
+static int stop_the_other(void)
+{
+	FILE *file = fopen(PLACE ".pid", "r");
+	int pid;
+
+	if (!file || fscanf(file, "%d", &pid) != 1 || kill(pid, SIGTERM)) {
+		fprintf(stderr, "docker: no other Linux runs\n");
+		return 1;
+	}
+	return 0;
 }
 
 int main(int argc, char **argv)
 {
-	static char buffer[65536 + TRAILER];
-	struct pollfd fds[2] = { { -1, POLLIN, 0 }, { -1, POLLIN, 0 } };
-	char directory[1024], *slash;
-	size_t kept = 0;
+	static char buffer[FRAME_MAX];
+	static const int signals[] = { SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGWINCH };
+	struct pollfd fds[3];
+	char directory[1024], *slash, number;
+	size_t size;
 	ssize_t got;
-	int i, call;
+	int call, letter, i;
 
+	if (argc == 3 && !strcmp(argv[1], "x86") && !strcmp(argv[2], "stop"))
+		return stop_the_other();
 	signal(SIGPIPE, SIG_IGN);
 	/* The directory this program lies in. */
 	got = readlink("/proc/self/exe", directory, sizeof(directory) - 1);
@@ -249,40 +313,57 @@ int main(int argc, char **argv)
 		*slash = 0;
 
 	call = call_it(directory);
-	if (send_arguments(call, argc, argv))
+	terminal = isatty(0) && isatty(1) && !tcgetattr(0, &before);
+	if (send_request(call, terminal, argc, argv))
 		stop("the other Linux");
-	fds[1].fd = call;
-	for (i = 1; i < argc; i++)
-		if (!strcmp(argv[i], "-i") || !strcmp(argv[i], "--interactive"))
-			fds[0].fd = 0;
-	for (;;) {
-		if (poll(fds, 2, -1) < 0)
-			continue;
-		if (fds[0].revents) {
-			static char typed[4096];
+	send_size(call);
+	if (pipe2(happened, O_CLOEXEC | O_NONBLOCK))
+		stop("pipe");
+	for (i = 0; i < (int)(sizeof(signals) / sizeof(signals[0])); i++)
+		signal(signals[i], note_signal);
+	if (terminal) {
+		struct termios raw = before;
 
-			got = read(0, typed, sizeof(typed));
-			if (got <= 0)
+		cfmakeraw(&raw);
+		atexit(put_back);
+		tcsetattr(0, TCSADRAIN, &raw);
+	}
+	fds[0] = (struct pollfd){ 0, POLLIN, 0 };
+	if (!terminal && !reads_input(argc, argv)) {
+		fds[0].fd = -1;
+		send_frame(call, INPUT, "", 0);
+	}
+	fds[1] = (struct pollfd){ call, POLLIN, 0 };
+	fds[2] = (struct pollfd){ happened[0], POLLIN, 0 };
+	for (;;) {
+		if (poll(fds, 3, -1) < 0)
+			continue;
+		if (fds[2].revents)
+			while (read(happened[0], &number, 1) == 1) {
+				if (number == SIGWINCH)
+					send_size(call);
+				else
+					send_frame(call, SIGNAL, &number, 1);
+			}
+		if (fds[0].revents) {
+			got = read(0, buffer, 4096);
+			if (got <= 0) {
 				fds[0].fd = -1;
-			else
-				write_all(call, typed, got);
+				got = 0;
+			}
+			send_frame(call, INPUT, buffer, got);
 		}
 		if (!fds[1].revents)
 			continue;
-		got = read(call, buffer + kept, sizeof(buffer) - kept);
-		if (got <= 0)
+		letter = receive_frame(call, buffer, &size);
+		if (letter == OUTPUT || letter == ERRORS)
+			write_all(letter == OUTPUT ? 1 : 2, buffer, size);
+		else if (letter == STATUS && size == 1)
+			return (unsigned char)buffer[0];
+		else if (letter < 0)
 			break;
-		/* The last bytes may be the trailer. */
-		kept += got;
-		if (kept > TRAILER) {
-			write_all(1, buffer, kept - TRAILER);
-			memmove(buffer, buffer + kept - TRAILER, TRAILER);
-			kept = TRAILER;
-		}
 	}
-	if (kept == TRAILER && !buffer[0])
-		return atoi(buffer + 1);
-	write_all(1, buffer, kept);
+	put_back();
 	fprintf(stderr, "docker: the other Linux has gone; %s.log says more\n", PLACE);
 	return 125;
 }

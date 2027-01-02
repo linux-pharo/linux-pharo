@@ -1,12 +1,11 @@
-# Read by start.sh when dockerd answers: keep connections to the Linux that
-# kvmtool runs in, each of which waits for the arguments of one docker
-# command (../docker.c has the other end).
+# Read by start.sh when dockerd answers: show the files of the Linux that
+# kvmtool runs in, and do what its docker asks for (agent.c).
 ip link set eth0 up
 udhcpc -i eth0 -n -q -t 5 > /dev/null
+mkdir -p /host
+modprobe 9p
+modprobe 9pnet_virtio
+mount -t 9p -o trans=virtio,version=9p2000.L,msize=131072,cache=none host /host ||
+	at "no directories of the other Linux"
 at "waiting for commands"
-for connection in 1 2 3 4; do
-	while :; do
-		nc 192.168.33.1 2377 -e /root/command.sh 2> /dev/null || sleep 0.2
-	done &
-done
-wait
+exec /root/agent
