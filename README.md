@@ -1,15 +1,33 @@
 # linux-pharo
 
-linux-pharo is a port of the Linux kernel to the Pharo virtual machine. The
-VM is treated as a machine in its own right and gets its own architecture
-directory, `arch/pharo`. The goal is that
+A computer whose processor is the Pharo virtual machine, and the Linux that
+runs on it. Switch it on, it starts from its disk, and you log in:
 
 ```sh
-pharo vmlinux.image
+git clone https://github.com/linux-pharo/linux-pharo.git
+cd linux-pharo
+./build.sh fetch
+tools/computer/power-on.sh
 ```
 
-boots Linux inside a Pharo image and prints the kernel's boot log on Pharo's
-standard output.
+```text
+Linux 7.4.0+ on pharo, a computer in a Pharo image (/dev/ttyPharo0)
+
+pharo login: root
+root@pharo:~# uname -srm
+Linux 7.4.0+ pharo
+```
+
+It has what a computer has: a disk that keeps what you write over `reboot`
+and a power failure, a network card that reaches the Internet, a clock, and
+`/dev/kvm` when your own computer has one
+([one computer](docs/design/computer.md)). The first start builds
+everything, which takes some minutes ([what it needs](#try-it)); every later one
+takes about a second.
+
+Underneath is a port of the Linux kernel. The VM is treated as a machine in
+its own right and gets its own architecture directory, `arch/pharo`, and the
+kernel boots inside a Pharo image.
 
 - Every C function of the kernel becomes one Pharo method (Sista V1
   bytecode). There is no CPU emulator in between.
@@ -132,31 +150,12 @@ The order of the work and the check that ends each stage are in
 
 ## Try it
 
-On Linux, x86_64 or arm64:
-
-```sh
-git clone https://github.com/linux-pharo/linux-pharo.git
-cd linux-pharo
-./build.sh fetch
-tools/computer/power-on.sh
-```
-
-This switches a computer on whose processor is Pharo. The first time it
-compiles the kernel to LLVM bitcode and translates it to Pharo methods, and
-installs a small system (musl and busybox) on a disk, which is a file. After
-that it starts within seconds:
-
-```text
-Linux 7.4.0+ on pharo, a computer in a Pharo image (ttyPharo0)
-
-pharo login: root
-```
-
-There is no password. Write something, `reboot`, and it is still there; the
-network card leads to the Internet; `/dev/kvm` is there when your computer has
-one that you may open. `poweroff` ends it. The parts are described in
-[one computer](docs/design/computer.md), and what has to be installed for
-building it below.
+[The first lines of this page](#linux-pharo) switch the computer on. They work
+on Linux, x86_64 or arm64, and need no root. The first time,
+`tools/computer/power-on.sh` compiles the kernel to LLVM bitcode, translates it
+to Pharo methods, and installs a small system (musl and busybox) on a disk,
+which is a file. Log in as `root`; there is no password. `reboot` starts it
+again, `poweroff` ends it.
 
 `./build.sh` alone builds a smaller kernel without disk and network, and
 boots it with a set of test programs, which is how every change is checked.
@@ -171,7 +170,7 @@ this and a second boot in about four minutes. It installs
 nothing; it needs clang 21 with `llvm-link`, `ld.lld` and the shared
 libLLVM (from [apt.llvm.org](https://apt.llvm.org/): `clang-21 lld-21
 llvm-21 libllvm21`), and `git make gcc flex bison bc curl unzip python3`,
-and names what is missing. `./build.sh --local` uses the clones of these
+and names what is missing. The disk needs `mke2fs` and `debugfs` (e2fsprogs). `./build.sh --local` uses the clones of these
 repositories next to this directory instead of fetching them.
 
 What appears, from a run on arm64, without the kernel's own messages in

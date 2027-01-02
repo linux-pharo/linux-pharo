@@ -62,6 +62,6 @@ computer
 (environment includesKey: 'LINUX_PHARO_KVM') ifTrue: [
 	computer beforeStart: [ :machine | machine kvm: (Smalltalk at: #LPKvm) new ].
 	note value: 'the host''s /dev/kvm is there for the programs' ].
-note value: 'calling start_kernel'.
+computer beforeStart: [ :machine | note value: 'calling start_kernel' ].
 Smalltalk exit: (computer powerOnWithNotesTo: note)
 !

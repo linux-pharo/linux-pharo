@@ -1729,17 +1729,28 @@ has 14,681 functions. It takes 5.8 minutes to compile there and 41 seconds to
 translate, once. The image that holds it is 77 MB, because it is the full
 Pharo image, which has the FFI that `/dev/kvm` needs.
 
-From `tools/computer/power-on.sh` to `login:`: 1.1 and 1.2 seconds there, 5.2
-seconds on two arm64 cores that other work was using. From `reboot` to
-`login:` again, with the services stopped and the disk unmounted: 2.8 and 3.5
-seconds, of which two are pauses of busybox's `init`.
+The same guest as in [the section above](#guests-on-the-real-cpu), started by a
+program on a disk of this computer, ran on the real processor of GitHub's
+x86_64 machine (`.github/workflows/computer.yml`).
+
+From `tools/computer/power-on.sh` to `login:`, and from `reboot` to `login:`
+again, with the services stopped and the disk unmounted, one run each:
+
+| | To `login:` | After `reboot` |
+|---|---|---|
+| GitHub's x86_64 machine | 0.6 s | 2.4 s |
+| GitHub's arm64 machine | 0.6 s | 2.4 s |
+| The rented machine, two runs | 1.2 and 1.1 s | 2.8 s, once |
+
+Two seconds of a restart are pauses of busybox's `init`.
 
 The power fails (`checks/disk`): a program writes, renames and deletes files
-and calls `sync` after each of 60 rounds, which makes 1,700 writes and flushes,
-183 of them flushes. At 200 moments of that, drawn at random, with any part of
-the unflushed sectors lost, `e2fsck` repaired every disk, and every file that
-had been flushed was there. With the flushes left out of the same replay (a record
-made on arm64), 23 of 30 disks were broken or had lost a file.
+and calls `sync` after each of 60 rounds, which makes 1,200 to 1,700 writes and
+flushes, about 183 of them flushes. At 200 moments of that, drawn at random,
+with any part of the unflushed sectors lost, `e2fsck` repaired every disk, and
+every file that had been flushed was there, on x86_64 and on arm64. With the
+flushes left out of the same replay (a record made on arm64), 23 of 30 disks
+were broken or had lost a file.
 
 ## What was read, and what was not
 

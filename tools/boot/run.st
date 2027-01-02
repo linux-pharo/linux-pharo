@@ -55,7 +55,7 @@ computer
 		sampler ifNotNil: [ sampler stop ].
 		sampler := (Smalltalk at: #LPKernelSampler) on: machine.
 		sampler start ] ].
-note value: 'calling start_kernel'.
+computer beforeStart: [ :machine | note value: 'calling start_kernel' ].
 status := computer powerOnWithNotesTo: note.
 record ifNotNil: [ record close ].
 sampler ifNotNil: [
