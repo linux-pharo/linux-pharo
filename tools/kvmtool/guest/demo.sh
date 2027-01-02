@@ -43,7 +43,8 @@ docker run --rm alpine uname -a
 echo "guest: status $?"
 if [ -e /sys/class/net/eth0 ]; then
 	date -u
-	udhcpc -i eth0 -n -q
+	ip link set eth0 up
+	udhcpc -i eth0 -n -q -t 5
 	say docker pull busybox
 	docker pull busybox
 	say docker run --rm busybox uname -m
