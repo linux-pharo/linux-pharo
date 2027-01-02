@@ -113,8 +113,8 @@ move, and a program such as kvmtool starts threads then.
 ## kvmtool
 
 [`tools/kvmtool`](../../tools/kvmtool) builds
-[kvmtool](https://github.com/kvmtool/kvmtool), unchanged, for the Linux in the
-image and starts an ordinary Linux with it: Alpine for x86_64, with its own
+[kvmtool](https://github.com/kvmtool/kvmtool), with one mistake of its network
+repaired, for the Linux in the image and starts an ordinary Linux with it: Alpine for x86_64, with its own
 kernel and a disk of its own, in which Docker's own programs run containers.
 Three headers stand in place of kvmtool's, because they are written for an
 x86: `cpuid` is a question to `/dev/kvm`, `mfence` is a request that a thread

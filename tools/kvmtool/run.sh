@@ -95,6 +95,7 @@ failed=0
 tr -d '\r' < "$OUT/boot.log" | grep '^kvm: [^v]' > "$OUT/events-inside.log" || true
 diff "$OUT/events-outside.log" "$OUT/events-inside.log" || failed=1
 grep -F 'Hello from Docker!' "$OUT/boot.log" || failed=1
+grep -F 'inside: kvmtool ended with status 0' "$OUT/boot.log" || failed=1
 if [ "${NETWORK:-}" = 1 ]; then
 	grep -F 'guest: pulled: status 0' "$OUT/boot.log" || failed=1
 fi

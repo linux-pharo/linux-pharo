@@ -43,6 +43,7 @@ jobs:
           git init -q kvmtool
           git -C kvmtool fetch -q --depth 1 --no-tags https://github.com/kvmtool/kvmtool.git "$KVMTOOL_REF"
           git -C kvmtool -c advice.detachedHead=false checkout -q FETCH_HEAD
+          patch -d kvmtool -p1 < tools/kvmtool/uip-use-after-free.diff
           make -s -C kvmtool WERROR=0 -j"$(nproc)" lkvm-static
           mkdir -p out && cp kvmtool/lkvm-static out/lkvm-host
 
