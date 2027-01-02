@@ -127,6 +127,13 @@ LPUserMemory >> replaceBytes: aSize [
 	spares size > 8 ifTrue: [ spares removeFirst ]
 ]
 
+{ #category : 'accessing' }
+LPUserMemory >> remove: aProgram [
+	"aProgram, a thread, is over."
+
+	programs remove: aProgram ifAbsent: [  ]
+]
+
 { #category : 'initialization' }
 LPUserMemory >> setSize: aSize spares: aCollection [
 

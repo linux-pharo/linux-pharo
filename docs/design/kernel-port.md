@@ -466,8 +466,12 @@ Different from a linker script:
   `pharo_host_task_clone()` instead, and the task gets a copy of the
   program's calls ([user-space.md](user-space.md#vfork-clone-and-execve));
   for a `fork` with `pharo_host_task_fork()`, and the copy of the calls
-  belongs to a copy of the program in a memory of its own. A thread is
-  refused (`-EINVAL`).
+  belongs to a copy of the program in a memory of its own; and for a child
+  with a stack of its own, as every thread is, with
+  `pharo_host_task_thread()` ([user-space.md](user-space.md#threads)).
+- One line outside of `arch/pharo` belongs to threads: `kernel/futex/core.c`
+  makes the process part of a futex's key, as on a machine with an MMU
+  ([0028](../decisions/0028-a-thread-is-another-instance.md#the-one-line-outside-of-archpharo)).
 - `__switch_to()` has LKL's shape. It notes the previous task in a
   variable, makes the next one `current` (a variable too,
   `pharo_current_task`) and calls `pharo_host_task_switch(prev, next)`,

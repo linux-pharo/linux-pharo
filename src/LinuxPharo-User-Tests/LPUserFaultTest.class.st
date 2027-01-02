@@ -26,6 +26,17 @@ LPUserFaultTest >> assert: aName with: anArgument endsWith: aFault at: anAddress
 ]
 
 { #category : 'tests' }
+LPUserFaultTest >> testAnotherMemoryDuringAnInterrupt [
+	"Another thread makes the memory grow while this one is in the middle of something
+	that holds the ByteArray: what goes on afterwards uses the new one."
+
+	machine := LPFaultingMachine new.
+	self assert: (machine runFunction: 'store_late' with: 77) equals: 77.
+	machine := LPFaultingMachine new.
+	self assert: (machine runFunction: 'visit' with: 0) equals: 99
+]
+
+{ #category : 'tests' }
 LPUserFaultTest >> testAFunctionPointerToNowhere [
 	"The table of functions ends, or holds nothing at 0 and 1."
 

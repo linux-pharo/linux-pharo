@@ -19,6 +19,7 @@ executable into a method file, the same program as finished methods.
 | `spawn.c` | A second process: `vfork` with a child that exits, one that becomes another program, and `posix_spawn` |
 | `fork.c` | `fork`: what the child writes stays with the child; a child that becomes another program, a child of a child, eight children at once, 200 one after the other |
 | `fault.c` | What cannot be done: a load, a store and a call outside of the process's memory, a stack used up, a division by zero, a trap; each ends its process only. Then handlers for it, and system calls with such an address. `/fault write` does one of them |
+| `threads.c` | POSIX threads: every line it prints is the same on every Linux, so it can be compared with the same file built for the machine you are at. `/threads mutex` runs one part |
 | `alarm.c` | A loop without system calls that an alarm ends |
 | `echo.c` | Reads a line from the console and prints it back |
 | `tests.c` | Runs the programs above one after the other as children, then the script and the shell below |
