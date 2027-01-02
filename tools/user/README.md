@@ -13,7 +13,7 @@ executable into a method file, the same program as finished methods.
 | File | What it is |
 |---|---|
 | `init.c` | The smallest `/init`: no C library, three system calls. Prints its arguments and its environment, then becomes `/tests` when there is one |
-| `hello.c` | The first program with a C library: one `printf` with conversions |
+| `hello.c` | The first program with a C library: one `printf` with conversions, a constructor and a destructor |
 | `signals.c` | Signal handlers: one and three arguments, blocked signals, a handler inside a handler, system calls that a signal ends or that go on after it |
 | `jump.c` | `setjmp` and `longjmp`: from several calls deep, from a loop, out of a signal handler |
 | `spawn.c` | A second process: `vfork` with a child that exits, one that becomes another program, and `posix_spawn` |

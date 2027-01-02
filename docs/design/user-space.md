@@ -134,6 +134,10 @@ of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitc
   `__main_argc_argv`. `crt1` calls that name, and the library has a weak
   one that calls a `main` without parameters. A `main` with three
   parameters is not covered.
+- **Constructors and destructors** run as on any machine. The compiler leaves
+  them in two lists of the bitcode, which the translator turns into the
+  tables between `__init_array_start` and `__init_array_end`, and
+  `__fini_array_start` and `__fini_array_end`, where the library looks.
 - Types follow the compiler for the borrowed triple: `size_t` is `unsigned
   long`, `long double` has 128 bits. Structures the kernel reads follow the
   kernel's generic 32-bit interface, as on 32-bit RISC-V.

@@ -59,6 +59,10 @@ def symbols(paths):
     return table
 
 
+LINKER_SYMBOLS = {'__tls_start', '__tls_end', '__tls_align', '__init_array_start', '__init_array_end',
+                  '__fini_array_start', '__fini_array_end'}
+
+
 def unpack(archive, directory):
     """Write the members of an ar archive (the GNU kind) to files and answer their paths
     in archive order. Read here and not with llvm-ar x, because libc.a holds members of
@@ -131,6 +135,8 @@ def main():
             taken, missing = members_needed(inputs, members)
             inputs += taken
             print(f'{len(taken)} of {len(members)} members of the archives', file=sys.stderr)
+            # The translator defines these, as a linker would (L2PModuleCompiler).
+            missing = [name for name in missing if name not in LINKER_SYMBOLS]
             if missing:
                 print('left to the machine: ' + ' '.join(missing), file=sys.stderr)
         joined = str(pathlib.Path(work) / 'joined.bc')
