@@ -8,6 +8,7 @@ The kernel makes me when it loads a program (pharo_host_user_create), copies me 
 - free: the ranges below top that were unmapped, each as first address -> length, in the order of their addresses. They hold zeros.
 - programs: the instances of LPUserProgram that run in me, the threads of the process. They hold the ByteArray itself, so they are told when another takes its place.
 - spares: ByteArrays of processes that have ended, which the memories of one kernel share (the kernel machine owns the collection). Each is kept as the ByteArray -> how far it may hold something other than zeros. A process that starts, a child of fork and a memory that grows take one of these when one has a fitting size, and allocate only when none has. Allocating is what costs: a large ByteArray is new memory from the host every time, and the ones left behind are freed only by a full garbage collection (measured in experiments/fork-copy: a fork of 1 MiB takes 4 ms with a new ByteArray and 0.5 ms with a reused one).
+- keeper: nil, or what decides where my ByteArray may be, for a process whose bytes somebody outside of the image uses too (LPKvmMemoryKeeper). It makes the ByteArray (zeros:), hears that it is in use (moved) and that it is no longer mine (released), and says whether it may be replaced now (canMove).
 
 	memory := LPUserMemory new: 16r20000.
 	address := memory map: 16r10000.
@@ -21,7 +22,8 @@ Class {
 		'top',
 		'free',
 		'programs',
-		'spares'
+		'spares',
+		'keeper'
 	],
 	#category : 'LinuxPharo-User',
 	#package : 'LinuxPharo-User'
@@ -55,6 +57,14 @@ LPUserMemory >> bytes [
 ]
 
 { #category : 'mapping' }
+LPUserMemory >> canMap: aLength [
+	"Whether map: can be sent. It cannot when my ByteArray would have to be replaced and has
+	to stay where it is."
+
+	^ keeper isNil or: [ keeper canMove or: [ (self growthFor: aLength) = 0 ] ]
+]
+
+{ #category : 'mapping' }
 LPUserMemory >> growthFor: aLength [
 	"How many bytes my ByteArray would grow by if aLength more were mapped now; 0 when a
 	free range or the room above top takes them."
@@ -62,6 +72,20 @@ LPUserMemory >> growthFor: aLength [
 	(free anySatisfy: [ :each | each value >= aLength ]) ifTrue: [ ^ 0 ].
 	top + aLength <= bytes size ifTrue: [ ^ 0 ].
 	^ (self sizeFor: top + aLength) - bytes size
+]
+
+{ #category : 'accessing' }
+LPUserMemory >> keeper [
+
+	^ keeper
+]
+
+{ #category : 'accessing' }
+LPUserMemory >> keeper: aKeeper [
+	"My contents move to a ByteArray that aKeeper makes, now and whenever I grow."
+
+	keeper := aKeeper.
+	self replaceBytes: bytes size
 ]
 
 { #category : 'mapping' }
@@ -97,6 +121,7 @@ LPUserMemory >> postCopy [
 	bytes := self zerosOfAtLeast: original size keeping: top.
 	bytes replaceFrom: 1 to: top with: original startingAt: 1.
 	free := free collect: [ :each | each copy ].
+	keeper := nil.
 	programs := OrderedCollection new
 ]
 
@@ -106,6 +131,10 @@ LPUserMemory >> release [
 	again. At most eight are kept, the newest ones."
 
 	bytes isEmpty ifTrue: [ ^ self ].
+	keeper ifNotNil: [
+		keeper released.
+		keeper := nil.
+		bytes setPinnedInMemory: false ].
 	spares addLast: bytes -> top.
 	spares size > 8 ifTrue: [ spares removeFirst ].
 	bytes := #[  ].
@@ -119,10 +148,15 @@ LPUserMemory >> replaceBytes: aSize [
 
 	| grown old |
 	old := bytes.
-	grown := self zerosOfAtLeast: aSize keeping: top.
+	grown := keeper
+		         ifNil: [ self zerosOfAtLeast: aSize keeping: top ]
+		         ifNotNil: [ keeper zeros: aSize ].
 	grown replaceFrom: 1 to: top with: old startingAt: 1.
 	bytes := grown.
 	programs do: [ :each | each memory: grown ].
+	keeper ifNotNil: [
+		keeper moved.
+		old setPinnedInMemory: false ].
 	spares addLast: old -> top.
 	spares size > 8 ifTrue: [ spares removeFirst ]
 ]

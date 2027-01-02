@@ -233,6 +233,7 @@ LPKernelMachine >> fn_pharo_host_user_map: aLength [
 
 	| address |
 	userMemory ifNil: [ ^ 16r100000000 - 12 ].
+	(userMemory canMap: aLength) ifFalse: [ ^ 16r100000000 - 12 ].
 	(self userMemoryAllows: (userMemory growthFor: aLength)) ifFalse: [ ^ 16r100000000 - 12 ].
 	address := userMemory map: aLength.
 	user := userMemory bytes.
