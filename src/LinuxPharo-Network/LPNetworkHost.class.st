@@ -15,6 +15,7 @@ Class {
 		'device',
 		'kernelClass',
 		'initrd',
+		'gateway',
 		'machine',
 		'console',
 		'mark'
@@ -67,6 +68,13 @@ LPNetworkHost >> console [
 	"All that it has shown"
 
 	^ console contents
+]
+
+{ #category : 'accessing' }
+LPNetworkHost >> gateway: anAddress [
+	"The default route, such as a VGGateway's address; before start."
+
+	gateway := anAddress
 ]
 
 { #category : 'initialization' }
@@ -139,7 +147,7 @@ LPNetworkHost >> start [
 	mark := console position.
 	machine := kernelClass new.
 	machine
-		commandLine: 'console=pharo ip=' , address , ':::255.255.255.0:' , name , ':eth0:off';
+		commandLine: 'console=pharo ip=' , address , '::' , (gateway ifNil: [ '' ]) , ':255.255.255.0:' , name , ':eth0:off';
 		initrd: initrd;
 		networkDevice: device;
 		output: console;

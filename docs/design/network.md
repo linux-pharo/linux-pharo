@@ -107,6 +107,35 @@ A switch of mininet-pharo whose rules are a P4 program is
 Pharo class that can be changed while packets go through. `build.sh` does not
 fetch it, and it was not tried with the machines of this page.
 
+### Out to the Internet, and in
+
+[gateway.sh](../../tools/network/gateway.sh) starts one machine behind
+`VGGateway`, the gateway of mininet-pharo: a router that translates addresses,
+written in Pharo over ordinary sockets. Nothing needs root. The machine
+fetches a file of 1.2 MB from the Internet with busybox `wget`, whose hash has
+to be the one that the computer gets, and then serves a page with busybox
+`httpd` to `curl` on the computer, through a forwarded port:
+
+```
+alpha# wget -q -T 30 -O /tmp/page http://archive.debian.org/debian/pool/main/s/sed/sed_4.4.orig.tar.xz && sha256sum /tmp/page
+cbd6ebc5aaf080ed60d0162d7f6aeae58211a1ee9ba9bb25623daa6cd942683b  /tmp/page
+alpha# wget -q -T 5 -O /tmp/page http://169.254.169.254/; echo status $?
+wget: can't connect to remote host (169.254.169.254): Connection refused
+...
+gateway: curl got: hello from Linux in Pharo
+```
+
+The machine has the addresses of QEMU's user networking: `ip=` gives it
+10.0.2.15 with the default route 10.0.2.2, and `/etc/resolv.conf` names
+10.0.2.3. By default it reaches the public Internet only: not the computer it
+runs on, not private networks, not the metadata service of a cloud. What the
+gateway does and does not do is in the README of mininet-pharo.
+
+Run on 2027-01-02 on an aarch64 computer with 2 cores that other work was
+using, with the kernel at 687f044b0, once: between the machine and a server on
+the same computer, 9 to 15 MB/s towards the machine and 6 to 12 MB/s from
+its `httpd`, with frames of 1,500 or 65,520 bytes.
+
 ## Joining machines
 
 ```smalltalk
@@ -273,8 +302,7 @@ bytes.
 
 ## Not there yet
 
-- **The rest of the world.** A cable can lead to QEMU, but not yet to the
-  network of the computer or the Internet.
+- **DHCP at the gateway,** ping of the outside, IPv6 and forwarded UDP ports.
 - **More than one device** in a machine. The functions take a number for it;
   the driver and the image know only 0.
 - **DHCP and `tcpdump`.** Both use socket filters, and the translator does not

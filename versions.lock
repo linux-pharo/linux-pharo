@@ -13,7 +13,7 @@ LLVM2PHARO_REF=229a9a5ea514e61cfcf7d1cffd3611e010f96016
 MUSL_REF=0cb00dceb9916e1697747134160db4929bfc54a6
 # linux-pharo/mininet-pharo, branch main: the switch and the cables between
 # machines.
-MININET_REF=0dd03f4d5c66c21cb2fd71217c0f670abf094d8d
+MININET_REF=db5145672f96d4fbf8876f72c0b23317589718b9
 # linux-pharo/gns3-pharo, branch main: projects of nodes and links, and a way
 # out of the image by UDP.
 GNS3_REF=325ba248097529cde41c5f3146a123fa3802397a
