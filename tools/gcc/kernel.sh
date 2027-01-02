@@ -24,9 +24,9 @@ if [ ! -e "$KERNEL/vmlinux.inside" ]; then
 	rm -rf "$KERNEL"
 	mkdir -p "$KERNEL"
 	# Built in its own directory, so that no name in a command says where that is.
-	(cd "$WORK/linux" && tar -cf - --exclude=.git --exclude=./Documentation --exclude=./drivers/gpu .) | tar -xf - -C "$KERNEL"
-	mkdir -p "$KERNEL/Documentation" "$KERNEL/drivers/gpu"
-	(cd "$WORK/linux" && find Documentation drivers/gpu -name 'Kconfig*' | tar -cf - -T -) | tar -xf - -C "$KERNEL"
+	(cd "$WORK/linux" && tar -cf - --exclude=.git --exclude=./Documentation .) | tar -xf - -C "$KERNEL"
+	mkdir -p "$KERNEL/Documentation"
+	(cd "$WORK/linux" && find Documentation -name 'Kconfig*' | tar -cf - -T -) | tar -xf - -C "$KERNEL"
 	run() {
 		make -C "$KERNEL" ARCH=i386 CROSS_COMPILE="$TARGET-" -j"${JOBS:-$(nproc)}" KBUILD_BUILD_USER=linux \
 			KBUILD_BUILD_HOST=pharo KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP='Fri Jan 1 00:00:00 UTC 2027' "$@"
