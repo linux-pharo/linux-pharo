@@ -84,6 +84,42 @@ writes there *during* a run, from another thread or a signal handler
 (`immediate_exit`), is not seen until the next one. The signal itself stops
 the guest.
 
+Writes that KVM would collect in a ring behind `struct kvm_run`
+(`KVM_REGISTER_COALESCED_MMIO`) stop the guest one by one here. The ring is
+one page for all processors of a guest, which copies cannot be. The request
+succeeds and the ring stays empty.
+
+## KVM_IOEVENTFD
+
+An eventfd that goes up when the guest writes to an address belongs to the
+Linux in the image, and the host cannot know it. So `arch/pharo/kernel/kvm.c`
+answers this request itself. When the guest has stopped at a write, it looks
+for an eventfd that waits for it, signals that, and starts the guest again;
+the program sleeps on. It costs an exit, as every write does, but no way
+through the program.
+
+## Room for threads
+
+A program that has opened `/dev/kvm` gets 32 MiB more memory than it asks
+for, whenever its memory is made anew. While a guest runs the memory cannot
+move, and a program such as kvmtool starts threads then.
+
+## kvmtool
+
+[`tools/kvmtool`](../../tools/kvmtool) builds
+[kvmtool](https://github.com/kvmtool/kvmtool), unchanged, for the Linux in the
+image and starts an ordinary Linux with it: Alpine for x86_64, with its own
+kernel and a disk of its own, in which Docker's own programs run containers.
+Three headers stand in place of kvmtool's, because they are written for an
+x86: `cpuid` is a question to `/dev/kvm`, `mfence` is a request that a thread
+of the host answers, and the BIOS is an array.
+
+What kvmtool asked of KVM outside, from its start to the end of the
+containers: 24 different requests, `KVM_RUN` 5,726 times. Missing here were
+the answers for three capabilities (`COALESCED_MMIO`, `IRQ_ROUTING`,
+`IOEVENTFD`) and four requests (`KVM_SET_GSI_ROUTING`, `KVM_IOEVENTFD`, and
+the two of coalesced writes).
+
 ## What a program must not be able to do
 
 - **Name memory that is not its own.** `LPKvmGuest` checks every range against
@@ -94,7 +130,7 @@ the guest.
   copied first, and the size of one that ends in a list is the size that was
   checked, whatever its count says by then.
 - **Use a request that names something of the host**: file descriptors
-  (`KVM_IRQFD`, `KVM_IOEVENTFD`, `KVM_CREATE_DEVICE`) and pointers inside of
+  (`KVM_IRQFD`, `KVM_CREATE_DEVICE`) and pointers inside of
   structures (`KVM_GET_DIRTY_LOG`, `KVM_GET_ONE_REG`). The classes list the
   requests that are passed on; any other is `ENOTTY`, and
   `KVM_CHECK_EXTENSION` answers 0 for capabilities that would need one.
@@ -111,7 +147,7 @@ it likes.
 ## Not there
 
 - The minimal image cannot do it: it has no FFI.
-- No log of written pages, no `irqfd` or `ioeventfd`, no devices inside of KVM
+- No log of written pages, no `irqfd`, no devices inside of KVM
   but the interrupt controllers and the timer. QEMU would ask for more.
 - Memory mapped with `MAP_SHARED | MAP_ANONYMOUS`, which many examples use for
   a guest, is refused here as everywhere in this system. `MAP_PRIVATE` works.

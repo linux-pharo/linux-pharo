@@ -280,10 +280,14 @@ LPUserProgram >> fn___pharo_syscall: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5
 
 	The kernel cannot rewind user code to the call, so a system call that a signal
 	interrupted is made again here, once the handlers have run. The kernel answers
-	ERESTARTSYS or ERESTARTNOINTR only in that case; user code never sees them."
+	ERESTARTSYS or ERESTARTNOINTR only in that case; user code never sees them.
+
+	A function with a large frame can take the stack below 0 and touch none of it. The
+	kernel has no number for that, so it is the program's error here, as a load there is."
 
 	| saved result |
 	saved := stackPointer.
+	saved < 0 ifTrue: [ memory uint32AtOffset: saved ].
 	kernel userCode: nil.
 	[
 	result := kernel fn_pharo_syscall: saved _: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5.
@@ -311,6 +315,7 @@ LPUserProgram >> fn___pharo_syscall_cp: anAddress _: aNumber _: a0 _: a1 _: a2 _
 	| saved result |
 	memory uint32AtOffset: anAddress.
 	saved := stackPointer.
+	saved < 0 ifTrue: [ memory uint32AtOffset: saved ].
 	kernel userCode: nil.
 	result := 16rFFFFFE00.
 	[

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * The two things of an x86 processor that kvmtool uses directly and the
- * machine in the image does not have: cpuid and mfence.
+ * What kvmtool expects and does not find in the image: cpuid and mfence,
+ * which are instructions of x86, and the large stack that Linux gives a
+ * program where memory is mapped when it is touched.
  */
 #include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -70,4 +73,40 @@ void host_cpuid(struct cpuid_regs *regs)
 void pharo_mb(void)
 {
 	ioctl(kvm_device(), KVM_GET_API_VERSION, 0);
+}
+
+/*
+ * A program of this machine starts with a stack of 64 KiB, and one structure
+ * that kvmtool puts there has 530 KB (virtio_blk__init_one()). A thread can
+ * have a stack of any size, so kvmtool's main(), which build.sh gives another
+ * name, runs in one.
+ */
+int kvmtool_main(int argc, char **argv);
+
+static int count;
+static char **arguments;
+
+static void *run_main(void *unused)
+{
+	(void)unused;
+	exit(kvmtool_main(count, arguments));
+}
+
+int main(int argc, char **argv)
+{
+	pthread_attr_t attributes;
+	pthread_t thread;
+
+	count = argc;
+	arguments = argv;
+	pthread_attr_init(&attributes);
+	pthread_attr_setstacksize(&attributes, 256 << 10);
+	pthread_setattr_default_np(&attributes);
+	pthread_attr_setstacksize(&attributes, 2 << 20);
+	if (pthread_create(&thread, &attributes, run_main, NULL)) {
+		perror("lkvm: no thread");
+		return 1;
+	}
+	pthread_join(thread, NULL);
+	return 1;
 }

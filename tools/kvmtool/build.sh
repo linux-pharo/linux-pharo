@@ -48,6 +48,8 @@ fi
 rm -rf "$BITCODE"
 mkdir -p "$BITCODE"
 compile() {
+	source_file=$1 output=$2
+	shift 2
 	"${CLANG:-clang}" --target=wasm32-unknown-unknown -Xclang -mlong-double-64 -O2 \
 		-fno-strict-overflow -fno-strict-aliasing -fno-delete-null-pointer-checks \
 		-w -nostdinc -isystem "$LIBC/include" \
@@ -56,13 +58,15 @@ compile() {
 		-include signal.h \
 		-I"$HERE/port" -I"$SRC/include" -I"$SRC/x86/include" \
 		-isystem "$HEADERS/include" \
-		-c -emit-llvm "$1" -o "$BITCODE/$2"
+		"$@" -c -emit-llvm "$source_file" -o "$BITCODE/$output"
 }
 cd "$SRC"
 find . -name '*.static.o' | sort | while read -r object; do
 	source=${object#./}
 	source=${source%.static.o}.c
-	compile "$source" "$(echo "${source%.c}" | tr / _).o"
+	main=
+	[ "$source" != main.c ] || main=-Dmain=kvmtool_main
+	compile "$source" "$(echo "${source%.c}" | tr / _).o" $main
 done
 compile x86/bios.c x86_bios.o
 compile guest/guest_init.c guest_init.o

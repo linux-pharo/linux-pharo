@@ -71,6 +71,9 @@ status := [
 		          out lf.
 		          note value: 'stopped: ' , error description.
 		          (machine cStackFrom: error signalerContext) do: [ :name | note value: '  in ' , name ].
+		          "Where in the image, and with what: the innermost methods and their arguments"
+		          (error signalerContext stackOfSize: 12) do: [ :each |
+			          note value: '  at ' , each printString , ' ' , ((each arguments collect: [ :argument | argument printString truncateTo: 40 ]) joinUsing: ', ') ].
 		          1 ].
 Smalltalk exit: status
 !
