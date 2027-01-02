@@ -1,0 +1,7 @@
+# The guest's /etc/inittab: Alpine's own start, then the demonstration on the
+# serial line, then the end of the machine.
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+::wait:/root/demo.sh
+::once:/sbin/reboot -f

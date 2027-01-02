@@ -1,0 +1,77 @@
+# Docker in an ordinary Linux for x86_64, in a virtual machine that kvmtool
+# starts (tools/kvmtool). Needs a /dev/kvm, which GitHub's x86_64 machines have.
+#   outside   the same guest started by the same kvmtool on the machine itself,
+#             and what kvmtool asks of KVM
+name: docker-inside
+
+on:
+  push:
+    paths:
+      - 'tools/kvmtool/**'
+      - 'src/LinuxPharo-Kvm/**'
+      - 'versions.lock'
+      - '.github/workflows/docker-inside.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  outside:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Let every user open /dev/kvm
+        run: sudo chmod 666 /dev/kvm
+
+      - name: Install what the guest is made with
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends squashfs-tools strace
+
+      - name: Build kvmtool for this machine
+        run: |
+          . tools/kvmtool/versions.lock
+          git init -q kvmtool
+          git -C kvmtool fetch -q --depth 1 --no-tags https://github.com/kvmtool/kvmtool.git "$KVMTOOL_REF"
+          git -C kvmtool -c advice.detachedHead=false checkout -q FETCH_HEAD
+          make -s -C kvmtool WERROR=0 -j"$(nproc)" lkvm-static
+          mkdir -p out && cp kvmtool/lkvm-static out/lkvm-host
+
+      - name: Make the guest
+        run: tools/kvmtool/guest.sh out
+
+      - name: Keep the guest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guest
+          path: |
+            out/vmlinuz
+            out/initramfs
+            out/disk.squashfs
+          compression-level: 0
+
+      - name: Run it
+        run: tools/kvmtool/start.sh out/lkvm-host out | tee out/outside.log
+
+      - name: Count what kvmtool asks for
+        run: |
+          STRACE="strace -f -o out/strace.log" tools/kvmtool/start.sh out/lkvm-host out > out/outside-strace.log
+          tools/kvmtool/count.sh out/strace.log | tee out/count.txt
+
+      - name: Look for the end of the demonstration
+        run: |
+          grep -F 'Hello from Docker!' out/outside.log
+          grep -E 'guest: [0-9.]+ s: end' out/outside.log
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outside
+          path: |
+            out/*.log
+            out/count.txt
+          if-no-files-found: warn
