@@ -157,8 +157,14 @@ LPFakeKernelWithFiles >> syscall: aNumber with: arguments [
 	aNumber = 48 ifTrue: [ ^ (self nameAt: arguments second) asFileReference exists ifTrue: [ 0 ] ifFalse: [ self error: 2 ] ].
 	aNumber = 56 ifTrue: [ ^ self open: (self nameAt: arguments second) flags: arguments third ].
 	aNumber = 57 ifTrue: [ ^ self close: arguments first ].
-	"fcntl, and rt_sigaction and rt_sigprocmask: nothing to remember"
-	(#( 25 134 135 ) includes: aNumber) ifTrue: [ ^ 0 ].
+	"fcntl: F_GETFL is 3, and a file that can be written is open for both here (O_RDWR is 2)"
+	aNumber = 25 ifTrue: [
+		^ (arguments second = 3 and: [
+			   ((self files at: arguments first ifAbsent: [ ^ self error: 9 ]) value isKindOf: ReadWriteStream) ])
+			  ifTrue: [ 2 ]
+			  ifFalse: [ 0 ] ].
+	"rt_sigaction and rt_sigprocmask: nothing to remember"
+	(#( 134 135 ) includes: aNumber) ifTrue: [ ^ 0 ].
 	aNumber = 62 ifTrue: [
 		^ self
 			  seek: arguments first
