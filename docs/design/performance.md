@@ -47,6 +47,7 @@ What made real programs faster so far. "2 times" means half the time:
 | Shorter code from the translator ([numbers](../measurements.md#shorter-and-cheaper-code-from-the-translator)) | The shell loop 1.3 to 1.45 times |
 | `memcpy`, `memmove` and `memset` in blocks ([numbers](../measurements.md#copying-in-blocks)) | Reading and writing files 1.8 to 2.6 times |
 | Integers in the bytecode instead of the literals, in methods with too many ([numbers](../measurements.md#a-kernel-compiled-inside)) | TinyCC 2.2 to 2.8 times |
+| A program that was started before is not read again ([numbers](../measurements.md#starting-a-program-again)) | `/bin/true` 4.4 to 6.5 times, `ls /` 2.9 to 3.6 times |
 | A repair of sends that meet many classes, on arm64 ([numbers](../measurements.md#two-mistakes-of-the-vm-found-on-the-way)) | Translating the kernel 1.7 times |
 
 ## The loops

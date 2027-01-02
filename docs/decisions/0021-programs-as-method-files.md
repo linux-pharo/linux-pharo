@@ -247,5 +247,7 @@ and about 18%. Option 2 was therefore not needed.
 - Under the kernel a program is laid out from 0. Laying it out at an
   address the kernel's memory does not have, as the tests do, would make a
   forgotten base stop the program there as well; it was not tried.
-- The class of a program is found by comparing the whole file at every
-  `execve` (0017).
+- The class of a program is found by comparing the whole file (0017). Since
+  2027-01-02 that is so only until the kernel can name the file by a few
+  numbers
+  ([user-space.md](../design/user-space.md#a-file-that-was-started-before)).

@@ -1060,3 +1060,13 @@ the tag `v7.4`.
   cannot be asked for ([kvm.md](design/kvm.md#memory)). `errno` cannot be
   read after a call in a thread of Pharo's FFI, because the VM overwrites it
   each time; the system calls are made without the C library now.
+- **A program is read once** (2027-01-02). Every `execve` read the whole file,
+  copied it into the image and hashed it, to find a class that was there
+  already: for `/bin/true` of busybox that was five sixths of its life. The
+  plan was to hash less. What was built asks before reading: the kernel names
+  the file by its inode, size and ctime, and the image says whether it knows
+  it ([user-space.md](design/user-space.md#a-file-that-was-started-before)).
+  A ctime moves once per tick, so a file written in the present tick is read
+  again. Starting an old program would be a silent mistake, so a program of
+  the boot writes one program over another in every way a file can change,
+  and starts it each time.

@@ -1630,6 +1630,48 @@ from one run to the other.
 pigz 2.8 compressing 385 kB with three threads took 3.5 s on a busy arm64
 machine, translating pigz included, and 34 ms outside.
 
+## Starting a program again
+
+2027-01-02, GitHub's runners with 4 cores, two of each kind. The kernel and
+the image before and after the loader stopped reading files it knows
+([user-space.md](design/user-space.md#a-file-that-was-started-before)), in
+turns in one job, eight boots of each
+([run](https://github.com/linux-pharo/linux-pharo/actions/runs/53270196888)).
+Milliseconds of CPU time of the VM's thread, the median of the eight boots;
+each boot gives the median of nine rounds. After divided by before is the
+median of the eight pairs. busybox is 575 KB of bitcode, and both commands
+are busybox.
+
+| Job | Xeon 8573C | EPYC 7763 | Neoverse-N2 | Neoverse-V3 |
+|---|---|---|---|---|
+| `/bin/true` 200 times, before and after | 594, 97 | 545, 103 | 498, 114 | 426, 65 |
+| After divided by before | 0.16 | 0.19 | 0.23 | 0.15 |
+| `ls /` 100 times, before and after | 345, 95 | 320, 96 | 298, 103 | 250, 69 |
+| After divided by before | 0.28 | 0.30 | 0.35 | 0.27 |
+| A loop of the shell, 10,000 rounds | 0.99 | 1.00 | 1.01 | 1.00 |
+| `grep -c` in 267 KB | 0.99 | 1.01 | 0.99 | 0.99 |
+| From the start to the prompt | 1.01 | 1.00 | 1.01 | 1.01 |
+
+Where one start of `/bin/true` spent its time, in microseconds of the
+clock, from one round of 200 in which the calls of the loader were timed:
+
+| Part | Xeon 8573C | Neoverse-N2 |
+|---|---|---|
+| The kernel reads the file | 302 | 319 |
+| The image copies it | 272 | 244 |
+| Hash of all bytes | 787 | 530 |
+| Everything else, before; the same after | 608; 490 | 638; 570 |
+
+The first three rows are gone. In the last one, the initial contents of the
+variables are 17 to 20 and the arguments and tables on the stack 67 to 83;
+most of the rest is the shell, `vfork`, the program itself and its end.
+
+The rows of this table add up to less than what a start took in the
+untimed rounds (about 3 ms on the Xeon). The likely difference is what it
+costs the image to have a new object of 575 KB for every start: the timed
+round makes a second one, and that took another 1.7 ms. It was not
+separated further.
+
 ## Guests on the real CPU
 
 2027-01-02, on GitHub's machines for x86_64 (`.github/workflows/kvm.yml`).

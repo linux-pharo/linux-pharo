@@ -607,8 +607,7 @@ user code for a task that did not come through a system call.
 ## Open
 
 - When the class of a program is dropped. The image keeps one for every
-  file it has loaded, by the file's bytes, and compares the whole file at
-  every `execve`
+  file it has loaded, by the file's bytes
   ([0017](../decisions/0017-executables-are-loaded-by-the-image.md)).
 - What `__pharo_setjmp` remembered is kept until the same buffer is used
   again; a program that fills ever new buffers makes the list grow.
