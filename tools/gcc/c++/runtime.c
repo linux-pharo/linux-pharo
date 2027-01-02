@@ -28,6 +28,20 @@ void _ZdlPvm(void *memory, size_t size) { (void)size; free(memory); }
 void _ZdaPvm(void *memory, size_t size) { (void)size; free(memory); }
 const char _ZSt7nothrow[1];
 
+/* The same for what has to be aligned more than malloc aligns. */
+void *_ZnwmSt11align_val_t(size_t size, size_t alignment)
+{
+	void *memory = aligned_alloc(alignment, (size + alignment - 1) / alignment * alignment);
+
+	if (!memory) {
+		fputs("out of memory\n", stderr);
+		abort();
+	}
+	return memory;
+}
+void _ZdlPvSt11align_val_t(void *memory, size_t alignment) { (void)alignment; free(memory); }
+void _ZdlPvmSt11align_val_t(void *memory, size_t size, size_t alignment) { (void)size; (void)alignment; free(memory); }
+
 void __cxa_pure_virtual(void) { abort(); }
 void __cxa_deleted_virtual(void) { abort(); }
 int __cxa_guard_acquire(char *guard) { return !*guard; }

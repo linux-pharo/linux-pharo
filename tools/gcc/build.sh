@@ -127,9 +127,10 @@ compiler_for_the_machine() {
 	if [ ! -e "$OUT/inside/qsort.o" ]; then
 		"$TOP/tools/user/musl.sh" "$WORK/musl-pharo" "$LIBC" > /dev/null
 		"$HERE/cc" -O2 -c "$HERE/c++/runtime.c" -o "$OUT/inside/runtime.o"
+		"$HERE/cc" as-c++ -O2 -c "$HERE/c++/string.cc" -o "$OUT/inside/string.o"
 		"$HERE/cc" -O2 -c "$HERE/qsort.c" -o "$OUT/inside/qsort.o"
 	fi
-	RUNTIME="$OUT/inside/runtime.o $OUT/inside/qsort.o"
+	RUNTIME="$OUT/inside/runtime.o $OUT/inside/string.o $OUT/inside/qsort.o"
 	export RUNTIME
 }
 
