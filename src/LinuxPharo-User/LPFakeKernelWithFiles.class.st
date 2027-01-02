@@ -128,7 +128,13 @@ LPFakeKernelWithFiles >> seek: aDescriptor by: anOffset from: aWhence answerAt: 
 		            ifFalse: [ anOffset ].
 	aWhence = 1 ifTrue: [ position := position + stream position ].
 	aWhence = 2 ifTrue: [ position := position + stream contents size ].
-	(position between: 0 and: stream contents size) ifFalse: [ "EINVAL" ^ self error: 22 ].
+	position < 0 ifTrue: [ "EINVAL" ^ self error: 22 ].
+	position > stream contents size ifTrue: [
+		"The bytes between the end and what is written there are zeros."
+		(stream isKindOf: ReadWriteStream) ifFalse: [ ^ self error: 22 ].
+		stream
+			setToEnd;
+			nextPutAll: (ByteArray new: position - stream contents size) ].
 	stream position: position.
 	memory
 		uint32AtOffset: anAddress put: position;
