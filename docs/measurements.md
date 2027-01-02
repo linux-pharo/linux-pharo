@@ -1601,29 +1601,31 @@ full less often, and more is moved back and forth.
 
 ## Threads
 
-2027-01-02, GitHub's runners with 4 cores
-([run 53262358988](https://github.com/linux-pharo/linux-pharo/actions/runs/53262358988)).
-Programs of one thread before and after threads were added, with the kernel,
-the translator and the C library of each side
-([experiments/program-speed](../experiments/program-speed)). After divided by
-before, the median of nine rounds in each of six boots:
+2027-01-02, GitHub's runners with 4 cores. Programs of one thread before and
+after threads were added, with the kernel, the translator and the C library
+of each side ([experiments/program-speed](../experiments/program-speed)).
+After divided by before, the median of nine rounds in each of six boots, in
+two runs
+([first](https://github.com/linux-pharo/linux-pharo/actions/runs/53262358988),
+[second](https://github.com/linux-pharo/linux-pharo/actions/runs/53263671636)):
 
 | Part | arm64 | x86_64 |
 |---|---|---|
-| A loop that calls a function | 1.005 | 1.004 |
-| A loop over words in memory | 0.996 | 1.004 |
-| `malloc` and `free` | 1.010 | 1.022 |
-| `snprintf` | 1.007 | 1.001 |
-| `putc` | 1.000 | 0.958 |
-| `getppid` | 1.003 | 1.007 |
-| `vfork` and `execve` | 1.033 | 1.013 |
-| `posix_spawn` | 1.016 | 0.992 |
-| `fork` | 1.039 | 1.018 |
-| A loop of the busybox shell | 1.018 | 1.026 |
+| A loop that calls a function | 1.005, 0.998 | 1.004, 0.977 |
+| A loop over words in memory | 0.996, 0.995 | 1.004, 0.945 |
+| `malloc` and `free` | 1.010, 0.997 | 1.022, 0.997 |
+| `snprintf` | 1.007, 0.992 | 1.001, 0.997 |
+| `putc` | 1.000, 1.004 | 0.958, 0.964 |
+| `getppid` | 1.003, 0.998 | 1.007, 0.980 |
+| `vfork` and `execve` | 1.033, 1.009 | 1.013, 1.000 |
+| `posix_spawn` | 1.016, 0.984 | 0.992, 0.979 |
+| `fork` | 1.039, 1.002 | 1.018, 0.990 |
+| A loop of the busybox shell | 1.018, 1.014 | 1.026, 0.988 |
 
-What makes the processes on arm64 a little slower was not looked for. A
-`fork` there went from 0.243 to 0.253 ms. The kernel has its futex turned on
-now, which has work to do when a task begins and ends.
+Between the two runs the image's search for the bottom of a program's calls,
+which `vfork` and `fork` use, became a little cheaper. Whether that or the
+machines made the difference was not looked at: the same side differs by 4%
+from one run to the other.
 
 pigz 2.8 compressing 385 kB with three threads took 3.5 s on a busy arm64
 machine, translating pigz included, and 34 ms outside.
