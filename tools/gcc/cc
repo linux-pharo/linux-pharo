@@ -11,7 +11,8 @@ script finds out which functions there are.
     CLANG     the compiler (default: clang)
     LIBC      a C library built by tools/user/musl.sh
     CXX_HEADERS  the header directory of libc++ (include/c++/v1)
-    CXX_LIB   the object made from c++/runtime.c, linked into every program
+    RUNTIME   objects linked into every program, separated by spaces (those of
+              c++/runtime.c and qsort.c)
 """
 import os
 import pathlib
@@ -93,7 +94,7 @@ try:
             if compile_(*options, '-c', name, '-o', made[-1]):
                 sys.exit(1)
             inputs[number] = made[-1]
-    runtime = [os.environ['CXX_LIB']] if os.environ.get('CXX_LIB') else []
+    runtime = os.environ.get('RUNTIME', '').split()
     linked = subprocess.run([str(here / '../user/link.py'), '-o', output, '--libc', libc + '/lib', *inputs, *runtime],
                             text=True, capture_output=True)
     sys.stderr.write(linked.stderr)

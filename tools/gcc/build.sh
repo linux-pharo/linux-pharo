@@ -124,13 +124,13 @@ inside() {
 	"$TOP/tools/user/musl.sh" "$WORK/musl-pharo" "$LIBC" > /dev/null
 	"$HERE/cc" -O2 -c "$HERE/c++/runtime.c" -o "$OUT/inside/runtime.o"
 	"$HERE/cc" -O2 -c "$HERE/qsort.c" -o "$OUT/inside/qsort.o"
-	CXX_LIB=$OUT/inside/runtime.o
-	export CXX_LIB
+	RUNTIME="$OUT/inside/runtime.o $OUT/inside/qsort.o"
+	export RUNTIME
 	flags=${INSIDE_FLAGS:--O2}
 	set -- CC="$HERE/cc" CXX="$HERE/cc as-c++" AR=llvm-ar RANLIB=llvm-ranlib NM=llvm-nm \
 		CC_FOR_BUILD=cc CXX_FOR_BUILD=c++ CFLAGS="$flags -w" CXXFLAGS="$flags -w"
 	numbers --host=none "$@"
-	compiler --host=wasm32-unknown-none "$@" LDFLAGS="$OUT/inside/qsort.o" \
+	compiler --host=wasm32-unknown-none "$@" \
 		CFLAGS_FOR_BUILD="-O1 -w" CXXFLAGS_FOR_BUILD="-O1 -w"
 	logged inside-gcc-libraries make -C "$BUILD/gcc" -j"$JOBS" all-build-libiberty all-libiberty all-libbacktrace \
 		all-libcpp all-libdecnumber all-zlib configure-gcc MAKEINFO=true
