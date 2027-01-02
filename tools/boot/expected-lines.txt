@@ -67,6 +67,7 @@ echo: read "a line for the echo", 19 characters
 shell: hello from a script that /bin/sh runs
 shell: a pipe found meminfo 1 time
 shell: this is Linux
+shell: a single star matched
 shell: done
 forks: a subshell has child
 forks: and the shell still has parent
@@ -76,6 +77,7 @@ forks: from a child of a child in the background
 forks: a background child exited with 3
 forks: 200 of 200 children exited with 0
 forks: read three two one in a loop behind a pipe
+forks: a single star matched
 forks: done
 faults: read ended with 139
 faults: write ended with 139

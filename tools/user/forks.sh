@@ -27,4 +27,5 @@ while [ $i -lt 200 ]; do
 done
 echo "forks: $count of 200 children exited with 0"
 echo one two three | while read a b c; do echo "forks: read $c $b $a in a loop behind a pipe"; done
+case word in *) echo "forks: a single star matched" ;; esac
 echo "forks: done"

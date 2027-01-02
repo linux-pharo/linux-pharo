@@ -24,7 +24,7 @@ executable into a method file, the same program as finished methods.
 | `alarm.c` | A loop without system calls that an alarm ends |
 | `echo.c` | Reads a line from the console and prints it back |
 | `tests.c` | Runs the programs above one after the other as children, then the script and the shell below |
-| `shell.sh` | A script for the busybox shell: mounts `/proc`, lists it, a pipe, command substitution |
+| `shell.sh` | A script for the busybox shell: mounts `/proc`, lists it, a pipe, command substitution, `case` with a single star |
 | `forks.sh` | A script for busybox's `ash`, the shell that needs `fork`: a subshell, a pipe, command substitution, commands in the background, `wait`, 200 subshells |
 | `faults.sh` | A script for `ash` in which programs fail: what the shell says and the exit status (139), and that a process in the background goes on |
 | `typed.txt` | What is typed on the console for a boot that is checked: the line for `echo`, then commands for the shell |

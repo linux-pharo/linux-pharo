@@ -7,4 +7,5 @@ mount -t proc proc /proc
 ls /proc
 echo "shell: a pipe found meminfo $(ls /proc | grep -c '^meminfo$') time"
 echo "shell: this is $(uname -s) $(uname -r) on $(uname -m)"
+case word in *) echo "shell: a single star matched" ;; esac
 echo "shell: done"
