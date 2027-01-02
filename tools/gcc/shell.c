@@ -46,7 +46,6 @@ int main(void)
 		} else if (!strncmp(line, "echo ", 5)) {
 			printf("%s\n", line + 5);
 		} else if (!strcmp(line, "exit") || size <= 0) {
-			sync();
 			reboot(RB_AUTOBOOT);
 		} else if (*line) {
 			printf("uname, version, cat FILE, echo WORDS, exit\n");
