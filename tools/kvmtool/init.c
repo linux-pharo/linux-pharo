@@ -2,7 +2,9 @@
 /*
  * /init of the file system that run.sh packs: run kvmtool in /guest with the
  * lines of guest-command.txt as its arguments, say how long it took, and
- * stop the machine.
+ * stop the machine. The machine in the image has no clock that knows the
+ * date, which the guest's takes from kvmtool and needs for certificates: it
+ * is set to the modification time of that file.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +12,7 @@
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -37,6 +40,7 @@ int main(void)
 {
 	struct timespec start, end;
 	struct utsname name;
+	struct stat file;
 	int status = 0;
 	pid_t pid;
 
@@ -50,6 +54,8 @@ int main(void)
 		perror("inside: /guest");
 		goto stop;
 	}
+	if (stat("guest-command.txt", &file) == 0)
+		settimeofday(&(struct timeval){ .tv_sec = file.st_mtime }, NULL);
 	printf("inside: lkvm");
 	for (int i = 1; arguments[i]; i++)
 		printf(strchr(arguments[i], ' ') ? " \"%s\"" : " %s", arguments[i]);

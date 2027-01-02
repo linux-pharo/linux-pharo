@@ -42,7 +42,8 @@ if [ ! -x "$OUT/lkvm-host" ]; then
 	cp "$SRC/lkvm-static" "$OUT/lkvm-host"
 fi
 
-# signal.h comes first: a structure of this C library has a member __user, and
+# _ASM_X86_SWAB_H keeps the kernel's header from swapping bytes with an
+# instruction of x86. signal.h comes first: a structure of this C library has a member __user, and
 # kvmtool's linux/types.h makes a macro of that name.
 rm -rf "$BITCODE"
 mkdir -p "$BITCODE"
@@ -51,7 +52,7 @@ compile() {
 		-fno-strict-overflow -fno-strict-aliasing -fno-delete-null-pointer-checks \
 		-w -nostdinc -isystem "$LIBC/include" \
 		-DCONFIG_X86 -DCONFIG_X86_32 -DCONFIG_GUEST_INIT -DCONFIG_GUEST_PRE_INIT \
-		-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -D'regparm(n)=' -DBUILD_ARCH='"x86"' -DKVMTOOLS_VERSION='"pharo"' \
+		-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -D'regparm(n)=' -D_ASM_X86_SWAB_H -DBUILD_ARCH='"x86"' -DKVMTOOLS_VERSION='"pharo"' \
 		-include signal.h \
 		-I"$HERE/port" -I"$SRC/include" -I"$SRC/x86/include" \
 		-isystem "$HEADERS/include" \
@@ -75,4 +76,9 @@ compile "$HERE/port/port.c" port.o
 } > "$BITCODE/bios-rom.c"
 compile "$BITCODE/bios-rom.c" bios-rom.o
 "$HERE/../user/link.py" -o "$OUT/lkvm" --libc "$LIBC/lib" "$BITCODE"/*.o
+# An instruction that is left would stop the program only when it gets there.
+if llvm-dis "$OUT/lkvm" -o - | grep -o -E 'asm (sideeffect )?"[^"]+"' | sort | uniq -c | grep .; then
+	echo "$0: kvmtool has instructions of x86 in it" >&2
+	exit 1
+fi
 ls -l "$OUT/lkvm-host" "$OUT/lkvm"

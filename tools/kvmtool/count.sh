@@ -13,4 +13,4 @@ echo "memory:"
 grep -E 'mmap\(|mremap\(|memfd_create|shm' "$1" | grep -o -E 'mmap\([^,]*, [^)]*\)|mremap|memfd_create|shm[a-z]*' |
 	sed -e 's/0x[0-9a-f]*/ADDR/' -e 's/, [0-9]*, PROT/, SIZE, PROT/' -e 's/, [0-9]*\(<[^>]*>\)*, \(0\|0x[0-9a-f]*\))/, FD, OFFSET)/' | sort | uniq -c | sort -rn
 echo "calls:"
-grep -o -E '(^|\] )[a-z_0-9]+\(' "$1" | sed 's/.*[] ]//' | tr -d '(' | sort | uniq -c | sort -rn
+grep -o -E '^[0-9]+ +[a-z_0-9]+\(' "$1" | sed 's/.* //' | tr -d '(' | sort | uniq -c | sort -rn

@@ -101,7 +101,7 @@ jobs:
         run: ./build.sh fetch
 
       - name: Build the kernel with /dev/kvm
-        run: KERNEL_FEATURES=kvm+events+net+proc+multiuser ./build.sh build
+        run: KERNEL_FEATURES=kvm+events+net+proc+multiuser+gateway ./build.sh build
 
       - name: Fetch kvmtool
         run: |
@@ -122,6 +122,13 @@ jobs:
       - name: Run it from the Linux in the image
         run: tools/kvmtool/run.sh kvmtool guest
 
+      - name: The same with a network, and an image pulled through it
+        if: '!cancelled()'
+        run: |
+          mkdir -p logs && cp work/kvmtool/boot.log logs/ || true
+          NETWORK=1 tools/kvmtool/run.sh kvmtool guest
+          grep -F 'pulled:' work/kvmtool/boot.log
+
       - name: Keep the logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -129,5 +136,6 @@ jobs:
           name: inside
           path: |
             work/kvmtool/*.log
+            logs/*.log
             work/build.log
           if-no-files-found: warn

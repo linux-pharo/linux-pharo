@@ -16,4 +16,4 @@ serial
 --network
 mode=none
 --params
-root=/dev/vda rootfstype=squashfs overlaytmpfs=yes modules=virtio_pci,virtio_blk,squashfs,overlay loglevel=4
+root=/dev/vda rootfstype=squashfs overlaytmpfs=yes modules=virtio_pci,virtio_blk,virtio_net,squashfs,overlay loglevel=4

@@ -6,14 +6,17 @@
 #
 # KVMTOOL is a checkout of kvmtool at the commit of versions.lock, GUEST the
 # directory with vmlinuz, initramfs and disk.squashfs. Needs what
-#   KERNEL_FEATURES=kvm+events+net+proc+multiuser ./build.sh fetch and build
+#   KERNEL_FEATURES=kvm+events+net+proc+multiuser+gateway ./build.sh fetch and build
 # leave in WORK (default: work/ of this repository), a /dev/kvm that this
 # user may open, and the tools that build.sh needs. x86_64 only.
 #
 #   LINUX_PHARO_MEMORY  of the Linux in the image (default: 512 MiB). It holds
 #                       the guest's files twice while it unpacks them. The
 #                       guest's own memory is not part of it.
-#   BOOT_TIMEOUT        seconds (default: 600)
+#   NETWORK             when set to 1, the Linux in the image gets a gateway
+#                       out of it (gateway.st), and the guest kvmtool's
+#                       network, and pulls an image (default: none)
+#   BOOT_TIMEOUT        seconds (default: 300)
 #
 # The console is this script's output and WORK/kvmtool/boot.log. Exit
 # status: 0 when the container printed its greeting.
@@ -29,7 +32,7 @@ LINUX_SRC=${LINUX_SRC:-$WORK/linux}
 MUSL_SRC=${MUSL_SRC:-$WORK/musl-pharo}
 LLVM2PHARO=${LLVM2PHARO:-$WORK/llvm2pharo}
 PHARO_VM=${PHARO_VM:-$WORK/vm/pharo}
-BUILD=${BUILD:-$WORK/build-kvm+events+net+proc+multiuser}
+BUILD=${BUILD:-$WORK/build-kvm+events+net+proc+multiuser+gateway}
 OUT=$WORK/kvmtool
 [ -d "/usr/lib/llvm-$CLANG_VERSION/bin" ] && PATH="/usr/lib/llvm-$CLANG_VERSION/bin:$PATH"
 mkdir -p "$OUT"
@@ -47,6 +50,14 @@ clang --target=wasm32-unknown-unknown -Xclang -mlong-double-64 -O2 \
 "$ROOT/tools/user/link.py" -o "$OUT/init" --libc "$WORK/libc/lib" "$OUT/init.o"
 
 "${HOSTCC:-cc}" -O1 -o "$OUT/gen_init_cpio" "$LINUX_SRC/scripts/gen_init_cpio.c"
+cp "$HERE/guest-command.txt" "$OUT/guest-command.txt"
+echo "nameserver 10.0.2.3" > "$OUT/resolv.conf"
+line=console=pharo
+if [ "${NETWORK:-}" = 1 ]; then
+	sed -i 's/^mode=none$/mode=user/' "$OUT/guest-command.txt"
+	line="$line ip=10.0.2.15::10.0.2.2:255.255.255.0:machine:eth0:off"
+	export SETUP="$HERE/gateway.st" MININET_PHARO_PACKAGES="${MININET_SRC:-$WORK/mininet-pharo}/src"
+fi
 cat > "$OUT/initramfs.list" <<LIST
 dir /dev 0755 0 0
 nod /dev/console 0600 0 0 c 5 1
@@ -55,7 +66,9 @@ nod /dev/kvm 0666 0 0 c 10 232
 file /init $OUT/init 0755 0 0
 file /lkvm $OUT/lkvm 0755 0 0
 dir /guest 0755 0 0
-file /guest/guest-command.txt $HERE/guest-command.txt 0644 0 0
+dir /etc 0755 0 0
+file /etc/resolv.conf $OUT/resolv.conf 0644 0 0
+file /guest/guest-command.txt $OUT/guest-command.txt 0644 0 0
 file /guest/vmlinuz $GUEST/vmlinuz 0644 0 0
 file /guest/initramfs $GUEST/initramfs 0644 0 0
 file /guest/disk.squashfs $GUEST/disk.squashfs 0644 0 0
@@ -67,6 +80,6 @@ echo "== inside"
 export LLVM2PHARO PHARO_VM
 export LLVM2PHARO_LIBLLVM="${LLVM2PHARO_LIBLLVM:-libLLVM.so.$CLANG_VERSION.1}"
 export LINUX_PHARO_MEMORY="${LINUX_PHARO_MEMORY:-536870912}"
-KVM=1 INITRD="$OUT/initramfs.cpio" timeout "${BOOT_TIMEOUT:-600}" \
-	"$ROOT/tools/boot/boot.sh" "$BUILD" console=pharo < /dev/null 2>&1 | tee "$OUT/boot.log" || true
+KVM=1 INITRD="$OUT/initramfs.cpio" timeout "${BOOT_TIMEOUT:-300}" \
+	"$ROOT/tools/boot/boot.sh" "$BUILD" "$line" < /dev/null 2>&1 | tee "$OUT/boot.log" || true
 grep -q -F 'Hello from Docker!' "$OUT/boot.log"

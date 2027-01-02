@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs in the guest when Alpine has started: start the unchanged dockerd,
-# give it two images from files, and run them.
+# give it two images from files, and run them. With a network card, pull a
+# third one from Docker Hub, and let a container fetch a page.
 exec < /dev/console > /dev/console 2>&1
 at() { echo "guest: $(cut -d' ' -f1 /proc/uptime) s: $*"; }
 say() { echo "guest: \$ $*"; }
@@ -40,6 +41,17 @@ at "hello-world has ended"
 say docker run --rm alpine uname -a
 docker run --rm alpine uname -a
 echo "guest: status $?"
+if [ -e /sys/class/net/eth0 ]; then
+	date -u
+	udhcpc -i eth0 -n -q
+	say docker pull busybox
+	docker pull busybox
+	say docker run --rm busybox uname -m
+	docker run --rm busybox uname -m && echo "guest: pulled: status $?"
+	say docker run --rm alpine wget -q -O - http://example.com/
+	docker run --rm alpine wget -q -T 20 -O - http://example.com/ | head -n 5
+	at "the network has been used"
+fi
 say docker ps -a
 docker ps -a
 docker version --format 'guest: docker {{.Client.Version}}, server {{.Server.Version}}'
