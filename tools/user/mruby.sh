@@ -11,7 +11,7 @@
 #
 #   CLANG     the compiler (default: clang). It needs the wasm32 target.
 #   LLVM_AR   (default: llvm-ar)
-#   FLOAT=1   keep floating point
+#   FLOAT=0   build without floating point (default: with it, and with Math)
 set -eu
 [ $# -eq 3 ] || { echo "usage: $0 MRUBY MUSL OUT" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -40,7 +40,7 @@ LD
 chmod +x "$OUT/ld"
 
 PHARO_CC="${CLANG:-clang}" PHARO_AR="${LLVM_AR:-llvm-ar}" PHARO_LD="$OUT/ld" \
-	PHARO_MUSL="$MUSL" PHARO_FLOAT="${FLOAT:-}" \
+	PHARO_MUSL="$MUSL" PHARO_FLOAT="${FLOAT:-1}" \
 	MRUBY_CONFIG="$HERE/mruby_config.rb" MRUBY_BUILD_DIR="$OUT/build" \
 	rake -f "$MRUBY/Rakefile" -C "$MRUBY" > "$OUT/make.log" 2>&1 || {
 	echo "mruby did not build; the end of $OUT/make.log:" >&2

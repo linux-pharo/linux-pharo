@@ -1,13 +1,13 @@
 # What tools/user/mruby.sh builds: mruby for the Pharo machine, every object
 # LLVM bitcode, and next to it the same mruby for the machine that builds
-# (the one whose output the one inside is compared with). Both have no
-# floating point, 32-bit integers and the same few gems: the interpreter and
-# its compiler, mirb, puts, and the extensions of String, Array, Hash, Range,
-# Integer and Enumerable (sum). No IO and no sockets.
+# (the one whose output the one inside is compared with). Both have 32-bit
+# integers and the same few gems: the interpreter and its compiler, mirb,
+# puts, Math, and the extensions of String, Array, Hash, Range, Integer and
+# Enumerable (sum). No IO and no sockets.
 #
 # The environment names the tools: PHARO_CC, PHARO_AR, PHARO_LD (a script
 # that takes the linker's arguments) and PHARO_MUSL (the C library's PREFIX).
-# PHARO_FLOAT=1 keeps floating point, in both builds.
+# PHARO_FLOAT=1 (the default of mruby.sh) is with floating point, in both builds.
 
 module PharoGems
   def self.add(conf)

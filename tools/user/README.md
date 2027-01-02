@@ -114,7 +114,7 @@ MUSL=out/musl BUSYBOX=out/busybox MRUBY=out/mruby LINUX=/path/to/linux \
 
 The second command puts `/bin/mruby` and `/bin/mirb` into the initramfs of
 the shell. The release is the one `versions.lock` names, unchanged. It is
-built without floating point, or with it and with `Math` when `FLOAT=1`, with
+built with floating point and `Math` (without them when `FLOAT=0`), with
 32-bit integers, with a `switch` for the
 interpreter's dispatch, and with a few gems (`mruby_config.rb`): the
 compiler, `mruby`, `mirb`, `puts`, and the extensions of `String`, `Array`,
