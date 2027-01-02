@@ -5,7 +5,7 @@ They build on llvm2pharo (https://github.com/linux-pharo/llvm2pharo), which has 
 
 The group 'network' adds the switch between machines, which is a project of its own (https://github.com/linux-pharo/mininet-pharo). With a directory in the environment variable MININET_PHARO_PACKAGES it is loaded from there, which is how the scripts take the commit that versions.lock names; without one, the newest comes from GitHub.
 
-The group 'lab' adds projects of nodes and links on top of that (https://github.com/linux-pharo/gns3-pharo), in the same way with GNS3_PHARO_PACKAGES.
+The group 'lab' adds projects of nodes and links on top of that (https://github.com/linux-pharo/gns3-pharo), in the same way with GNS3_PHARO_PACKAGES. The group 'gns3' adds machines of a hypervisor as nodes that gns3-gui places, and the server it connects to.
 "
 Class {
 	#name : 'BaselineOfLinuxPharo',
@@ -32,8 +32,13 @@ BaselineOfLinuxPharo >> baseline: spec [
 			package: 'LinuxPharo-Hypervisor-Tests' with: [ spec requires: #( 'LinuxPharo-Hypervisor' ) ];
 			package: 'LinuxPharo-Docker' with: [ spec requires: #( 'LinuxPharo-Hypervisor' ) ];
 			package: 'LinuxPharo-Docker-Tests' with: [ spec requires: #( 'LinuxPharo-Docker' 'LinuxPharo-Hypervisor-Tests' ) ];
+			package: 'LinuxPharo-GNS3' with: [ spec requires: #( 'LinuxPharo-Hypervisor' ) ];
+			package: 'LinuxPharo-GNS3-Tests' with: [ spec requires: #( 'LinuxPharo-GNS3' 'LinuxPharo-Hypervisor-Tests' ) ];
 			baseline: 'MininetPharo' with: [ spec repository: self mininetRepository ];
-			baseline: 'Gns3Pharo' with: [ spec repository: self gns3Repository ];
+			baseline: 'Gns3Pharo' with: [
+				spec
+					repository: self gns3Repository;
+					loads: #( 'gns3' ) ];
 			package: 'LinuxPharo-Network' with: [ spec requires: #( 'LinuxPharo-User' 'MininetPharo' ) ].
 		spec group: 'default' with: #( 'LinuxPharo-User' );
 			group: 'kvm' with: #( 'LinuxPharo-Kvm' );
@@ -44,7 +49,8 @@ BaselineOfLinuxPharo >> baseline: spec [
 			group: 'network' with: #( 'LinuxPharo-Network' );
 			group: 'lab' with: #( 'LinuxPharo-Network' 'Gns3Pharo' );
 			group: 'kernel-tests' with: #( 'LinuxPharo-Kernel-Tests' );
-			group: 'tests' with: #( 'LinuxPharo-Kernel-Tests' 'LinuxPharo-Debugging-Tests' 'LinuxPharo-Hypervisor-Tests' 'LinuxPharo-Docker-Tests' ) ]
+			group: 'gns3' with: #( 'LinuxPharo-GNS3' 'Gns3Pharo' );
+			group: 'tests' with: #( 'LinuxPharo-Kernel-Tests' 'LinuxPharo-Debugging-Tests' 'LinuxPharo-Hypervisor-Tests' 'LinuxPharo-Docker-Tests' 'LinuxPharo-GNS3-Tests' ) ]
 ]
 
 { #category : 'accessing' }

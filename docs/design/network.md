@@ -107,6 +107,38 @@ A switch of mininet-pharo whose rules are a P4 program is
 Pharo class that can be changed while packets go through. `build.sh` does not
 fetch it, and it was not tried with the machines of this page.
 
+### In gns3-gui, the window of GNS3
+
+[gns3.sh](../../tools/network/gns3.sh) serves the projects of an image to
+`gns3-gui` (2.2 and 3.x), over the HTTP API that `gns3-server` speaks
+([gns3-pharo](https://github.com/linux-pharo/gns3-pharo/blob/main/docs/gns3.md)),
+with a node type `linux`: a machine of the hypervisor (`LPGuestNode`, package
+`LinuxPharo-GNS3`). In the window one places `linux` nodes and an Ethernet
+switch, draws the links, starts them, and double-clicks a node: its console
+opens in a telnet window.
+
+```sh
+./build.sh fetch
+tools/network/gns3.sh      # prints the port, the user and a password
+```
+
+On the consoles of two of them, `linux-1` and `linux-2`:
+
+```
+/ # ip addr add 192.168.5.1/24 dev eth0          (on linux-2: 192.168.5.2/24)
+/ # ping -c 3 192.168.5.2
+```
+
+Each machine boots with the address that gns3-pharo gave its node, `10.0.0.1`
+for the first, on `eth0` with the network `10.0.0.0/16`, so a *Pharo host* on
+the same switch answers it too. Stop is a power cut and start boots a new
+machine: what was set in it is gone, and an open telnet window goes on with the
+new boot. Control-C works, as the shell of [gns3-init](../../tools/network/gns3-init)
+has the console as its terminal. Delete and close end the machines. The shell
+is busybox `hush` without line editing: the arrow keys and Tab do not work, and
+the prompt does not say the name of the machine (`uname -n` does, and so does
+the title of the terminal).
+
 ### Out to the Internet, and in
 
 [gateway.sh](../../tools/network/gateway.sh) starts one machine behind

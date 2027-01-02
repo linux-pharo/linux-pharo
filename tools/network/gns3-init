@@ -1,0 +1,8 @@
+#!/bin/sh
+export PATH=/sbin:/usr/sbin:/bin:/usr/bin
+mount -t proc proc /proc
+# A shell whose terminal is the console, so that Ctrl-C stops what runs on it,
+# and a new one when it ends.
+while :; do
+	setsid -c /bin/sh
+done

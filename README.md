@@ -98,7 +98,9 @@ Works today:
   written in Pharo: they `ping` each other and send files with `nc`, and a
   rule in the switch's table delays or drops what you choose
   (`tools/network/pair.sh`, [network](docs/design/network.md)). A Linux in
-  QEMU can be on the same switch (`tools/network/qemu.sh`). The switch
+  QEMU can be on the same switch (`tools/network/qemu.sh`), and the window of
+  GNS3 can place, link and start such machines and open their consoles
+  (`tools/network/gns3.sh`). The switch
   ([mininet-pharo](https://github.com/linux-pharo/mininet-pharo)), the cable
   to QEMU ([gns3-pharo](https://github.com/linux-pharo/gns3-pharo)) and a
   switch that runs P4 programs

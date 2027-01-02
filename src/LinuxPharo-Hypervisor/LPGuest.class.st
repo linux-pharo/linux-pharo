@@ -22,7 +22,7 @@ What it wrote. console holds every byte, also what the kernel wrote. output is w
 
 Asking to stop. stop asks and waits; when the machine has not ended in that time it cuts the power. The command gets SIGTERM, which, as the first program of a machine or of a container, it does not notice when it has no handler for it. signal: asks for another signal. Without a command stop types the line 'exit' on the console, which ends a shell that is the first program; stopRequest: sets another line.
 
-Network. network: takes anything that answers connect:named: with a port, and disconnect:, such as a VSSwitch of mininet-pharo. I am then 10.0.x.y, from my number, on a device of my own; address: sets another address and gateway: a default route. Set these before start.
+Network. network: takes anything that answers connect:named: with a port, and disconnect:, such as a VSSwitch of mininet-pharo. I am then 10.0.x.y, from my number, on a device of my own; address: sets another address, hardwareAddress: another hardware address and gateway: a default route. Set these before start.
 "
 Class {
 	#name : 'LPGuest',
@@ -54,7 +54,8 @@ Class {
 		'nameServer',
 		'exits',
 		'process',
-		'link'
+		'link',
+		'hardwareAddress'
 	],
 	#category : 'LinuxPharo-Hypervisor',
 	#package : 'LinuxPharo-Hypervisor'
@@ -272,8 +273,16 @@ LPGuest >> gateway: anAddress [
 
 { #category : 'accessing' }
 LPGuest >> hardwareAddress [
+	"That of my network device: the one that was set, or 02:00:00:00 and my number."
 
-	^ ByteArray with: 2 with: 0 with: 0 with: 0 with: number // 256 with: number \\ 256
+	^ hardwareAddress ifNil: [ ByteArray with: 2 with: 0 with: 0 with: 0 with: number // 256 with: number \\ 256 ]
+]
+
+{ #category : 'accessing' }
+LPGuest >> hardwareAddress: aByteArray [
+	"Six bytes, before start."
+
+	hardwareAddress := aByteArray
 ]
 
 { #category : 'initialization' }

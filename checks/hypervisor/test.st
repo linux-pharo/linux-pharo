@@ -1,16 +1,16 @@
-"Run the tests of the hypervisor and of the Docker server. For check.sh."
+"Run the tests of the hypervisor, of the Docker server and of the nodes of GNS3. For check.sh."
 [
 Metacello new
 	baseline: 'LinuxPharo';
 	repository: 'tonel://' , (OSEnvironment current at: 'LINUX_PHARO_SRC');
-	load: #( 'LinuxPharo-Docker-Tests' ) ]
+	load: #( 'LinuxPharo-Docker-Tests' 'LinuxPharo-GNS3-Tests' ) ]
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !
 | out suite result |
 out := Stdio stdout.
 suite := TestSuite new.
-#( #LPHypervisorTest #LPDockerServerTest ) do: [ :name | suite addTests: (Smalltalk at: name) suite tests ].
+#( #LPHypervisorTest #LPDockerServerTest #LPGuestNodeTest ) do: [ :name | suite addTests: (Smalltalk at: name) suite tests ].
 result := suite run.
 out nextPutAll: result printString; lf; flush.
 (result failures asArray , result errors asArray) do: [ :each |

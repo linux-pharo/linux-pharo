@@ -19,6 +19,8 @@
 #   LLVM_AR, LLVM_LINK  (default: llvm-ar, llvm-link)
 #   FRAGMENTS files with options to put on top of that configuration,
 #             separated by spaces (default: none)
+#   KERNEL_HEADERS  the include/ of the kernel's headers_install, for the
+#             commands that need them, such as ip (default: none)
 #   JOBS      parallel jobs (default: the number of CPUs)
 set -eu
 [ $# -eq 3 ] || { echo "usage: $0 BUSYBOX MUSL OUT" >&2; exit 2; }
@@ -70,7 +72,7 @@ chmod +x "$OUT/ld"
 # linker, which this one is not; that step fails and everything before
 # it has to succeed.
 run -k -j"${JOBS:-$(nproc)}" CC="${CLANG:-clang} --target=wasm32-unknown-unknown -Xclang -mlong-double-64 -fmath-errno" \
-	CONFIG_EXTRA_CFLAGS="-emit-llvm -nostdinc -isystem $MUSL/include" \
+	CONFIG_EXTRA_CFLAGS="-emit-llvm -nostdinc -isystem $MUSL/include${KERNEL_HEADERS:+ -isystem $KERNEL_HEADERS}" \
 	LD="$OUT/ld" AR="${LLVM_AR:-llvm-ar}" STRIP=true SKIP_STRIP=y > "$OUT/make.log" 2>&1 || true
 if grep ' error: ' "$OUT/make.log" | grep -v -q 'cannot be used when linking'; then
 	echo "busybox did not compile; the errors in $OUT/make.log:" >&2

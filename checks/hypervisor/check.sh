@@ -1,5 +1,6 @@
 #!/bin/sh
-# Run the tests of src/LinuxPharo-Hypervisor and src/LinuxPharo-Docker. Their
+# Run the tests of src/LinuxPharo-Hypervisor, src/LinuxPharo-Docker and
+# src/LinuxPharo-GNS3. Their
 # machines stand in for a kernel, so nothing is built or translated.
 #
 #   LLVM2PHARO=/path/to/llvm2pharo checks/hypervisor/check.sh

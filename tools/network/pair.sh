@@ -24,6 +24,10 @@
 #
 #   START        another script than pair.st, which starts machines of its own
 #                (pingall.sh, qemu.sh)
+#   INIT         another /init of the machines (default: init next to this file)
+#   BUSYBOX_EXTRA  a file with more options of busybox on top of busybox.config;
+#                that busybox is built apart, with the kernel's headers, in
+#                WORK/pair/busybox-NAME (gns3.sh: ip and setsid)
 #   LINUX_PHARO_GROUPS  what to load of this repository (default: network)
 #
 # Needs what build.sh needs, clang and its tools by their plain names.
@@ -53,8 +57,19 @@ mkdir -p "$out"
 	FRAGMENTS="$ROOT/experiments/kernel-features/fragments/net.config $HERE/kernel.config" \
 		"$ROOT/tools/boot/build.sh" "$LINUX_SRC" "$out/build" > "$out/build.log" 2>&1
 [ -e "$out/libc/lib/libc.a" ] || "$ROOT/tools/user/musl.sh" "$MUSL_SRC" "$out/libc" > "$out/libc.log" 2>&1
-[ -e "$out/busybox/busybox" ] || FRAGMENTS="$HERE/busybox.config" \
-	"$ROOT/tools/user/busybox.sh" "$BUSYBOX_SRC" "$out/libc" "$out/busybox" > "$out/busybox.log" 2>&1
+busybox=$out/busybox
+fragments=$HERE/busybox.config
+headers=
+if [ -n "${BUSYBOX_EXTRA:-}" ]; then
+	extra=$(realpath "$BUSYBOX_EXTRA")
+	busybox=$out/busybox-$(basename "$extra" .config)
+	fragments="$fragments $extra"
+	headers=$out/headers/include
+	[ -e "$headers/linux/types.h" ] ||
+		make -C "$LINUX_SRC" ARCH=pharo O="$out/headers-build" headers_install INSTALL_HDR_PATH="$out/headers" > "$out/headers.log" 2>&1
+fi
+[ -e "$busybox/busybox" ] || FRAGMENTS=$fragments KERNEL_HEADERS=$headers \
+	"$ROOT/tools/user/busybox.sh" "$BUSYBOX_SRC" "$out/libc" "$busybox" > "$busybox.log" 2>&1
 
 [ -e "$out/gen_init_cpio" ] || "${HOSTCC:-cc}" -O1 -o "$out/gen_init_cpio" "$LINUX_SRC/scripts/gen_init_cpio.c"
 {
@@ -63,15 +78,15 @@ mkdir -p "$out"
 	echo "nod /dev/null 0666 0 0 c 1 3"
 	echo "nod /dev/urandom 0444 0 0 c 1 9"
 	echo "dir /proc 0755 0 0"
-	echo "file /init $HERE/init 0755 0 0"
-	sed 's|/[^/]*$||' "$out/busybox/busybox.links" | sort -u | while read -r directory; do
+	echo "file /init $(realpath "${INIT:-$HERE/init}") 0755 0 0"
+	sed 's|/[^/]*$||' "$busybox/busybox.links" | sort -u | while read -r directory; do
 		while [ -n "$directory" ]; do
 			echo "dir $directory 0755 0 0"
 			directory=${directory%/*}
 		done
 	done | sort -u
-	echo "file /bin/busybox $out/busybox/busybox 0755 0 0"
-	sed 's|.*|slink & /bin/busybox 0777 0 0|' "$out/busybox/busybox.links"
+	echo "file /bin/busybox $busybox/busybox 0755 0 0"
+	sed 's|.*|slink & /bin/busybox 0777 0 0|' "$busybox/busybox.links"
 	for program in ${PROGRAMS:-}; do
 		echo "file /bin/${program%%=*} $(realpath "${program#*=}") 0755 0 0"
 	done
