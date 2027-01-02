@@ -51,13 +51,12 @@ tests: /forks exited with 0
 ...
 / # typed at the prompt
 ...
-tests: 12 programs, 0 failed
+tests: 13 programs, 0 failed
 ```
 
 The same programs run without a kernel against a stand-in that answers a
 few system calls ([tools/user](../../tools/user)), which is how a program is
-tried quickly; it has no signals and no second process. **Threads have
-not run**; where a section is design only, it says so.
+tried quickly; it has no signals and no second process or thread.
 The choice of executable format and its reasons are in
 [decision 0017](../decisions/0017-executables-are-loaded-by-the-image.md).
 
@@ -120,7 +119,8 @@ of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitc
 
 - What a program leaves to the machine is the port's whole contact with
   it: `__pharo_syscall` for system calls, `__pharo_get_tp` and
-  `__pharo_set_tp` for the thread pointer, `__pharo_setjmp` and
+  `__pharo_set_tp` for the thread pointer, `__pharo_syscall_cp` for system
+  calls that are cancellation points ([below](#threads)), `__pharo_setjmp` and
   `__pharo_longjmp` (below), and `memcpy`, `memmove` and
   `memset`, which the machine does in blocks, for programs as for the
   kernel ([kernel-port.md](kernel-port.md#copying-memory)). A file of the
@@ -137,7 +137,8 @@ of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitc
 - Types follow the compiler for the borrowed triple: `size_t` is `unsigned
   long`, `long double` has 128 bits. Structures the kernel reads follow the
   kernel's generic 32-bit interface, as on 32-bit RISC-V.
-- Atomic operations are plain C. There is one processor, and a thread is
+- Atomic operations are the compiler's, which the translator makes a load
+  and a store. There is one processor, and a thread is
   taken off it only at a call or a backward jump.
 - A crash on purpose (`a_crash`, behind `abort` and failed checks) asks the
   kernel for `SIGSEGV`: address 0 is ordinary memory for a program here, and
@@ -166,9 +167,8 @@ of [musl-pharo](https://github.com/linux-pharo/musl-pharo)). It is built as bitc
   far it is from the bottom of the program's calls, so a child of `vfork`,
   which runs in a copy of the calls, finds its own. The buffer holds only
   the flag and the signal mask of `sigsetjmp`, which `longjmp` puts back.
-- **`vfork`** is the `clone` system call from C (below), and `__clone`
-  works for the flags `posix_spawn` uses.
-- Missing in the port: threads, cancellation points.
+- **`vfork`** is the `clone` system call from C (below). `__clone` starts a
+  child on a stack of its own: a thread, or the child of `posix_spawn`.
 
 ## System calls
 
@@ -341,6 +341,55 @@ unsigned long __pharo_get_tp(void);
 void __pharo_set_tp(unsigned long tp);
 ```
 
+The thread's own variables (`_Thread_local`) lie right below that address,
+at distances the translator knows
+([translation.md](translation.md#thread-local-variables)).
+
+## Threads
+
+POSIX threads are the C library's, unchanged but for what follows. Why it is
+done this way is in
+[decision 0028](../decisions/0028-a-thread-is-another-instance.md).
+
+- **Create.** `clone` with a stack for the child. The kernel asks the image
+  for a task (`pharo_host_task_thread`), and the image makes another instance
+  of the program's class in the memory of the process. On its way to user
+  code the task calls the function whose number is the first word at the
+  stack pointer, with the stack pointer as the argument. `CLONE_SETTLS` sets
+  the thread pointer of the new instance.
+- **Take turns.** One thread runs at a time. The kernel's timer interrupt
+  reaches a thread in its own code
+  ([below](#signals)), and the kernel decides who goes on, 100 times a second
+  when several want to run.
+- **Wait.** `futex` of the kernel. Futexes of two processes never meet, even
+  at the same address and without `FUTEX_PRIVATE_FLAG`, because processes
+  share no memory.
+- **Cancel.** A system call that is a cancellation point goes through
+
+  ```c
+  long __pharo_syscall_cp(volatile int *state, long nr, long a0, ... long a5);
+  ```
+
+  The word is 1 while the call may be made. The handler of the cancellation
+  signal writes another value, and the call then ends with `EINTR` and is not
+  made, or not made again. Once the kernel has given a result that stands,
+  the machine writes 0, before any handler runs. Everything else is as in
+  `__pharo_syscall`.
+- **End.** `exit` ends the thread, `exit_group`, `execve` and a fatal signal
+  all of them, by the kernel's ordinary ways. `fork` in a thread gives a
+  child with that thread alone.
+
+**Run**, with the same output as outside
+([threads.c](../../tools/user/threads.c)): create and join; a mutex that two
+threads want 10,000 times each; a condition variable, and a wait for one that
+times out; thread-local variables and keys; 100 detached threads; `malloc`
+and `printf` in four threads; a reader-writer lock; signals and `setjmp` in
+two threads; cancellation in `read`, in a wait for a condition and in a loop;
+`fork` from a thread; the end of a process with three threads.
+
+**Not there:** a guard page below a thread's stack; mutexes and semaphores
+shared between processes, as no memory is.
+
 ## Signals
 
 - The kernel cannot make user code continue somewhere else. When a handler
@@ -464,14 +513,14 @@ status.
   it must not do there is change what the parent still needs in memory:
   variables whose address is taken are on the stack both use, and a
   function the child calls after returning overwrites them.
-- **`posix_spawn`** uses the C library's `__clone` with the same flags.
-  The child runs the given function on the parent's stack, below what the
-  parent uses, so the stack that was passed is not needed.
+- **`posix_spawn`** uses the C library's `__clone` with the same flags and a
+  stack for the child, so the child starts as a thread does
+  ([above](#threads)), in the parent's memory and while the parent waits.
 - **`execve`** in a child or anywhere else: step 6 above drops the chain.
-- **A new thread** (`clone` with `CLONE_VM` and a new stack) is refused.
-  Design: it does not copy the chain. It is a new instance of the same
-  class with the new stack pointer, and it starts in a function of the C
-  library, as Linux/Wasm does.
+- **A child with a stack of its own** (`clone` with a stack, as for every
+  thread) gets no copy of the chain
+  ([above](#threads)). `clone` with `CLONE_VM` and neither a stack nor
+  `CLONE_VFORK` is refused: two would use one stack at the same time.
 - The copy is taken while the JIT has compiled the frames; the VM turns
   them into contexts when they are copied. That it works is what
   [spawn.c](../../tools/user/spawn.c) and every command of the shell show.
@@ -489,6 +538,8 @@ Added to the services in
 | `pharo_host_enter_user(handle, sp)` | Drop what the task was running, make an instance, call `_start`. Does not return |
 | `pharo_host_task_clone(entry, arg, stack_top)` | A task with a copy of the calls the running program is in. When first run it calls `entry(arg)`, and the copy goes on with the answer as the result of its system call |
 | `pharo_host_task_fork(entry, arg, stack_top, user)` | The same for the child of `fork`: the copy of the calls belongs to a copy of the program's instance, which runs in the memory `user` |
+| `pharo_host_task_thread(entry, arg, stack_top, user, sp)` | A task with a new instance of the program, in the memory `user`. When first run it calls `entry(arg)` and then the program's function that the word at `sp` names |
+| `pharo_host_task_tls(handle, tp)` | The thread pointer of a task made by one of the last two |
 | `pharo_host_user_create(size)`, `pharo_host_user_copy(handle)`, `pharo_host_user_free(handle)` | A memory of zeros for a process that starts a program, a copy of one for the child of `fork`, and the end of one. A handle names a memory; the image may refuse with `ENOMEM` |
 | `pharo_host_user_switch(handle)` | The running task uses this memory from now on; the calls below mean it |
 | `pharo_host_user_read(to, from, n)`, `pharo_host_user_write(to, from, n)`, `pharo_host_user_clear(to, n)` | Bytes between the kernel's memory and the program's, or zeros; the answer is the bytes that were not moved, none or all |
@@ -511,7 +562,6 @@ user code for a task that did not come through a system call.
   ([0017](../decisions/0017-executables-are-loaded-by-the-image.md)).
 - What `__pharo_setjmp` remembered is kept until the same buffer is used
   again; a program that fills ever new buffers makes the list grow.
-- Threads, and cancellation points in the C library.
 - How much stack a program gets, and whether the limit follows
   `RLIMIT_STACK`.
 - Dropping a handle when `execve` fails after the image has loaded the

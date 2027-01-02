@@ -14,8 +14,8 @@
 #include <unistd.h>
 
 static char *const all[] = {
-	"/hello", "/signals", "/jump", "/spawn", "/fork", "/fault", "/alarm",
-	"/echo", "/shell", "/forks", "/faults", "/bin/sh", NULL
+	"/hello", "/signals", "/jump", "/spawn", "/fork", "/fault",
+	"/threads", "/alarm", "/echo", "/shell", "/forks", "/faults", "/bin/sh", NULL
 };
 
 int main(int argc, char **argv)

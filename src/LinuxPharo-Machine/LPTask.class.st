@@ -1,6 +1,8 @@
 "
 I am one task of a kernel that runs on an LPMachine: a process of the image, the semaphore it waits on while another task runs, the start of its C stack in the linear memory, its stack pointer while it does not run, and the object whose user code it runs, nil while it runs the kernel's.
 
+A task that runs a program of its own, as the first task of a process and every thread does, also knows that program and the memory it runs in, which has to be told when the program is over (program:in:). The child of a vfork has none until it starts one: it borrows its parent's.
+
 Exactly one task's process runs kernel code at any time. The others wait on their semaphores.
 "
 Class {
@@ -12,7 +14,9 @@ Class {
 		'semaphore',
 		'stackTop',
 		'stackPointer',
-		'userCode'
+		'userCode',
+		'program',
+		'programMemory'
 	],
 	#category : 'LinuxPharo-Machine',
 	#package : 'LinuxPharo-Machine'
@@ -64,6 +68,22 @@ LPTask >> userCode [
 LPTask >> userCode: anObject [
 
 	userCode := anObject
+]
+
+{ #category : 'accessing' }
+LPTask >> program [
+
+	^ program
+]
+
+{ #category : 'accessing' }
+LPTask >> program: aProgram in: aMemory [
+	"I run aProgram from now on, in aMemory, and no longer what I ran before; nil for none."
+
+	programMemory ifNotNil: [ programMemory remove: program ].
+	program := aProgram.
+	programMemory := aMemory.
+	programMemory ifNotNil: [ programMemory add: program ]
 ]
 
 { #category : 'accessing' }

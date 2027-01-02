@@ -38,6 +38,7 @@ here by [0010](0010-documentation-lives-here.md).
 | [0021 User programs as method files: the base is added where a variable is used](0021-programs-as-method-files.md) | Working plan, built |
 | [0025 Every process has a memory of its own](0025-a-memory-of-its-own-for-every-process.md) | Working plan, built; replaces the plan of 0018 |
 | [0027 One interface to many machines, and what it asks of the guest](0027-one-interface-to-many-machines.md) | Proposed, built |
+| [0028 A thread is another instance of the program, in the same memory](0028-a-thread-is-another-instance.md) | Proposed, built |
 
 ## Not decided yet
 

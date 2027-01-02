@@ -14,7 +14,7 @@ LPKernelMachine >> fn_pharo_host_enter_user: aHandle _: aStackPointer [
 		          kernel: self
 		          memory: user
 		          stackPointer: aStackPointer.
-	userMemory add: thread.
+	current program: thread in: userMemory.
 	^ self unwindTaskAndDo: [
 		  thread start.
 		  self fn_pharo_user_returned ]
@@ -96,6 +96,48 @@ LPKernelMachine >> fn_pharo_host_task_clone: aFunctionNumber _: anArgument _: aS
 ]
 
 { #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_task_free: aHandle [
+	"void pharo_host_task_free(unsigned long handle). The thread of a program that the task
+	ran is over too; the memory of its process may go on with other threads."
+
+	(tasks at: aHandle + 1) ifNotNil: [ :task | task program: nil in: nil ].
+	^ super fn_pharo_host_task_free: aHandle
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_task_thread: aFunctionNumber _: anArgument _: aStackTop _: aHandle _: aStackPointer [
+	"unsigned long pharo_host_task_thread(long (*entry)(void *), void *arg, unsigned long stack_top, long user, unsigned long sp)
+
+	Called by the kernel inside a system call of a user program (clone with a stack for the
+	child). Nothing of the program's calls is copied: the new task runs another instance of
+	the program, in the memory aHandle names, which is the caller's own for a thread. When
+	the task first runs it calls the kernel's entry function, the way out of the system
+	call, and then the program's function that the word at aStackPointer names."
+
+	| task program thread |
+	program := self systemCallOfRunningProgram receiver.
+	task := self newTask.
+	task stackTop: aStackTop.
+	thread := program threadIn: (userMemories at: aHandle) bytes stackPointer: aStackPointer.
+	task program: thread in: (userMemories at: aHandle).
+	self startTask: task doing: [
+		self perform: (functionTable at: aFunctionNumber) with: anArgument.
+		thread startThread.
+		self fn_pharo_user_returned ].
+	^ task handle
+]
+
+{ #category : '*LinuxPharo-User' }
+LPKernelMachine >> fn_pharo_host_task_tls: aHandle _: aThreadPointer [
+	"void pharo_host_task_tls(unsigned long handle, unsigned long tp): what the program of a
+	new task gets from __pharo_get_tp (CLONE_SETTLS). Not for a task that shares the
+	program's instance with its parent (vfork)."
+
+	(tasks at: aHandle + 1) program threadPointer: aThreadPointer.
+	^ 0
+]
+
+{ #category : '*LinuxPharo-User' }
 LPKernelMachine >> continue: aContext with: aValue [
 	"Go on in aContext, the top of a copied chain of a program's calls that waits for the
 	result of its system call, with aValue as that result. When the chain's last context
@@ -158,7 +200,7 @@ LPKernelMachine >> fn_pharo_host_task_fork: aFunctionNumber _: anArgument _: aSt
 	task stackTop: aStackTop.
 	child := program copy.
 	child memory: (userMemories at: aHandle) bytes.
-	(userMemories at: aHandle) add: child.
+	task program: child in: (userMemories at: aHandle).
 	copier := LPChainCopier new.
 	copier
 		replace: program with: child;

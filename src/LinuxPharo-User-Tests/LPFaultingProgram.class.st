@@ -11,7 +11,7 @@ Class {
 { #category : 'accessing' }
 LPFaultingProgram class >> functionNames [
 
-	^ #( 'read' 'write' 'copy' 'fill' 'call' 'divide' 'nowhere' 'undefined' 'recurse' 'handler' 'mapping_handler' )
+	^ #( 'read' 'write' 'copy' 'fill' 'call' 'divide' 'nowhere' 'undefined' 'recurse' 'handler' 'mapping_handler' 'store_late' 'visit' )
 ]
 
 { #category : 'accessing' }
@@ -107,6 +107,27 @@ LPFaultingProgram >> fn_recurse: aNumber [
 	result := self fn_recurse: aNumber + 1.
 	stackPointer := stackPointer + 64.
 	^ result
+]
+
+{ #category : 'functions' }
+LPFaultingProgram >> fn_store_late: aValue [
+	"The memory is on the stack while the value is computed."
+
+	memory uint32AtOffset: 4096 put: (kernel interruptedWhileAnswering: aValue).
+	^ memory uint32AtOffset: 4096
+]
+
+{ #category : 'functions' }
+LPFaultingProgram >> fn_visit: aNumber [
+	"The memory is the receiver of a method that runs for a while. Answers the byte at
+	address 1 as that method finds it after an interrupt."
+
+	| found |
+	found := 0.
+	memory doWithIndex: [ :byte :index |
+		index = 1 ifTrue: [ kernel interruptedWhileAnswering: 0 ].
+		index = 2 ifTrue: [ found := byte ] ].
+	^ found
 ]
 
 { #category : 'functions' }

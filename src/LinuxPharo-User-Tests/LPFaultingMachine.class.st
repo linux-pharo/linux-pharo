@@ -80,6 +80,35 @@ LPFaultingMachine >> fn_pharo_user_fault: aStackPointer _: aFault _: anAddress [
 ]
 
 { #category : 'host' }
+LPFaultingMachine >> fn_pharo_user_interrupt: aStackPointer [
+	"The program maps memory in another thread, and another ByteArray holds it from now on.
+	The byte at address 1 tells the two apart."
+
+	user := (ByteArray new: 32768)
+		        replaceFrom: 1 to: user size with: user startingAt: 1;
+		        at: 2 put: 99;
+		        yourself.
+	(self programIn: thisContext) memory: user
+]
+
+{ #category : 'host' }
+LPFaultingMachine >> interruptedWhileAnswering: aValue [
+	"Something slow that a function computes, during which an interrupt arrives."
+
+	(self programIn: thisContext) interruptedInUserCode.
+	^ aValue
+]
+
+{ #category : 'host' }
+LPFaultingMachine >> programIn: aContext [
+
+	| context |
+	context := aContext.
+	[ context receiver isKindOf: LPUserProgram ] whileFalse: [ context := context sender ].
+	^ context receiver
+]
+
+{ #category : 'host' }
 LPFaultingMachine >> handled: aSignal [
 
 	handled := (handled ifNil: [ 0 ]) + 1.
@@ -123,10 +152,7 @@ LPFaultingMachine >> main [
 LPFaultingMachine >> programMemory [
 	"The program's memory: a handler may have put another in place."
 
-	| context |
-	context := thisContext.
-	[ context receiver isKindOf: LPUserProgram ] whileFalse: [ context := context sender ].
-	^ context receiver memory
+	^ (self programIn: thisContext) memory
 ]
 
 { #category : 'running' }

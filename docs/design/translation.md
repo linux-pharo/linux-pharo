@@ -189,6 +189,25 @@ programs are compiled with `-Xclang -mlong-double-64`, which makes it a
 `double`; the driver's own `-mlong-double-64` is refused for this target, and
 the C library's `<float.h>` follows the compiler.
 
+## Thread-local variables
+
+The address of a `_Thread_local` variable is the machine's `threadPointer`, an
+instance variable, plus a distance that is the same for every thread: one
+addition. The variables lie right below the pointer, in one piece whose size
+is rounded up to its alignment ("variant II" of the ELF documents). What each
+thread's piece starts with is laid out with the other variables, after them.
+The C library finds it by three symbols that the program declares and the
+translator defines, as a linker script would: `__tls_start`, `__tls_end`, and
+`__tls_align`, whose address is the alignment.
+
+## Atomic operations
+
+`atomicrmw` and `cmpxchg` are a load, a computation and a store. They are
+atomic because one thread runs at a time and the VM changes to another
+process only where a method is entered or at a backward jump, and there is
+neither in between. Two limits: values beyond 2^60, whose arithmetic enters
+methods, and a VM that runs Smalltalk on several processors.
+
 ## Staying inside the method limits
 
 The limits are listed in [machine.md](machine.md#method-limits).

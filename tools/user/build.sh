@@ -9,7 +9,7 @@
 #   MUSL    a C library built by musl.sh (its PREFIX). When set, the
 #           programs that need one are built too, each joined with the
 #           library by link.py: hello, signals, jump, spawn, fork, fault,
-#           alarm, echo, and tests, which runs the others.
+#           threads, alarm, echo, and tests, which runs the others.
 #   LINUX   a Linux source tree. When set, OUT/initramfs.cpio is written with
 #           the tree's own scripts/gen_init_cpio.c: /dev/console, /init and,
 #           next to the small init, the programs with a C library; the
@@ -42,7 +42,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 OUT=$(cd "$1" && pwd)
 INIT=${INIT:-init}
-PROGRAMS="hello signals jump spawn fork fault alarm echo tests"
+PROGRAMS="hello signals jump spawn fork fault threads alarm echo tests"
 
 # The kernel's own three -f flags, so that user code is the same C dialect, and a
 # long double that is a double, as in the C library (musl.sh). With -fmath-errno

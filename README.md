@@ -108,8 +108,8 @@ Works today:
 
 Does not work yet:
 
-- In user space: threads and memory shared between processes. What runs is in
-  [user space](docs/design/user-space.md): programs with musl, signals,
+- In user space: memory shared between processes. What runs is in
+  [user space](docs/design/user-space.md): programs with musl, threads, signals,
   `setjmp`, `fork`, `vfork` and `execve`, two shells of busybox, and a
   compiler.
 - Speed. TinyCC, a real program, takes 10 to 11 times as long here as
@@ -271,7 +271,7 @@ BusyBox v1.38.0 (...) hush - the humble shell
 / # 1             4             cpuinfo       kmsg          sys
 ...
 / # tests: /bin/sh exited with 0
-tests: 12 programs, 0 failed
+tests: 13 programs, 0 failed
 Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 [pharo] stopped: LPMachineError: task 1: LPKernelPanic: Attempted to kill init! exitcode=0x00000000
@@ -280,7 +280,7 @@ Kernel panic - not syncing: Attempted to kill init! exitcode=0x00000000
 
 found:   Linux version
 ...
-found:   tests: 12 programs, 0 failed
+found:   tests: 13 programs, 0 failed
 ```
 
 The lines that start with `init:` are printed by a program: the small
@@ -314,7 +314,7 @@ To type into a shell yourself, start the kernel from a terminal with
 | [linux-pharo/linux](https://github.com/linux-pharo/linux) | Fork of [torvalds/linux](https://github.com/torvalds/linux) with `arch/pharo`, on its branch `pharo-7.4`. GPL-2.0 | Tasks, interrupts, the clock, the console, system calls, signals, processes with `fork`, a network device |
 | [linux-pharo/llvm2pharo](https://github.com/linux-pharo/llvm2pharo) | The translator from LLVM IR to Pharo methods. MIT | Translates the whole kernel and the programs that run on it |
 | [linux-pharo/pharo-vm](https://github.com/linux-pharo/pharo-vm) | Fork of [pharo-project/pharo-vm](https://github.com/pharo-project/pharo-vm). The changes are on its branch [`linux-pharo`](https://github.com/linux-pharo/pharo-vm/tree/linux-pharo), rebased onto upstream. MIT | Eleven commits; built VMs are in its releases |
-| [linux-pharo/musl-pharo](https://github.com/linux-pharo/musl-pharo) | The C library musl with a port to this machine, on its branch `pharo`. MIT | Programs with `printf`, signals, `setjmp`, `fork`; no threads |
+| [linux-pharo/musl-pharo](https://github.com/linux-pharo/musl-pharo) | The C library musl with a port to this machine, on its branch `pharo`. MIT | Programs with `printf`, signals, `setjmp`, `fork`, POSIX threads |
 | [linux-pharo/mininet-pharo](https://github.com/linux-pharo/mininet-pharo) | A switch and small networks in a Pharo image. Needs no Linux. MIT | Used by [tools/network](tools/network) |
 | [linux-pharo/gns3-pharo](https://github.com/linux-pharo/gns3-pharo) | Networks as projects, with cables that lead to QEMU. MIT | Used by [tools/network](tools/network) |
 | [linux-pharo/p4-pharo](https://github.com/linux-pharo/p4-pharo) | P4 programs as Pharo classes, for the switch. MIT | Not fetched by `build.sh` |

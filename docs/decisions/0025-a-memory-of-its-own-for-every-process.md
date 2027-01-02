@@ -337,8 +337,7 @@ in the image; nothing else depends on them yet.
   what is expensive. 32 MiB in pieces of 64 KiB took 0.1 s, and TinyCC
   compiles a kernel no slower than before; a compiler that needs hundreds
   of megabytes was not tried.
-- `fork` in a process with several threads (there are no threads yet),
-  and from a signal handler (the copy maps the task as well as the
+- `fork` from a signal handler (the copy maps the task as well as the
   instance, and was not tried).
 - A child that finds no memory gets `ENOMEM` from `fork` and a null
   pointer from `malloc`, tried under the kernel with a limit set by hand.

@@ -5,7 +5,7 @@ I am a user program of the Linux that runs in this image. The C functions of one
 - stackPointer: the top of this thread's own C stack, a range the kernel chose.
 - functionTable: the selectors of this program's functions. A function pointer of a user program is a number in this table, not in the kernel's.
 - kernel: what answers system calls. The kernel machine, or an LPFakeKernel.
-- threadPointer: the value the C library keeps per thread (its thread control block).
+- threadPointer (from L2PMachine): the value the C library keeps per thread, the address of its thread control block. The thread's own variables (_Thread_local) lie right below it.
 - jumps: what __pharo_setjmp remembered, by the address of the C library's buffer.
 
 - dataBase (from L2PMachine): how far this process's variables are from where the program was laid out. The methods of a program hold no address of a variable: they add dataBase to the address the variable was laid out at. One class therefore serves every process that runs the program, wherever the kernel put its variables, and what the JIT made of the methods serves them all.
@@ -15,6 +15,8 @@ My class side is what a loader needs. translate: makes the class, once for a pro
 	programClass := LPUserProgram translate: (L2PBitcodeReader readFile: 'init').
 	base := programClass placeDataIn: memory at: 16r20000.
 	(programClass on: kernel memory: memory stackPointer: sp dataBase: base) start
+
+Another thread of the process is another instance, made by the first (threadIn:stackPointer:). It shares the memory, the variables and the functions, and has a stack, a threadPointer and jumps of its own. Its first message is startThread in place of start.
 
 What a program asks of the machine it declares as C functions without a body:
 
@@ -39,7 +41,6 @@ Class {
 	#superclass : 'L2PMachine',
 	#instVars : [
 		'kernel',
-		'threadPointer',
 		'jumps'
 	],
 	#category : 'LinuxPharo-User',
@@ -85,16 +86,18 @@ LPUserProgram class >> translator [
 
 { #category : 'jumps' }
 LPUserProgram >> callsBelow: aContext [
-	"The contexts of my program's calls from aContext down to the one that called _start,
-	which is last."
+	"The contexts of my program's calls from aContext down to the one that called _start, or
+	the first function of a thread, which is last."
 
-	| contexts context bottom |
-	bottom := LPUserProgram >> #start.
+	| contexts context bottoms |
+	bottoms := {
+		           (LPUserProgram >> #start).
+		           (LPUserProgram >> #startThread) }.
 	contexts := OrderedCollection new.
 	context := aContext.
 	[
 	contexts add: context.
-	context method == bottom ] whileFalse: [ context := context sender ].
+	bottoms identityIncludes: context method ] whileFalse: [ context := context sender ].
 	^ contexts
 ]
 
@@ -134,8 +137,8 @@ LPUserProgram >> failedInUserCode: anError [
 	failed is done again, and its value is what the program's function goes on with: a
 	handler can have made it possible, by mapping memory for instance, which may have put
 	another ByteArray in the place of my memory. What is done again is kept without a
-	context and without the memory: a fork in the handler copies this call, and the
-	child's has to be done in the child's memory."
+	context and without the memory, for which I stand among the arguments: a fork in the
+	handler copies this call, and the child's has to be done in the child's memory."
 
 	| failed receiver selector arguments function saved fault |
 	failed := self failedSendBelow: anError signalContext.
@@ -144,6 +147,10 @@ LPUserProgram >> failedInUserCode: anError [
 	arguments := failed arguments.
 	fault := self faultOf: anError from: receiver selector: selector arguments: arguments.
 	receiver == memory ifTrue: [ receiver := nil ].
+	arguments := arguments collect: [ :each |
+		             each == memory
+			             ifTrue: [ self ]
+			             ifFalse: [ each ] ].
 	function := failed.
 	[ self isMyFunction: function ] whileFalse: [ function := function sender ].
 	failed := nil.
@@ -153,7 +160,10 @@ LPUserProgram >> failedInUserCode: anError [
 	self tellKernel: fault.
 	stackPointer := saved.
 	kernel userCode: self.
-	^ (receiver ifNil: [ memory ]) perform: selector withArguments: arguments
+	^ (receiver ifNil: [ memory ]) perform: selector withArguments: (arguments collect: [ :each |
+			   each == self
+				   ifTrue: [ memory ]
+				   ifFalse: [ each ] ])
 ]
 
 { #category : 'errors' }
@@ -287,19 +297,59 @@ LPUserProgram >> fn___pharo_syscall: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5
 ]
 
 { #category : 'system calls' }
+LPUserProgram >> fn___pharo_syscall_cp: anAddress _: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5 [
+	"long __pharo_syscall_cp(int *state, long nr, long a0, long a1, long a2, long a3, long a4, long a5)
+
+	A system call that is a cancellation point of the C library. The word at anAddress is 1
+	while the call may be made, and made again after a signal. A signal handler that cancels
+	the thread writes another value, and the call then ends with EINTR. When the kernel has
+	given a result that stands, the word becomes 0 before a handler can look at it: what the
+	call has done, such as bytes read, must reach the caller. Else as __pharo_syscall.
+
+	The word is read once before the kernel is entered, where a wrong address is an error of
+	the program like any other."
+
+	| saved result |
+	memory uint32AtOffset: anAddress.
+	saved := stackPointer.
+	kernel userCode: nil.
+	result := 16rFFFFFE00.
+	[
+	(memory uint32AtOffset: anAddress) = 1
+		ifTrue: [
+			result := kernel fn_pharo_syscall: saved _: aNumber _: a0 _: a1 _: a2 _: a3 _: a4 _: a5.
+			(result = 16rFFFFFFFC or: [ result = 16rFFFFFE00 or: [ result = 16rFFFFFDFF ] ])
+				ifFalse: [ memory uint32AtOffset: anAddress put: 0 ].
+			stackPointer := saved.
+			self runSignalHandlers.
+			stackPointer := saved ]
+		ifFalse: [ result := 16rFFFFFFFC ].
+	result = 16rFFFFFE00 or: [ result = 16rFFFFFDFF ] ] whileTrue.
+	kernel userCode: self.
+	^ result
+]
+
+{ #category : 'system calls' }
 LPUserProgram >> interruptedInUserCode [
 	"Sent by the kernel machine on top of whatever my program was doing, when an interrupt
 	is pending and the program is not in a system call. The kernel takes the interrupt
 	(pharo_user_interrupt() of arch/pharo), may let another task run in between, and may
 	have signals for me on the way back. The machine has cleared the mark of user code and
-	sets it again when this returns."
+	sets it again when this returns.
 
-	| saved |
+	By then my memory may be another ByteArray: another thread, or a handler, has mapped
+	memory and the old one was too small; or a handler has forked and this is the child's
+	copy. What was interrupted may have the old one on its stack, for a store whose value it
+	was computing for instance."
+
+	| saved before |
 	saved := stackPointer.
+	before := memory.
 	kernel fn_pharo_user_interrupt: (saved bitAnd: 16rFFFFFFFF).
 	stackPointer := saved.
 	self runSignalHandlers.
-	stackPointer := saved
+	stackPointer := saved.
+	memory == before ifFalse: [ self replaceMemory: before below: thisContext sender ]
 ]
 
 { #category : 'errors' }
@@ -337,6 +387,23 @@ LPUserProgram >> memory: aByteArray [
 	or a larger one with the same contents (LPUserMemory)."
 
 	memory := aByteArray
+]
+
+{ #category : 'system calls' }
+LPUserProgram >> replaceMemory: aByteArray below: aContext [
+	"aByteArray was my memory when the code below aContext was interrupted. Put my memory
+	of now in its place in every context from there down to my program's function. The
+	functions below that one wait for the values of their calls, and a call is never made
+	with the memory on the stack (L2PStackPlan)."
+
+	| context |
+	context := aContext.
+	[ context isNil ] whileFalse: [
+		context receiver == aByteArray ifTrue: [ context receiver: memory ].
+		1 to: context stackPtr do: [ :index |
+			(context at: index) == aByteArray ifTrue: [ context at: index put: memory ] ].
+		(self isMyFunction: context) ifTrue: [ ^ self ].
+		context := context sender ]
 ]
 
 { #category : 'system calls' }
@@ -383,6 +450,15 @@ LPUserProgram >> setKernel: aKernel memory: aByteArray stackPointer: anAddress d
 	functionTable := self class functionSelectors
 ]
 
+{ #category : 'initialization' }
+LPUserProgram >> setMemory: aByteArray stackPointer: anAddress [
+	"I am a copy of another thread and become one that has not run yet."
+
+	memory := aByteArray.
+	stackPointer := anAddress.
+	jumps := Dictionary new
+]
+
 { #category : 'errors' }
 LPUserProgram >> tellKernel: aFault [
 	"The program did what faultOf:from:selector:arguments: says. Comes back only when the
@@ -403,4 +479,41 @@ LPUserProgram >> start [
 
 	kernel userCode: self.
 	^ self perform: (self class selectorOf: '_start') with: stackPointer
+]
+
+{ #category : 'running' }
+LPUserProgram >> startThread [
+	"The task of a clone with a stack of its own starts here, on its way out of the system
+	call. The word at the stack pointer is the number of a function, which gets the stack
+	pointer as its argument, like _start; the C library's __clone puts it there. The
+	function does not return: the thread ends with the exit system call.
+
+	Signals may be waiting already; their handlers run first. Until the function is called
+	the task counts as running the kernel's code, where an error would stop the machine, so
+	what the program passed is checked."
+
+	| top selector |
+	top := stackPointer.
+	self runSignalHandlers.
+	stackPointer := top.
+	[
+	selector := (top between: 4096 and: memory size - 4)
+		            ifTrue: [ functionTable at: (memory uint32AtOffset: top) ifAbsent: [ nil ] ]
+		            ifFalse: [ nil ].
+	selector isNil or: [ selector numArgs ~= 1 ] ] whileTrue: [
+		self tellKernel: {
+				0.
+				top }.
+		stackPointer := top ].
+	kernel userCode: self.
+	^ self perform: selector with: top
+]
+
+{ #category : 'instance creation' }
+LPUserProgram >> threadIn: aByteArray stackPointer: anAddress [
+	"Another thread of my program: in aByteArray, which is my memory or a copy of it, and on
+	a stack of its own, whose top is anAddress. It has my threadPointer until it gets one of
+	its own."
+
+	^ self copy setMemory: aByteArray stackPointer: anAddress
 ]
