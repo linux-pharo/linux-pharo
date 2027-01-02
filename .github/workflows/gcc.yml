@@ -48,6 +48,10 @@ jobs:
       - name: Build cc1 for the Pharo machine
         run: tools/gcc/build.sh inside
 
+      - name: Build as, ld and ar for it
+        if: always()
+        run: tools/gcc/build.sh tools
+
       - name: Translate it and count
         run: tools/gcc/build.sh count
 
@@ -58,6 +62,9 @@ jobs:
           name: gcc-cc1
           path: |
             work/gcc/cc1
+            work/gcc/as
+            work/gcc/ld
+            work/gcc/ar
             work/gcc/count.txt
             work/gcc/functions.tsv
             work/gcc/logs

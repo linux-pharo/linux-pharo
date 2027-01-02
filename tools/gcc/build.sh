@@ -2,7 +2,8 @@
 # GCC, the compiler that builds a current Linux kernel, as a program for the
 # Linux that runs in a Pharo image.
 #
-#   tools/gcc/build.sh [fetch|outside|inside|count|all]     (default: all)
+#   tools/gcc/build.sh [fetch|outside|inside|tools|count|all]
+#                                                           (default: all)
 #
 #   fetch    get what versions.lock in this directory names, check it, unpack
 #   outside  build the assembler, the linker and the compiler for this
@@ -10,6 +11,7 @@
 #            inside are compared with
 #   inside   build cc1, the compiler proper, as it was released, to LLVM
 #            bitcode for the Pharo machine, with the same options
+#   tools    the same for as, ld and ar of binutils
 #   count    translate that cc1 without running it: how large its functions
 #            are, how many values they keep outside the method's own
 #            temporaries, what of it cannot be translated
@@ -112,7 +114,8 @@ outside() {
 	"$TARGET-gcc" --version | head -n 1
 }
 
-inside() {
+# The compiler for the Pharo machine, and how a configure script is told of it.
+compiler_for_the_machine() {
 	[ -x "$OUT/outside/bin/$TARGET-as" ] || stop "no assembler in $OUT/outside: run '$0 outside' first"
 	SIDE=inside BUILD=$OUT/inside/build PREFIX=$OUT/inside
 	mkdir -p "$BUILD"
@@ -121,11 +124,17 @@ inside() {
 	CLANG=clang
 	export LIBC CXX_HEADERS CLANG
 	[ -e "$CXX_HEADERS/algorithm" ] || stop "no headers of libc++ in $CXX_HEADERS"
-	"$TOP/tools/user/musl.sh" "$WORK/musl-pharo" "$LIBC" > /dev/null
-	"$HERE/cc" -O2 -c "$HERE/c++/runtime.c" -o "$OUT/inside/runtime.o"
-	"$HERE/cc" -O2 -c "$HERE/qsort.c" -o "$OUT/inside/qsort.o"
+	if [ ! -e "$OUT/inside/qsort.o" ]; then
+		"$TOP/tools/user/musl.sh" "$WORK/musl-pharo" "$LIBC" > /dev/null
+		"$HERE/cc" -O2 -c "$HERE/c++/runtime.c" -o "$OUT/inside/runtime.o"
+		"$HERE/cc" -O2 -c "$HERE/qsort.c" -o "$OUT/inside/qsort.o"
+	fi
 	RUNTIME="$OUT/inside/runtime.o $OUT/inside/qsort.o"
 	export RUNTIME
+}
+
+inside() {
+	compiler_for_the_machine
 	flags=${INSIDE_FLAGS:--O2}
 	set -- CC="$HERE/cc" CXX="$HERE/cc as-c++" AR=llvm-ar RANLIB=llvm-ranlib NM=llvm-nm \
 		CC_FOR_BUILD=cc CXX_FOR_BUILD=c++ CFLAGS="$flags -w" CXXFLAGS="$flags -w"
@@ -145,6 +154,20 @@ inside() {
 	ls -l "$OUT/cc1"
 }
 
+tools() {
+	compiler_for_the_machine
+	flags=${INSIDE_FLAGS:--O2}
+	configure binutils binutils --host=wasm32-unknown-none CC="$HERE/cc" CXX="$HERE/cc as-c++" AR=llvm-ar \
+		RANLIB=llvm-ranlib NM=llvm-nm CC_FOR_BUILD=cc CXX_FOR_BUILD=c++ CFLAGS="$flags -w" CXXFLAGS="$flags -w" \
+		--target="$TARGET" --prefix=/usr --disable-nls --disable-werror --disable-gdb --disable-gprof \
+		--disable-gprofng --disable-shared --disable-plugins --disable-libctf --without-zstd
+	logged inside-binutils make -C "$BUILD/binutils" -j"$JOBS" all-gas all-ld all-binutils MAKEINFO=true
+	cp "$BUILD/binutils/gas/as-new" "$OUT/as"
+	cp "$BUILD/binutils/ld/ld-new" "$OUT/ld"
+	cp "$BUILD/binutils/binutils/ar" "$OUT/ar"
+	ls -l "$OUT/as" "$OUT/ld" "$OUT/ar"
+}
+
 count() {
 	[ -e "$OUT/cc1" ] || stop "no cc1 in $OUT: run '$0 inside' first"
 	LLVM2PHARO=${LLVM2PHARO:-$WORK/llvm2pharo}
@@ -157,7 +180,7 @@ count() {
 }
 
 case "${1:-all}" in
-	fetch | outside | inside | count) $1 ;;
-	all) fetch; outside; inside; count ;;
+	fetch | outside | inside | tools | count) $1 ;;
+	all) fetch; outside; inside; tools; count ;;
 	*) sed -n '2,/^set -eu/{/^set -eu/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2 ;;
 esac
