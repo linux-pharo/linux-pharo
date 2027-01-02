@@ -82,6 +82,7 @@ def compile_(number, name, command):
             commands.append(f'/bin/as {arguments(f"{number}.as", words)}')
         else:
             sys.exit(f'{name}: what is {tool}?')
+    commands.append(f'send /linux/{name}')
     made.add(name)
 
 
@@ -96,9 +97,7 @@ for number, (name, (command, files)) in enumerate(sorted(objects.items())):
     if source.suffix == '.S':
         for binary in re.findall(r'\.incbin\s+\\?"([^"\\]+)', source.read_text(errors='replace')):
             needed.add(binary)
-if only:
-    commands += [f'send /linux/{name}' for name in only]
-else:
+if not only:
     link = (kernel / 'link.sh').read_text().split('\n')
     for number, line in enumerate(each for each in link if each.strip()):
         words = shlex.split(line)

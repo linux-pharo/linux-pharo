@@ -3,7 +3,7 @@
 
     tools/tinycc/receive.py LOG OUT
 
-Writes each file to the directory OUT under the last part of its name, and says how
+Writes each file to the directory OUT under its own path, and says how
 many bytes it has. Ends with 1 when a file is not whole.
 """
 import base64
@@ -23,7 +23,9 @@ def main():
         elif end := re.fullmatch(r'build: end (\S+), (\d+) bytes', line):
             data = b''.join(base64.b64decode(each) for each in lines)
             whole = end[1] == name and len(data) == int(end[2])
-            (out / pathlib.PurePosixPath(end[1]).name).write_bytes(data)
+            path = out / end[1].lstrip('/')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
             print(f'{end[1]}: {len(data)} bytes' + ('' if whole else f', NOT the {end[2]} that were sent'))
             bad += not whole
             name = None
