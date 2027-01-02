@@ -45,9 +45,13 @@ pipes and commands in the background
 ([decision 0025](docs/decisions/0025-a-memory-of-its-own-for-every-process.md)).
 TinyCC, unchanged, runs there too and compiles a whole Linux 2.4.26 in half
 a minute, the same bytes as outside; the result starts on an emulated PC
-([tools/tinycc](tools/tinycc)). There is no computing with floating point,
-no memory shared between processes and no disk yet, and it is slow. The
-project started on 2026-12-31.
+([tools/tinycc](tools/tinycc)). So does mruby 3.3.0, unchanged and built
+without floating point: blocks, exceptions, its garbage collector and
+`mirb` print what they print outside ([tools/user](tools/user/README.md#mruby)).
+A machine reaches the Internet, and is reached, through a gateway written in
+Pharo ([network](docs/design/network.md#out-to-the-internet-and-in)). There is
+no computing with floating point, no memory shared between processes and no
+disk yet, and it is slow. The project started on 2026-12-31.
 
 Works today:
 
