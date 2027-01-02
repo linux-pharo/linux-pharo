@@ -60,7 +60,9 @@ jobs:
 
       - name: Build the kernel and busybox with the network, and answer docker
         run: |
-          LINUX_PHARO_NETWORK=1 tools/machines/serve.sh > serve.log 2>&1 &
+          # Only the x86_64 machines have a /dev/kvm.
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; export LINUX_PHARO_KVM=1; fi
+          LINUX_PHARO_NETWORK=1 LINUX_PHARO_VOLUMES=/tmp tools/machines/serve.sh > serve.log 2>&1 &
           for i in $(seq 900); do
             grep -q '^\[serve\] DOCKER_HOST' serve.log && exit 0
             kill -0 $! || break
@@ -71,6 +73,14 @@ jobs:
 
       - name: The same commands against Docker and against the image
         run: PORTS=1 OUT=$PWD/compare checks/docker/compare.sh tcp://127.0.0.1:2375
+
+      - name: Docker in a machine
+        if: success() || failure()
+        run: checks/docker/inside.sh tcp://127.0.0.1:2375
+
+      - name: A guest on the real CPU in a container
+        if: (success() || failure()) && runner.arch == 'X64'
+        run: checks/docker/kvm.sh tcp://127.0.0.1:2375
 
       - name: A machine behind the gateway
         # Also after a difference above.
@@ -85,7 +95,7 @@ jobs:
           path: |
             compare
             serve.log
-            work/machines-net/*.log
+            work/machines-net*/*.log
           if-no-files-found: ignore
 
   hundred:

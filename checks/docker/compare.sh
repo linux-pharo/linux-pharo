@@ -10,11 +10,15 @@
 # daemon when it is not there. Only containers whose names begin with lp- are
 # made and removed.
 #
+# The server has to share the directory for temporary files, in which the steps
+# make the volumes (LINUX_PHARO_VOLUMES=/tmp).
+#
 #   OUT     where real.txt and ours.txt are written (default: a new directory)
 #   PORTS   1 to compare a published port too, with curl
 #
 # Exit status: 0 when the two are the same.
 set -eu
+export TMPDIR=${TMPDIR:-/tmp}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ours=${1:?usage: compare.sh DOCKER_HOST-of-the-server}
 OUT=${OUT:-$(mktemp -d)}
@@ -23,13 +27,16 @@ OUT=$(cd "$OUT" && pwd)
 
 # Ids and times differ from one run to the next, and from one daemon to the
 # other. Docker before 29 calls a running container that rm refuses "/name",
-# and ends the reason why exec could not start a command with ": unknown".
+# and ends the reason why a command could not be started with ": unknown";
+# Docker 29 says more about where it went wrong.
 normalize() {
 	sed -E \
 		-e 's/[0-9a-f]{64}/ID/g' \
 		-e 's/\b[0-9a-f]{12}\b/ID/g' \
 		-e 's#(cannot remove container )"/#\1"#' \
-		-e 's/^(.*OCI runtime exec failed.*): unknown/\1/' \
+		-e 's/^(.*OCI runtime (exec|create) failed.*): unknown/\1/' \
+		-e 's/error during container init: //' \
+		-e "s#$TMPDIR/tmp\.[A-Za-z0-9]+#WORK#g" \
 		-e 's/(Less than a second|About a minute|About an hour|[0-9]+ (seconds?|minutes|hours))/TIME/g'
 }
 

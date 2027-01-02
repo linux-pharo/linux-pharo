@@ -10,7 +10,7 @@ Metacello new
 | out suite result |
 out := Stdio stdout.
 suite := TestSuite new.
-#( #LPHypervisorTest #LPDockerServerTest ) do: [ :name | suite addTests: (Smalltalk at: name) suite tests ].
+#( #LPHypervisorTest #LPFileServerTest #LPDockerServerTest ) do: [ :name | suite addTests: (Smalltalk at: name) suite tests ].
 result := suite run.
 out nextPutAll: result printString; lf; flush.
 (result failures asArray , result errors asArray) do: [ :each |

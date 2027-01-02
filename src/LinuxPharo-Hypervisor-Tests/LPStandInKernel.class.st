@@ -11,7 +11,8 @@ Class {
 	#instVars : [
 		'unread',
 		'programs',
-		'program'
+		'program',
+		'command'
 	],
 	#category : 'LinuxPharo-Hypervisor-Tests',
 	#package : 'LinuxPharo-Hypervisor-Tests'
@@ -78,7 +79,19 @@ LPStandInKernel >> endProgram: aStatus [
 	programs removeKey: number.
 	program := nil.
 	self send: $X for: number contents: (ByteArray with: aStatus).
-	number = 1 ifTrue: [ self endFirstProgram: aStatus ]
+	number = command ifTrue: [ self endFirstProgram: aStatus ]
+]
+
+{ #category : 'agent' }
+LPStandInKernel >> listen: aNumber [
+	"At the socket of Docker. A client comes at once, asks one thing, and sends no more. What it
+	gets I write as the output of the command, which has the next number."
+
+	self send: $S for: aNumber contents: #[  ].
+	self send: $N for: 32769 contents: (ByteArray with: aNumber with: 0).
+	programs at: 32769 put: 'client'.
+	self send: $O for: 32769 contents: ('GET /_ping HTTP/1.1' , String crlf , 'Connection: close' , String crlf , String crlf) asByteArray.
+	self send: $Z for: 32769 contents: #[  ]
 ]
 
 { #category : 'shell' }
@@ -123,7 +136,11 @@ LPStandInKernel >> program: aNumber hears: aCharacter contents: someBytes [
 		^ self endProgram: 0 ].
 	aCharacter = $I ifTrue: [
 		self send: $A for: program contents: ((ByteArray new: 4) unsignedLongAt: 1 put: someBytes size bigEndian: false; yourself).
+		word = 'client' ifTrue: [
+			program := command.
+			self write: someBytes asString ].
 		word = 'cat' ifTrue: [ someBytes isEmpty ifTrue: [ ^ self endProgram: 0 ] ifFalse: [ self write: someBytes asString ] ].
+		(word = 'sleepy' and: [ someBytes isEmpty ]) ifTrue: [ ^ self endProgram: 0 ].
 		word = 'step' ifTrue: [
 			self write: 'two' , String lf.
 			^ self endProgram: 0 ] ].
@@ -161,12 +178,16 @@ LPStandInKernel >> readMore [
 LPStandInKernel >> run: someBytes as: aNumber [
 
 	| words count |
-	words := ((someBytes allButFirst: 8) asString allButLast splitOn: (Character value: 0)) asArray.
-	count := someBytes unsignedShortAt: 7 bigEndian: false.
+	"The directory and the user, then the words and the environment"
+	words := ((someBytes allButFirst: 10) asString allButLast splitOn: (Character value: 0)) asArray allButFirst.
+	count := someBytes unsignedShortAt: 9 bigEndian: false.
+	((someBytes at: 3) = 0 and: [ command isNil ]) ifTrue: [ command := aNumber ].
 	words second = 'missing' ifTrue: [
 		self send: $F for: aNumber contents: ({ $x asInteger. 2 } as: ByteArray).
-		aNumber = 1 ifTrue: [ self endFirstProgram: 127 ].
+		aNumber = command ifTrue: [ self endFirstProgram: 127 ].
 		^ self ].
+	self send: $S for: aNumber contents: #[  ].
+	(someBytes at: 3) > 0 ifTrue: [ ^ self task: (someBytes at: 3) asCharacter with: words allButFirst as: aNumber ].
 	programs at: aNumber put: words second.
 	program := aNumber.
 	words second = 'env'
@@ -194,9 +215,35 @@ LPStandInKernel >> serve [
 	[
 	| frame |
 	frame := self readFrame.
+	frame first = $L ifTrue: [ self listen: frame second ].
 	frame first = $R
 		ifTrue: [ self run: frame third as: frame second ]
 		ifFalse: [ self program: frame second hears: frame first contents: frame third ] ] repeat
+]
+
+{ #category : 'agent' }
+LPStandInKernel >> task: aCharacter with: words as: aNumber [
+	"Of the tasks of the agent: what a file is, where /nowhere is not there; the usage of the
+	machine; to pack (the archive is 'packed') and to unpack (nothing, when the input ends); to
+	mount, which goes on."
+
+	programs at: aNumber put: (aCharacter = $x ifTrue: [ 'sleepy' ] ifFalse: [ 'task' ]).
+	program := aNumber.
+	aCharacter = $s ifTrue: [
+		words first = '/nowhere' ifTrue: [ ^ self endProgram: 1 ].
+		self write: '16877 4096 1000000000 ' ].
+	aCharacter = $t ifTrue: [ self write: 'packed' ].
+	aCharacter = $u ifTrue: [
+		self write: 'processes 2
+cpu  1 0 2 50 0 0 0
+MemTotal: 1000 kB
+MemAvailable: 900 kB
+' ].
+	aCharacter = $v ifTrue: [
+		self send: $E for: program contents: #[ 48 10 ].
+		^ program := nil ].
+	aCharacter = $x ifTrue: [ ^ program := nil ].
+	self endProgram: 0
 ]
 
 { #category : 'shell' }

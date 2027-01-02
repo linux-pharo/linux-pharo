@@ -34,7 +34,9 @@ docker rm -f one
 `many.sh` builds, with a shell. `LINUX_PHARO_NETWORK=1 tools/machines/serve.sh`
 builds a kernel with the network instead, and every machine is then behind a
 gateway of mininet-pharo: `docker run -p 127.0.0.1:8080:80` publishes a port,
-and the machines reach the Internet.
+and the machines reach the Internet. `LINUX_PHARO_VOLUMES=$HOME/project`
+allows `docker run -v $HOME/project:/src`, and on x86_64 `LINUX_PHARO_KVM=1`
+allows `docker run --device /dev/kvm`.
 
 ## In Pharo
 
@@ -63,7 +65,9 @@ guest remove.
 | `environment:`, `hostname:`, `nameServer:` | Variables of every program, as `NAME=VALUE`; the name of the machine, also in `HOSTNAME`; `/etc/resolv.conf` |
 | `process`, `newProcess:` | The command as an `LPGuestProcess`; another program to run next to it |
 | `network:`, `address:`, `gateway:` | A switch, and the address in it |
-| `start` | Boot a new machine and return |
+| `addVolume:` | A directory or a file of the host (`LPGuestVolume`), or a Unix socket that the image answers (`LPGuestSocket`) |
+| `memoryLimit:`, `kvm:` | How much memory its programs may have together; a `/dev/kvm` |
+| `start`, `waitStarted` | Boot a new machine and return; wait until the command runs, or for why it does not |
 | `wait`, `waitTimeoutSeconds:` | Until it has ended; the exit code |
 | `type:` | Type on the console, or to the command |
 | `console` | All that was written: `contents`, `position`, `contentsFrom:`, `waitFor:after:timeoutSeconds:` |
@@ -76,7 +80,7 @@ guest remove.
 
 | `LPGuestProcess` | |
 |---|---|
-| `terminal:`, `takesInput:`, `directory:`, `environment:` | How it runs; before the start |
+| `terminal:`, `takesInput:`, `directory:`, `user:`, `environment:` | How it runs; before the start |
 | `start`, `wait`, `waitTimeoutSeconds:`, `exitCode`, `failure` | As for a guest; `failure` says why it could not be started |
 | `type:`, `closeInput` | Its input, and the end of it |
 | `rows:columns:` | The size of its terminal, also while it runs |
@@ -152,10 +156,46 @@ one, as in a container. So the kernel does what Docker's users know:
 Input goes to a program only as far as it reads: the agent holds 16 KiB for
 each, and the rest waits in the image. Output is never held back.
 
+The agent also does a few things itself, as a *task* in a process of its own
+(`tools/machines/tasks.c`): mount a volume, pack and unpack the archives of
+`docker cp`, and say what a file is and what the machine uses. And it sets the
+clock, which the kernel would begin in 1970.
+
 Without a command the kernel runs the `/init` of the initramfs, there is no
 agent, and `stop` types `exit` on the console, which ends a shell that is the
 first program; a shell that is busy does not read it. `stopRequest:` sets
 another line.
+
+## Files of the host
+
+`docker run -v` and `--mount type=bind` give a container a directory or a
+file of this computer. The kernel of the guest speaks 9P with an
+`LPFileServer` in the image, which makes the system calls in a thread of the
+host; what either side writes, the other sees at its next look. Only what is
+in a directory that the server was told of can be given
+(`LINUX_PHARO_VOLUMES`, `volumeRoots:`). Why, and why this way, is in
+[decision 0031](../decisions/0031-directories-of-the-host-over-9p.md).
+
+`docker cp` works while the container runs.
+
+## Docker in a machine
+
+`-v /var/run/docker.sock:/var/run/docker.sock` gives a container the socket of
+Docker, and it is this server that answers there. The agent listens at the
+path and carries each connection to the image in frames (`LPGuestSocket`,
+`LPGuestStream`). The real `docker` command cannot run in a machine, because it
+is written in Go; `tools/machines/docker.c` is a small one in C, which the
+image `busybox` has in `/bin`, with `run`, `exec`, `ps`, `logs`, `images`,
+`start`, `stop`, `restart`, `kill`, `rm` and `version`:
+
+```sh
+docker run -it -v /var/run/docker.sock:/var/run/docker.sock busybox sh
+/ # docker run --rm busybox echo hi
+hi
+```
+
+What it starts is a machine next to the one that it is typed in, not inside
+of it. `checks/docker/inside.sh` checks it.
 
 ## Sharing the processor
 
@@ -181,12 +221,16 @@ request with an `Origin` header (a web page):
 | Request | `docker` |
 |---|---|
 | `GET`, `HEAD /_ping`, `GET /version`, `/info` | every command, `version` |
-| `GET /containers/json` | `ps`, `ps -a`, `ps -f name=` |
+| `GET /containers/json` | `ps`, with `-a`, `-n`, `-l` and the filters `name`, `id`, `status`, `exited`, `ancestor`, `before`, `since`, `volume` |
+| `GET /images/json` | `images` |
+| `GET /events` | `events`, `stats` without a name |
 | `GET /containers/{id}/json` | `inspect`, and `logs`, `port` |
-| `POST /containers/create` | `create`, `run`, with `--name`, `--rm`, `-i`, `-t`, `-e`, `-w`, `-p`, `--hostname`, `--stop-timeout` |
-| `POST /containers/{id}/start`, `stop`, `kill`, `wait` | `start`, `stop`, `kill`, `wait` |
+| `POST /containers/create` | `create`, `run`, with `--name`, `--rm`, `-i`, `-t`, `-e`, `-u`, `-w`, `-v`, `--mount`, `-m`, `-p`, `--device /dev/kvm`, `--hostname`, `--stop-timeout` |
+| `POST /containers/{id}/start`, `stop`, `restart`, `kill`, `wait` | `start`, `stop`, `restart`, `kill`, `wait` |
 | `POST /containers/{id}/attach`, `resize` | `run`, `start -a` and `attach` in the foreground, and the size of the window |
-| `POST /containers/{id}/exec`, `/exec/{id}/start`, `resize`, `GET /exec/{id}/json` | `exec`, with `-i`, `-t`, `-d`, `-e`, `-w` |
+| `POST /containers/{id}/exec`, `/exec/{id}/start`, `resize`, `GET /exec/{id}/json` | `exec`, with `-i`, `-t`, `-d`, `-e`, `-u`, `-w` |
+| `HEAD`, `GET`, `PUT /containers/{id}/archive` | `cp` |
+| `GET /containers/{id}/stats` | `stats` |
 | `GET /containers/{id}/logs` | `logs`, `logs -f`, `--tail` |
 | `DELETE /containers/{id}` | `rm`, `rm -f`, `--rm` |
 
@@ -195,15 +239,16 @@ command (`addImage:initrd:command:`).
 
 How it differs from Docker:
 
-- A command that cannot be started ends the container with 127 or 126 and the
-  reason in its error output; Docker refuses to start it. `exec -d` does not
-  say that it failed.
+- The files of a container are in the memory of its machine. They are gone when
+  it ends, so `restart` and a second `start` begin with those of the image,
+  and `cp` needs a container that runs.
+- `-m` limits the memory that programs ask for, and one that asks for more is
+  told that there is none; nothing is killed. Files are not counted.
 - `-p` listens on 127.0.0.1 unless the request names an address, and publishes
   TCP only.
-- Volumes and resource limits are ignored, and the `docker` command says so in
-  a warning. Every program runs as root, and `exec -u` with another user is
-  refused. `pull` and images from a registry are not there, and what else the
-  server does not read of a request is ignored without a word.
+- Named volumes, limits other than of the memory, restart policies and other
+  devices are not there. `pull` and images from a registry are not either, and
+  what else the server does not read of a request is ignored without a word.
 
 Ctrl-P Ctrl-Q detaches from a terminal. Over TCP the `docker` command (29.10)
 does not end then, and not with Docker's own daemon behind a TCP forwarder
@@ -236,9 +281,9 @@ each, and `docker rm -f` of all of them took 1 s.
 
 ## Not there yet
 
-- What the server differs in, above; filters of `ps` other than `name`.
+- What the server differs in, above.
 - Images from a registry, and the platform `linux/pharo`
   ([plan](plan.md#many-small-machines-driven-by-docker)).
-- A limit on a guest's memory or processor time: all guests of a kernel have
-  the same memory.
+- A limit on a guest's processor time, and a kernel's memory of another size:
+  all guests of a kernel have the same.
 - The Vagrant provider.

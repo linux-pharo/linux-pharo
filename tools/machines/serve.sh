@@ -12,6 +12,14 @@
 #   LINUX_PHARO_NETWORK      1 for docker run -p and the Internet (needs the
 #                            mininet-pharo that build.sh fetch gets)
 #
+#   LINUX_PHARO_VOLUMES      directories, with colons between them, that
+#                            docker run -v may give to containers (default:
+#                            none). Whoever can connect can then read and
+#                            write what is in them
+#   LINUX_PHARO_IMAGES       more images than busybox, NAME=CPIO with spaces
+#                            between them: an initramfs, not compressed
+#   LINUX_PHARO_KVM          1 for docker run --device /dev/kvm
+#
 # Takes the variables of many.sh. It answers only part of the Docker Engine
 # API (docs/design/hypervisor.md). End it with Ctrl-C.
 set -eu

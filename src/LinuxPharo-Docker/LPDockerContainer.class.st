@@ -20,7 +20,12 @@ Class {
 		'directory',
 		'portBindings',
 		'stopTimeout',
-		'forwards'
+		'forwards',
+		'restarting',
+		'binds',
+		'mounts',
+		'devices',
+		'startFailure'
 	],
 	#category : 'LinuxPharo-Docker',
 	#package : 'LinuxPharo-Docker'
@@ -168,7 +173,8 @@ LPDockerContainer >> initialize [
 	environment := #(  ).
 	hostname := id first: 12.
 	autoRemove := false.
-	tty := opensInput := closesInput := false.
+	tty := opensInput := closesInput := restarting := false.
+	binds := mounts := devices := #(  ).
 	directory := ''.
 	portBindings := Dictionary new.
 	forwards := OrderedCollection new.
@@ -182,15 +188,15 @@ LPDockerContainer >> inspection [
 	| state path |
 	path := command ifEmpty: [ '' ] ifNotEmpty: [ command first ].
 	state := Dictionary newFrom: {
-			         ('Status' -> guest state asString).
+			         ('Status' -> self state).
 			         ('Running' -> guest isRunning).
 			         ('Paused' -> false).
 			         ('Restarting' -> false).
 			         ('OOMKilled' -> false).
 			         ('Dead' -> false).
 			         ('Pid' -> (guest isRunning ifTrue: [ guest number ] ifFalse: [ 0 ])).
-			         ('ExitCode' -> (guest exitCode ifNil: [ 0 ])).
-			         ('Error' -> (guest failure ifNil: [ '' ] ifNotNil: [ :error | error description ])).
+			         ('ExitCode' -> self exitCode).
+			         ('Error' -> (startFailure ifNil: [ guest failure ifNil: [ '' ] ifNotNil: [ :error | error description ] ])).
 			         ('StartedAt' -> (self timestamp: guest startedAt)).
 			         ('FinishedAt' -> (self timestamp: guest finishedAt)) }.
 	^ Dictionary newFrom: {
@@ -204,8 +210,11 @@ LPDockerContainer >> inspection [
 			  ('RestartCount' -> 0).
 			  ('Driver' -> 'linux-pharo').
 			  ('Platform' -> 'linux').
-			  ('Mounts' -> #(  )).
+			  ('Mounts' -> self mountList).
 			  ('HostConfig' -> (Dictionary newFrom: {
+						    ('Binds' -> binds).
+						    ('Memory' -> (guest memoryLimit ifNil: [ 0 ])).
+						    ('Devices' -> devices).
 						    ('AutoRemove' -> autoRemove).
 						    ('NetworkMode' -> 'bridge').
 						    ('PortBindings' -> portBindings).
@@ -214,6 +223,7 @@ LPDockerContainer >> inspection [
 								      ('Config' -> Dictionary new) })) })).
 			  ('Config' -> (Dictionary newFrom: {
 						    ('Hostname' -> hostname).
+						    ('User' -> (guest process ifNil: [ '' ] ifNotNil: [ :process | process user ])).
 						    ('Env' -> self environment).
 						    ('Cmd' -> arguments).
 						    ('Entrypoint' -> entrypoint).
@@ -258,11 +268,11 @@ LPDockerContainer >> listing [
 			  ('ImageID' -> ('sha256:' , (id last: 64))).
 			  ('Command' -> self commandText).
 			  ('Created' -> guest createdAt asUnixTime).
-			  ('State' -> guest state asString).
+			  ('State' -> self state).
 			  ('Status' -> (self statusAt: DateAndTime now)).
 			  ('Ports' -> ports asArray).
 			  ('Labels' -> Dictionary new).
-			  ('Mounts' -> #(  )) }
+			  ('Mounts' -> self mountList) }
 ]
 
 { #category : 'accessing' }
@@ -328,6 +338,7 @@ LPDockerContainer >> sinceEnd: aDateAndTime [
 { #category : 'private' }
 LPDockerContainer >> statusAt: aDateAndTime [
 
+	startFailure ifNotNil: [ ^ 'Created' ].
 	guest state == #running ifTrue: [ ^ 'Up ' , (self sinceEnd: aDateAndTime - guest startedAt) ].
 	guest state == #exited ifTrue: [
 		^ 'Exited (' , guest exitCode printString , ') ' , (self sinceEnd: aDateAndTime - guest finishedAt) , ' ago' ].
@@ -393,4 +404,87 @@ LPDockerContainer >> terminalAndInput: aDictionary [
 LPDockerContainer >> tty [
 
 	^ tty
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> exitCode [
+	"The one that ps and inspect show; what could not be started has one too."
+
+	startFailure ifNil: [ ^ guest exitCode ifNil: [ 0 ] ].
+	(startFailure includesSubstring: 'OCI runtime') ifFalse: [ ^ 0 ].
+	^ ((startFailure includesSubstring: 'not found') or: [ startFailure includesSubstring: 'no such file' ])
+		  ifTrue: [ 127 ]
+		  ifFalse: [ 126 ]
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> image [
+
+	^ image
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> restarting [
+	"Whether the end that comes now is the first half of a restart."
+
+	^ restarting
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> restarting: aBoolean [
+
+	restarting := aBoolean
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> startFailure [
+	"What Docker says because the command of the last start could not be started, or nil."
+
+	^ startFailure
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> startFailure: aStringOrNil [
+
+	startFailure := aStringOrNil
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> state [
+
+	^ startFailure ifNil: [ guest state asString ] ifNotNil: [ 'created' ]
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> devices: anArray [
+	"HostConfig.Devices of the request"
+
+	devices := anArray
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> devices [
+
+	^ devices
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> binds: anArray mounts: anotherArray [
+	"HostConfig.Binds of the request, and the LPDockerMounts that stand for them and for
+	HostConfig.Mounts"
+
+	binds := anArray.
+	mounts := anotherArray
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> mounts [
+
+	^ mounts
+]
+
+{ #category : 'private' }
+LPDockerContainer >> mountList [
+
+	^ (mounts collect: [ :each | each inspection ]) asArray
 ]

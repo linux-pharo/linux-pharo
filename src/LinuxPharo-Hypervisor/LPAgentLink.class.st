@@ -49,12 +49,36 @@ LPAgentLink class >> on: aGuest [
 	^ self new setGuest: aGuest
 ]
 
+{ #category : 'private' }
+LPAgentLink >> clock [
+	"The frame that tells what time it is. The kernel of the guest begins in 1970."
+
+	| now contents |
+	now := DateAndTime now.
+	contents := ByteArray new: 8.
+	contents
+		unsignedLongAt: 1 put: now asUnixTime bigEndian: false;
+		unsignedLongAt: 5 put: now nanoSecond // 1000 bigEndian: false.
+	^ self class frame: $C number: 0 contents: contents
+]
+
 { #category : 'running' }
 LPAgentLink >> close [
 	"The machine has ended, and every program with it."
 
 	closed := true.
 	processes values do: [ :each | each ended: 137 ]
+]
+
+{ #category : 'private' }
+LPAgentLink >> connected: aNumber to: aListenerNumber [
+	"The agent numbers the connections, from 32768 on."
+
+	| process |
+	process := guest newProcess: #( 'connection' ).
+	process connectedTo: self number: aNumber.
+	processes at: aNumber put: process.
+	(processes at: aListenerNumber) listener connected: process
 ]
 
 { #category : 'writing' }
@@ -68,9 +92,12 @@ LPAgentLink >> handle: aCharacter number: anInteger contents: aString [
 
 	| process |
 	aCharacter = $H ifTrue: [ ^ self opened ].
+	aCharacter = $N ifTrue: [ ^ self connected: anInteger to: (aString asByteArray unsignedShortAt: 1 bigEndian: false) ].
 	process := processes at: anInteger ifAbsent: [ ^ self ].
 	aCharacter = $O ifTrue: [ ^ process console nextPutAll: aString from: #output ].
 	aCharacter = $E ifTrue: [ ^ process console nextPutAll: aString from: #error ].
+	aCharacter = $S ifTrue: [ ^ process hasStarted ].
+	aCharacter = $Z ifTrue: [ ^ process console close ].
 	aCharacter = $A ifTrue: [ ^ process inputTaken: (aString asByteArray unsignedLongAt: 1 bigEndian: false) ].
 	aCharacter = $X ifTrue: [
 		processes removeKey: anInteger.
@@ -133,7 +160,7 @@ LPAgentLink >> opened [
 	guest console programStarted.
 	bytes := unsent.
 	unsent := nil.
-	self type: bytes
+	self type: self clock , bytes
 ]
 
 { #category : 'sending' }
@@ -161,10 +188,11 @@ LPAgentLink >> start: aProcess [
 
 	closed ifTrue: [ ^ LPHypervisorError signal: guest name , ' is not running' ].
 	guest aboveTheGuests: [
-		lastNumber := lastNumber \\ 65535 + 1.
-		[ processes includesKey: lastNumber ] whileTrue: [ lastNumber := lastNumber \\ 65535 + 1 ].
+		lastNumber := lastNumber \\ 32767 + 1.
+		[ processes includesKey: lastNumber ] whileTrue: [ lastNumber := lastNumber \\ 32767 + 1 ].
 		processes at: lastNumber put: aProcess.
 		aProcess number: lastNumber ].
+	aProcess listener ifNotNil: [ ^ self send: $L for: aProcess contents: aProcess command first utf8Encoded ].
 	self send: $R for: aProcess contents: aProcess request
 ]
 

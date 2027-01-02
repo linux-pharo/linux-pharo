@@ -24,6 +24,10 @@
 #                loads the switch and the gateway of mininet-pharo (MININET_SRC,
 #                default: WORK/mininet-pharo), for serve.sh to publish ports;
 #                it goes to WORK/machines-net
+#   LINUX_PHARO_KVM  1 builds a kernel with /dev/kvm, for serve.sh, and loads
+#                LinuxPharo-Kvm; it goes to a directory of its own too
+#   LINUX_PHARO_FRAGMENTS  files with more options for the kernel, with spaces
+#                between them (when it is built the first time)
 #   START        another script than many.st, which gets the translated
 #                kernel and the initial RAM file system (serve.sh)
 #
@@ -48,7 +52,8 @@ if [ -z "${LLVM2PHARO_LIBLLVM:-}" ] && [ -e "$llvm/lib/libLLVM.so.$CLANG_VERSION
 fi
 
 network=${LINUX_PHARO_NETWORK:-}
-out=$WORK/machines${network:+-net}
+kvm=${LINUX_PHARO_KVM:-}
+out=$WORK/machines${network:+-net}${kvm:+-kvm}
 mkdir -p "$out"
 # The kernel that build.sh builds lacks what the agent asks for: another one.
 fragments=$ROOT/tools/machines/kernel.config
@@ -60,15 +65,17 @@ if [ -n "$network" ]; then
 	MININET_SRC=$(realpath "${MININET_SRC:-$WORK/mininet-pharo}")
 	export MININET_PHARO_PACKAGES="$MININET_SRC/src"
 fi
+[ -z "$kvm" ] || fragments="$fragments $ROOT/experiments/kernel-features/fragments/kvm.config"
+fragments="$fragments ${LINUX_PHARO_FRAGMENTS:-}"
 [ -e "$build/vmlinux.bc" ] || FRAGMENTS=$fragments "$ROOT/tools/boot/build.sh" "$LINUX_SRC" "$build" > "$out/build.log" 2>&1
 [ -e "$out/libc/lib/libc.a" ] || "$ROOT/tools/user/musl.sh" "$MUSL_SRC" "$out/libc" > "$out/libc.log" 2>&1
 [ -e "$out/busybox/busybox" ] || CONFIG=$HERE/busybox.config FRAGMENTS=$busybox_fragments "$ROOT/tools/user/busybox.sh" "$BUSYBOX_SRC" "$out/libc" "$out/busybox" > "$out/busybox.log" 2>&1
-"$ROOT/tools/user/program.sh" "$HERE/agent.c" "$out/agent" "$out/libc" > "$out/agent.log" 2>&1 || { cat "$out/agent.log" >&2; exit 1; }
+"$ROOT/tools/user/program.sh" "$HERE/agent.c" "$out/agent" "$out/libc" "$HERE/tasks.c" > "$out/agent.log" 2>&1 || { cat "$out/agent.log" >&2; exit 1; }
 
-# A shell on the console, and nothing else.
-mkdir -p "$out/etc"
-echo "root:x:0:0:root:/root:/bin/sh" > "$out/etc/passwd"
-echo "root:x:0:" > "$out/etc/group"
+# The docker command, for a machine that gets Docker's socket.
+"$ROOT/tools/user/program.sh" "$HERE/docker.c" "$out/docker" "$out/libc" > "$out/docker.log" 2>&1 || { cat "$out/docker.log" >&2; exit 1; }
+
+# A shell on the console, and these commands.
 [ -e "$out/gen_init_cpio" ] || "${HOSTCC:-cc}" -O1 -o "$out/gen_init_cpio" "$LINUX_SRC/scripts/gen_init_cpio.c"
 {
 	echo "dir /dev 0755 0 0"
@@ -79,8 +86,9 @@ echo "root:x:0:" > "$out/etc/group"
 	echo "dir /root 0700 0 0"
 	echo "dir /tmp 1777 0 0"
 	echo "dir /etc 0755 0 0"
-	echo "file /etc/passwd $out/etc/passwd 0644 0 0"
-	echo "file /etc/group $out/etc/group 0644 0 0"
+	echo "dir /home 0755 65534 65534"
+	echo "file /etc/passwd $HERE/passwd 0644 0 0"
+	echo "file /etc/group $HERE/group 0644 0 0"
 	echo "file /init $ROOT/tools/network/init 0755 0 0"
 	sed 's|/[^/]*$||' "$out/busybox/busybox.links" | sort -u | while read -r directory; do
 		while [ -n "$directory" ]; do
@@ -90,6 +98,7 @@ echo "root:x:0:" > "$out/etc/group"
 	done | sort -u
 	echo "file /bin/busybox $out/busybox/busybox 0755 0 0"
 	sed 's|.*|slink & /bin/busybox 0777 0 0|' "$out/busybox/busybox.links"
+	echo "file /bin/docker $out/docker 0755 0 0"
 } | awk '!seen[$0]++' > "$out/initramfs.list"
 "$out/gen_init_cpio" "$out/initramfs.list" > "$out/initramfs.cpio"
 

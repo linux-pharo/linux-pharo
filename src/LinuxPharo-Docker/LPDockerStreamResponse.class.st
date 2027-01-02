@@ -18,6 +18,9 @@ Class {
 		'lastWords',
 		'process',
 		'closesInput',
+		'contentType',
+		'details',
+		'forgets',
 		'detachKeys',
 		'detachKeysTyped'
 	],
@@ -30,6 +33,21 @@ LPDockerStreamResponse class >> on: aGuestConsole from: aPosition until: aBlock 
 	"The output after aPosition, until aBlock says that there will be no more."
 
 	^ (self statusCode: 200) setConsole: aGuestConsole from: aPosition until: aBlock
+]
+
+{ #category : 'accessing' }
+LPDockerStreamResponse >> contentType: aString header: aName value: anotherString [
+	"For an answer that is not one of Docker's streams."
+
+	contentType := aString.
+	details := aName , ': ' , anotherString , String crlf
+]
+
+{ #category : 'accessing' }
+LPDockerStreamResponse >> forgets [
+	"Nobody else reads the console: what was sent is given up."
+
+	forgets := true
 ]
 
 { #category : 'accessing' }
@@ -87,7 +105,8 @@ LPDockerStreamResponse >> setConsole: aGuestConsole from: aPosition until: aBloc
 	console := aGuestConsole.
 	from := aPosition.
 	over := aBlock.
-	upgrade := raw := closesInput := false.
+	upgrade := raw := closesInput := forgets := false.
+	details := ''.
 	kinds := #( #output #error ).
 	detachKeysTyped := 0.
 	self detachKeys: ''.
@@ -208,6 +227,7 @@ LPDockerStreamResponse >> streamOutputOn: aStream [
 	first ifTrue: [ pieces := self lastLinesOf: pieces ].
 	first := false.
 	pieces do: [ :each | self send: each value of: each key on: aStream ].
+	forgets ifTrue: [ console forgetUpTo: at ].
 	ended ifTrue: [ ^ lastWords ifNotNil: [ self send: lastWords value of: #output on: aStream ] ].
 	(left notNil and: [ left value: aStream ]) ifTrue: [ ^ self ].
 	console isClosed
@@ -242,11 +262,18 @@ LPDockerStreamResponse >> writeOn: aStream [
 	head := upgrade
 		        ifTrue: [ 'HTTP/1.1 101 UPGRADED' , crlf , 'Connection: Upgrade' , crlf , 'Upgrade: tcp' , crlf ]
 		        ifFalse: [ 'HTTP/1.1 200 OK' , crlf , 'Connection: close' , crlf ].
-	head := head , 'Content-Type: application/vnd.docker.' , (raw ifTrue: [ 'raw' ] ifFalse: [ 'multiplexed' ])
-	        , '-stream' , crlf , 'Api-Version: 1.47' , crlf , crlf.
+	contentType ifNil: [
+		contentType := 'application/vnd.docker.' , (raw ifTrue: [ 'raw' ] ifFalse: [ 'multiplexed' ]) , '-stream' ].
+	head := head , 'Content-Type: ' , contentType , crlf , details , 'Api-Version: 1.47' , crlf , crlf.
 	aStream
 		nextPutAll: head asByteArray;
 		flush.
-	process ifNotNil: [ reader := [ [ self passInputFrom: aStream ] on: NetworkError do: [ :error | error return ] ] fork ].
-	[ self streamOutputOn: aStream ] ensure: [ reader ifNotNil: [ reader terminate ] ]
+	process ifNotNil: [ reader := [ [ self passInputFrom: aStream ] on: Error do: [ :error | error return ] ] fork ].
+	"An error that nobody handles would end the image, and all machines with it."
+	[
+	[ self streamOutputOn: aStream ]
+		on: Error - NetworkError
+		do: [ :error |
+			error traceCr.
+			error return: nil ] ] ensure: [ reader ifNotNil: [ reader terminate ] ]
 ]
