@@ -70,6 +70,20 @@ LPHypervisorTest >> testAnnouncesEveryChange [
 ]
 
 { #category : 'tests' }
+LPHypervisorTest >> testAnnouncedEndCanBeWaitedFor [
+
+	| code done |
+	done := Semaphore new.
+	hypervisor announcer when: LPGuestChanged do: [ :change |
+		change state == #exited ifTrue: [
+			code := change guest wait.
+			done signal ] ] for: self.
+	self ran: #( 'exit' '5' ).
+	self deny: (done waitTimeoutSeconds: 10).
+	self assert: code equals: 5
+]
+
+{ #category : 'tests' }
 LPHypervisorTest >> testAskToStopThenCutWhenThereIsNoAnswer [
 
 	| guest |

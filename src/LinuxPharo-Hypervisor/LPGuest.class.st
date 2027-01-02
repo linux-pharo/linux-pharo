@@ -156,8 +156,9 @@ LPGuest >> ended: aCode failure: anError [
 	finishedAt := DateAndTime now.
 	state := #exited.
 	console close.
-	hypervisor guestExited: self.
-	ended signal
+	"Signalled before the announcement, so that who hears it can send me wait."
+	ended signal.
+	hypervisor guestExited: self
 ]
 
 { #category : 'private' }
