@@ -1,0 +1,19 @@
+run
+--name
+guest
+--kernel
+vmlinuz
+--initrd
+initramfs
+--disk
+disk.squashfs,ro
+--mem
+512
+--cpus
+1
+--console
+serial
+--network
+mode=none
+--params
+root=/dev/vda rootfstype=squashfs overlaytmpfs=yes modules=virtio_pci,virtio_blk,virtio_net,squashfs,overlay loglevel=4

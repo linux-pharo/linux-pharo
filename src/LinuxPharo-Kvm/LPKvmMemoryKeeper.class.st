@@ -1,5 +1,5 @@
 "
-I keep the memory of a process (LPUserMemory) fit for guests, from the moment the process opens /dev/kvm: its ByteArray is pinned and begins with a page of the host. When the memory needs a larger one, I make it, and tell the guests. While one of their processors runs the bytes cannot move; then the program gets no memory that would need it.
+I keep the memory of a process (LPUserMemory) fit for guests, from the moment the process opens /dev/kvm: its ByteArray is pinned and begins with a page of the host. When the memory needs a larger one, I make it, and tell the guests. While one of their processors runs the bytes cannot move; then the program gets no memory that would need it. So that it seldom does, every ByteArray I make has room to spare.
 "
 Class {
 	#name : 'LPKvmMemoryKeeper',
@@ -52,6 +52,14 @@ LPKvmMemoryKeeper >> released [
 	guests do: [ :each | each memoryReleased ].
 	guests removeAll.
 	releasedBlock value
+]
+
+{ #category : 'memory' }
+LPKvmMemoryKeeper >> room [
+	"How many bytes more than the program needs now a new ByteArray gets: for the stacks of
+	threads and what they allocate while a guest runs."
+
+	^ 32 * 1024 * 1024
 ]
 
 { #category : 'initialization' }

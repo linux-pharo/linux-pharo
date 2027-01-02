@@ -21,7 +21,9 @@ nothing to copy and no processor to imitate.
 passes requests on unread. Which requests exist, how large a structure is and
 what an address may be is known in one place, in Pharo. Not taken: KVM's
 structures in the driver. It would have needed them twice, and the check of an
-address has to be made where the memory is.
+address has to be made where the memory is. One request is an exception,
+`KVM_IOEVENTFD`: what it names is a file of the kernel in the image, and the
+kernel answers it ([kvm.md](../design/kvm.md#kvm_ioeventfd)).
 
 **The image hands it over**: a machine has the device when it was given an
 `LPKvm` before it started. Whether that happens by default is
