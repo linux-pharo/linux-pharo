@@ -36,13 +36,15 @@ counted, and the most frequent come first
 ## After the shell
 
 What this project produces is a Linux: `arch/pharo`, the translator and the
-changes to the VM. The stages after the shell are of three kinds. The
-**main road** makes that Linux carry more of an ordinary user space. The
-**demonstrations** run existing emulators on it, to show how much it
-carries; they are yardsticks, and no development is done for their sake
-alone. The third kind makes **one Pharo** use all of a large machine. What is
-not marked "Reached" is a plan, **not verified**. The reasons and the
-candidates for the demonstrations are in [guest-systems.md](guest-systems.md).
+changes to the VM. The stages after the shell are of four kinds. The **main
+road** makes that Linux carry more of an ordinary user space. The
+**demonstrations** run existing emulators on it, to show how much it carries;
+they are yardsticks, and no development is done for their sake alone. The
+third kind runs **many small Linux machines** in one Pharo and lets the tools
+for containers drive them. The fourth makes **one Pharo** use all of a large
+machine. What is not marked "Reached" is a plan, **not verified**. The reasons
+and the candidates for the demonstrations are in
+[guest-systems.md](guest-systems.md).
 
 ### The main road
 
@@ -71,6 +73,89 @@ The shell and `fork` are reached. The order from here is: FreeDOS (it needs
 nothing more), the small distribution, the three distributions, FreeBSD. The
 way out to the network, threads, and the kernel built by gcc do not wait for
 these.
+
+### Many small machines, driven by Docker
+
+The aim: one Pharo image runs many small Linux machines, one for each
+container, and the `docker` command starts and lists them.
+
+Two machines, and three, already boot in one image and reach each other
+through a switch ([network.md](network.md)). Machines of one kernel share
+its class and methods; each has a memory of its own. They all run on one
+processor.
+
+| Stage | Finished when | Needs | Biggest worry | If it fails |
+|---|---|---|---|---|
+| Many machines in one image | 100 machines of one kernel, each booted from `start_kernel`, are at their shell prompts, and each answers a command on its own console. Stopping one leaves the others answering. The numbers below are measured and published | One interface in Pharo that starts, stops and lists machines. The switch, which is there, if the machines are to reach each other | The memory that each machine adds. How long it takes until the last one is ready | Fewer machines; a smaller kernel configuration and less memory for each |
+| The platform `linux/pharo` | One tag holds an image for `linux/arm64` and one for `linux/pharo`, and a machine in Pharo, booted with the files of the second as its root, prints what a container of the first prints for the same command | The programs of the image built beforehand as method files ([0021](../decisions/0021-programs-as-method-files.md)); a way to turn the layers of an image into the root file system of a machine | Images hold machine code, so each program has to be built again from its source | A few images built by this project, their files handed to the machine without a registry |
+| The `docker` command | With `DOCKER_HOST` set to a web server in the image, `docker run -d` 100 times gives 100 machines that `docker ps` lists, `docker logs` prints what one of them wrote, and `docker rm -f` gets rid of it | The two stages above; an HTTP server in the image that answers the Docker Engine API | How much more of the API the clients expect. Whoever reaches the server controls the machines, so it listens on a Unix socket or the loopback address only | A shim for containerd in place of the Engine API |
+
+The order is the order of the table.
+
+#### How each stage is checked
+
+The scripts named here are not written yet.
+
+Many machines:
+
+```sh
+tools/machines/many.sh 1
+tools/machines/many.sh 10
+tools/machines/many.sh 100
+```
+
+Each run reports how many of the machines are at their prompts, the resident
+memory of Pharo, the seconds from the start to the last prompt, and
+the CPU time of the VM during ten seconds in which nothing is typed. The
+difference in memory between the runs, divided by the difference in machines,
+is what one more machine costs.
+
+The platform:
+
+```sh
+docker buildx build --platform linux/arm64,linux/pharo -t $IMAGE --push .
+docker buildx imagetools inspect $IMAGE             # lists both platforms
+docker run --rm --platform linux/arm64 $IMAGE cat /etc/motd
+tools/machines/run-image.sh $IMAGE cat /etc/motd    # prints the same text
+```
+
+The `docker` command:
+
+```sh
+export DOCKER_HOST=tcp://127.0.0.1:2375
+for i in $(seq 100); do
+  docker run -d --name guest$i --platform linux/pharo $IMAGE sh -c 'echo hello; sleep 600'
+done
+docker ps -q | wc -l      # 100
+docker logs guest1        # hello
+docker rm -f guest1
+docker ps -q | wc -l      # 99
+```
+
+#### What is known already
+
+Tried on one computer with Docker 29.10.2, buildx 0.39.1 and the containerd
+image store, without a registry:
+
+- `docker buildx build --platform linux/arm64,linux/pharo` accepts the name
+  `linux/pharo` and puts both images under one tag.
+- `docker run --platform linux/pharo` picks that image, and the ordinary
+  runtime then stops with `exec format error`. The Docker daemon cannot run
+  these images; the server in the image has to take its place.
+
+The `docker` command (29.10.2) was pointed at a stand-in server that only
+gives fixed answers. Besides `/_ping`, it made these calls:
+
+| Command | Calls |
+|---|---|
+| `docker run -d` | `POST /containers/create`, `POST /containers/{id}/wait`, `POST /containers/{id}/start` |
+| `docker ps` | `GET /containers/json` |
+| `docker logs` | `GET /containers/{name}/json`, `GET /containers/{id}/logs` |
+| `docker rm -f` | `DELETE /containers/{name}` |
+
+`docker run` without `-d` also needs `POST /containers/{id}/attach`, which
+turns the connection into a raw stream. Pulling an image and `docker compose`
+need more calls, which were not all looked at.
 
 ### One Pharo on a large machine
 
