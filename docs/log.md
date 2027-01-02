@@ -1051,3 +1051,12 @@ the tag `v7.4`.
   the VM was built and measured and is given up: there is a memory for
   every process now, and the machine code takes it from the receiver
   ([0019](decisions/0019-the-vm-knows-the-linear-memory.md)).
+- **Guests on the real CPU** (2027-01-02). The kernel has a `/dev/kvm` that
+  passes the host's on ([0029](decisions/0029-dev-kvm-is-the-hosts.md)), and
+  a program of 300 lines starts an x86_64 Linux with it, the same source
+  inside and outside. Since the memory of a program is an object whose bytes
+  lie in the host's process, KVM could be given their address; what was
+  missing was that the object begins at the beginning of a page, which the VM
+  cannot be asked for ([kvm.md](design/kvm.md#memory)). `errno` cannot be
+  read after a call in a thread of Pharo's FFI, because the VM overwrites it
+  each time; the system calls are made without the C library now.
