@@ -22,7 +22,7 @@ cpu := [
 
 [
 initrd := Smalltalk at: #LPInitrd.
-hypervisor := LPHypervisor on: (Smalltalk at: #LPKernel).
+hypervisor := Smalltalk at: #LPMachines.
 
 "A command typed on one console, and what that console showed up to the next prompt"
 ask := [ :guest :command |
@@ -72,7 +72,7 @@ others size >= 2 ifTrue: [
 		value: (spinner console waitFor: '# ' after: spinner console position timeoutSeconds: 1) isNil.
 	check value: 'and its power can be cut' value: spinner kill = 137 ].
 
-"Commands, each in a machine of its own, through the script that the hypervisor adds"
+"Commands, each in a machine of its own, started by the agent"
 commands := [ :name :command |
 	(hypervisor create: name)
 		initrd: initrd;
@@ -90,6 +90,16 @@ guest := commands value: 'handler' value: #( 'sh' '-c' 'trap "exit 9" TERM; echo
 check value: 'a command with a handler for SIGTERM is running'
 	value: (guest console waitFor: 'ready' , String lf after: 0 timeoutSeconds: 120) notNil.
 (Delay forSeconds: 2) wait.
+started := Time millisecondClockValue.
+[ | other |
+other := guest newProcess: #( 'sh' ).
+other terminal: true; takesInput: true; start.
+check value: 'another shell in the same machine has a terminal'
+	value: (other console waitFor: '# ' after: 0 timeoutSeconds: 120) notNil.
+other type: 'echo $((6 * 7)); tty; kill -0 1 && exit 5' , String lf.
+check value: 'and sees the command as process 1' value: (other waitTimeoutSeconds: 60) = 5.
+check value: 'and wrote: ' , other console contents printString
+	value: (other console contents includesSubstring: '42' , String crlf , '/dev/pts/0') ] value.
 started := Time millisecondClockValue.
 check value: 'asked to stop, its handler ends it (9)' value: (guest stopTimeoutSeconds: 60) = 9.
 check value: 'within 30 seconds' value: Time millisecondClockValue - started < 30000 ] value.

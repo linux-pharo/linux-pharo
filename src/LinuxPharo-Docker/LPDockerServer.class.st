@@ -1,12 +1,12 @@
 "
-I answer part of the Docker Engine API for the guests of a hypervisor, so that the docker command talks to a Pharo image: run, create, start, stop, kill, wait, logs, ps, inspect and rm. The page docs/design/hypervisor.md says what each does here and what is missing.
+I answer part of the Docker Engine API for the guests of a hypervisor, so that the docker command talks to a Pharo image: run, create, start, stop, kill, wait, attach, exec, logs, ps, inspect and rm. The page docs/design/hypervisor.md says what each does here and what is missing.
 
-	server := LPDockerServer on: hypervisor.
+	server := LPDockerServer on: hypervisor.          ""which has an agent""
 	server addImage: 'busybox' initrd: bytes command: #( 'sh' ).
 	server start.
 	""DOCKER_HOST=tcp://127.0.0.1:2375 docker run --rm busybox uname -a""
 
-An image here is a name for an initrd and the command to run when the request names none. Of a request to create, Image, Entrypoint, Cmd, Env, Hostname, Tty, StopTimeout, HostConfig.AutoRemove and HostConfig.PortBindings are obeyed; of volumes, a working directory, standard input and resource limits I say in Warnings that they were ignored.
+An image here is a name for an initrd and the command to run when the request names none. Of a request to create, Image, Entrypoint, Cmd, Env, Hostname, WorkingDir, Tty, OpenStdin, StdinOnce, StopTimeout, HostConfig.ConsoleSize, HostConfig.AutoRemove and HostConfig.PortBindings are obeyed; of volumes and resource limits I say in Warnings that they were ignored.
 
 Published ports need a network: network: aSwitch gateway: aGateway, such as a VSSwitch and a VGGateway of mininet-pharo that is connected to it. Every container made afterwards is on the switch.
 
@@ -19,6 +19,7 @@ Class {
 		'hypervisor',
 		'images',
 		'containers',
+		'execs',
 		'switch',
 		'gateway',
 		'port',
@@ -67,7 +68,18 @@ LPDockerServer >> answer: aRequest to: aMethod path: segments [
 			segments last = 'stop' ifTrue: [ ^ self stop: container request: aRequest ].
 			segments last = 'kill' ifTrue: [ ^ self kill: container named: reference request: aRequest ].
 			segments last = 'wait' ifTrue: [ ^ self wait: container for: (aRequest uri queryAt: 'condition' ifAbsent: [ 'not-running' ]) ].
-			segments last = 'attach' ifTrue: [ ^ self attach: container request: aRequest ] ] ].
+			segments last = 'attach' ifTrue: [ ^ self attach: container request: aRequest ].
+			segments last = 'resize' ifTrue: [
+				container guest isRunning ifFalse: [ ^ self notRunning: container ].
+				^ self resize: container guest process request: aRequest ].
+			segments last = 'exec' ifTrue: [ ^ self createExec: container request: aRequest ] ] ].
+	(segments size = 3 and: [ segments first = 'exec' ]) ifTrue: [
+		| exec |
+		exec := lock critical: [ execs at: segments second ifAbsent: [ nil ] ].
+		exec ifNil: [ ^ self error: 404 message: 'No such exec instance: ' , segments second ].
+		(segments last = 'json' and: [ aMethod = #GET ]) ifTrue: [ ^ self json: exec inspection status: 200 ].
+		(segments last = 'start' and: [ aMethod = #POST ]) ifTrue: [ ^ self startExec: exec request: aRequest ].
+		(segments last = 'resize' and: [ aMethod = #POST ]) ifTrue: [ ^ self resize: exec process request: aRequest ] ].
 	^ self error: 404 message: 'Not implemented'
 ]
 
@@ -76,13 +88,20 @@ LPDockerServer >> attach: aContainer request: aRequest [
 	"The output from now on until the next end: what docker run in the foreground asks for
 	before it starts the container."
 
-	| guest from response |
+	| guest end kinds response |
 	guest := aContainer guest.
-	from := guest isRunning
-		        ifTrue: [ guest console outputEnd ]
-		        ifFalse: [ guest console position ].
-	response := LPDockerStreamResponse on: guest from: from untilExits: guest exits + 1.
-	response raw: aContainer tty.
+	end := guest exits + 1.
+	response := LPDockerStreamResponse
+		            on: guest console
+		            from: (guest isRunning ifTrue: [ guest console outputEnd ] ifFalse: [ guest console position ])
+		            until: [ guest exits >= end or: [ guest state == #removed ] ].
+	response
+		raw: aContainer tty;
+		detachKeys: (aRequest uri queryAt: 'detachKeys' ifAbsent: [ '' ]).
+	kinds := { ('stdout' -> #output). ('stderr' -> #error) } select: [ :each | self flag: each key of: aRequest ] thenCollect: [ :each | each value ].
+	response kinds: kinds.
+	((self flag: 'stdin' of: aRequest) and: [ aContainer opensInput and: [ guest process notNil ] ])
+		ifTrue: [ response input: guest process closes: aContainer closesInput ].
 	(aRequest headers at: 'Upgrade' ifAbsent: [ nil ]) ifNotNil: [ response upgrade ].
 	^ response
 ]
@@ -144,7 +163,6 @@ LPDockerServer >> create: aRequest [
 		cmd: (cmd ifNil: [ image value ]) entrypoint: entrypoint;
 		environment: ((body at: 'Env' ifAbsent: [ nil ]) ifNil: [ #(  ) ]);
 		autoRemove: (hostConfig at: 'AutoRemove' ifAbsent: [ false ]) == true;
-		tty: (body at: 'Tty' ifAbsent: [ false ]) == true;
 		portBindings: ports.
 	(body at: 'Hostname' ifAbsent: [ nil ]) ifNotNil: [ :text | text isEmpty ifFalse: [ container hostname: text ] ].
 	(body at: 'StopTimeout' ifAbsent: [ nil ]) ifNotNil: [ :seconds | container stopTimeout: seconds ].
@@ -154,6 +172,7 @@ LPDockerServer >> create: aRequest [
 			command: commandLine;
 			environment: container environment;
 			hostname: container hostname ].
+	container terminalAndInput: body.
 	switch ifNotNil: [
 		guest
 			network: switch;
@@ -165,6 +184,21 @@ LPDockerServer >> create: aRequest [
 					   ('Id' -> container id).
 					   ('Warnings' -> (self warningsFor: body)) })
 		  status: 201
+]
+
+{ #category : 'requests' }
+LPDockerServer >> createExec: aContainer request: aRequest [
+
+	| body exec user |
+	aContainer guest isRunning ifFalse: [ ^ self notRunning: aContainer ].
+	aContainer guest process ifNil: [ ^ self error: 500 message: 'A container without a command cannot run another one' ].
+	body := STONJSON fromString: aRequest contents.
+	((body at: 'Cmd' ifAbsent: [ nil ]) ifNil: [ #(  ) ]) ifEmpty: [ ^ self error: 400 message: 'No exec command specified' ].
+	user := (body at: 'User' ifAbsent: [ nil ]) ifNil: [ '' ].
+	(#( '' 'root' '0' 'root:root' '0:0' ) includes: user) ifFalse: [ ^ self error: 400 message: 'Only root is supported, not the user ' , user ].
+	exec := LPDockerExec on: aContainer request: body.
+	lock critical: [ execs at: exec id put: exec ].
+	^ self json: (Dictionary newFrom: { ('Id' -> exec id) }) status: 201
 ]
 
 { #category : 'requests' }
@@ -194,7 +228,10 @@ LPDockerServer >> guestChanged: aChange [
 		self unpublish: container.
 		container autoRemove ifTrue: [
 			[ guest state == #exited ifTrue: [ guest remove ] ] forkAt: Processor activePriority ] ].
-	aChange state == #removed ifTrue: [ lock critical: [ containers removeKey: guest ifAbsent: [  ] ] ]
+	aChange state == #removed ifTrue: [
+		lock critical: [
+			containers removeKey: guest ifAbsent: [  ].
+			execs := execs reject: [ :each | each container == container ] ] ]
 ]
 
 { #category : 'requests' }
@@ -230,6 +267,7 @@ LPDockerServer >> initialize [
 	super initialize.
 	images := Dictionary new.
 	containers := IdentityDictionary new.
+	execs := Dictionary new.
 	port := 2375.
 	lock := Mutex new
 ]
@@ -308,7 +346,7 @@ LPDockerServer >> logs: aContainer request: aRequest [
 	| guest end tail response |
 	guest := aContainer guest.
 	end := ((self flag: 'follow' of: aRequest) and: [ guest isRunning ]) ifTrue: [ guest exits + 1 ] ifFalse: [ 0 ].
-	response := LPDockerStreamResponse on: guest from: 0 untilExits: end.
+	response := LPDockerStreamResponse on: guest console from: 0 until: [ guest exits >= end or: [ guest state == #removed ] ].
 	response endWhenClientLeaves: [ :stream | self isGone: stream ].
 	response raw: aContainer tty.
 	tail := aRequest uri queryAt: 'tail' ifAbsent: [ 'all' ].
@@ -324,6 +362,12 @@ LPDockerServer >> network: aSwitch gateway: aGateway [
 
 	switch := aSwitch.
 	gateway := aGateway
+]
+
+{ #category : 'requests' }
+LPDockerServer >> notRunning: aContainer [
+
+	^ self error: 409 message: 'container ' , aContainer id , ' is not running'
 ]
 
 { #category : 'requests' }
@@ -390,6 +434,17 @@ LPDockerServer >> remove: aContainer named: aReference request: aRequest [
 	^ ZnResponse statusCode: 204
 ]
 
+{ #category : 'requests' }
+LPDockerServer >> resize: aGuestProcess request: aRequest [
+
+	| rows columns |
+	rows := (aRequest uri queryAt: 'h' ifAbsent: [ '' ]) asInteger.
+	columns := (aRequest uri queryAt: 'w' ifAbsent: [ '' ]) asInteger.
+	(rows isNil or: [ columns isNil ]) ifTrue: [ ^ self error: 400 message: 'h and w have to be numbers' ].
+	aGuestProcess ifNotNil: [ aGuestProcess rows: rows columns: columns ].
+	^ ZnResponse ok: (ZnEntity text: '')
+]
+
 { #category : 'private' }
 LPDockerServer >> setHypervisor: aHypervisor [
 
@@ -420,6 +475,30 @@ LPDockerServer >> start: aContainer [
 	problem ifNotNil: [ ^ self error: 500 message: 'driver failed programming external connectivity: ' , problem ].
 	guest start.
 	^ ZnResponse statusCode: 204
+]
+
+{ #category : 'requests' }
+LPDockerServer >> startExec: anExec request: aRequest [
+
+	| body process response |
+	process := anExec process.
+	process state == #created ifFalse: [ ^ self error: 409 message: 'Error: Exec command ' , anExec id , ' is already running' ].
+	anExec container guest isRunning ifFalse: [ ^ self notRunning: anExec container ].
+	body := aRequest contents isEmptyOrNil ifTrue: [ Dictionary new ] ifFalse: [ STONJSON fromString: aRequest contents ].
+	LPDockerContainer size: (body at: 'ConsoleSize' ifAbsent: [ nil ]) of: process.
+	(body at: 'Detach' ifAbsent: [ false ]) == true ifTrue: [
+		process start.
+		^ ZnResponse ok: (ZnEntity text: '') ].
+	response := LPDockerStreamResponse on: process console from: 0 until: [ process hasEnded ].
+	response
+		raw: process terminal;
+		kinds: anExec attached;
+		detachKeys: anExec detachKeys;
+		lastWords: [ anExec failureText ].
+	process takesInput ifTrue: [ response input: process closes: true ].
+	(aRequest headers at: 'Upgrade' ifAbsent: [ nil ]) ifNotNil: [ response upgrade ].
+	process start.
+	^ response
 ]
 
 { #category : 'running' }
@@ -478,8 +557,6 @@ LPDockerServer >> warningsFor: aBody [
 	warnings := OrderedCollection new.
 	((asked value: host value: 'Binds') or: [ asked value: host value: 'Mounts' ])
 		ifTrue: [ warnings add: 'Volumes are not supported and were ignored' ].
-	(asked value: aBody value: 'WorkingDir') ifTrue: [ warnings add: 'The working directory is not supported and was ignored' ].
-	(asked value: aBody value: 'OpenStdin') ifTrue: [ warnings add: 'Standard input is not supported: the command reads nothing' ].
 	((asked value: host value: 'Memory') or: [ asked value: host value: 'NanoCpus' ])
 		ifTrue: [ warnings add: 'Resource limits are not supported and were ignored' ].
 	^ warnings asArray

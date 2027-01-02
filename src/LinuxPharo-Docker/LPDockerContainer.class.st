@@ -15,6 +15,9 @@ Class {
 		'hostname',
 		'autoRemove',
 		'tty',
+		'opensInput',
+		'closesInput',
+		'directory',
 		'portBindings',
 		'stopTimeout',
 		'forwards'
@@ -27,6 +30,14 @@ Class {
 LPDockerContainer class >> defaultPath [
 
 	^ '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+]
+
+{ #category : 'private' }
+LPDockerContainer class >> size: anArrayOrNil of: aGuestProcess [
+	"ConsoleSize of a request: rows and columns, zeros when the client does not know."
+
+	(anArrayOrNil isNil or: [ anArrayOrNil size ~= 2 or: [ anArrayOrNil includes: 0 ] ]) ifTrue: [ ^ self ].
+	aGuestProcess rows: anArrayOrNil first columns: anArrayOrNil second
 ]
 
 { #category : 'instance creation' }
@@ -71,6 +82,13 @@ LPDockerContainer >> cmd: anArray entrypoint: anotherOne [
 
 	arguments := anArray.
 	entrypoint := anotherOne
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> closesInput [
+	"Whether the command's input ends with that of the client that is attached (StdinOnce)."
+
+	^ closesInput
 ]
 
 { #category : 'accessing' }
@@ -150,7 +168,8 @@ LPDockerContainer >> initialize [
 	environment := #(  ).
 	hostname := id first: 12.
 	autoRemove := false.
-	tty := false.
+	tty := opensInput := closesInput := false.
+	directory := ''.
 	portBindings := Dictionary new.
 	forwards := OrderedCollection new.
 	stopTimeout := 10
@@ -201,11 +220,12 @@ LPDockerContainer >> inspection [
 						    ('Image' -> image).
 						    ('Labels' -> Dictionary new).
 						    ('Tty' -> tty).
-						    ('OpenStdin' -> false).
+						    ('OpenStdin' -> opensInput).
+						    ('StdinOnce' -> closesInput).
 						    ('AttachStdin' -> false).
 						    ('AttachStdout' -> false).
 						    ('AttachStderr' -> false).
-						    ('WorkingDir' -> '') })).
+						    ('WorkingDir' -> directory) })).
 			  ('NetworkSettings' -> (Dictionary newFrom: {
 						    ('Ports' -> self portMap).
 						    ('Networks' -> (Dictionary newFrom: {
@@ -243,6 +263,12 @@ LPDockerContainer >> listing [
 			  ('Ports' -> ports asArray).
 			  ('Labels' -> Dictionary new).
 			  ('Mounts' -> #(  )) }
+]
+
+{ #category : 'accessing' }
+LPDockerContainer >> opensInput [
+
+	^ opensInput
 ]
 
 { #category : 'accessing' }
@@ -345,13 +371,26 @@ LPDockerContainer >> timestamp: aDateAndTime [
 ]
 
 { #category : 'accessing' }
-LPDockerContainer >> tty [
+LPDockerContainer >> terminalAndInput: aDictionary [
+	"Take from the body of a request to create how the command reads, writes and where it
+	starts. The guest has the command already."
 
-	^ tty
+	tty := (aDictionary at: 'Tty' ifAbsent: [ false ]) == true.
+	opensInput := (aDictionary at: 'OpenStdin' ifAbsent: [ false ]) == true.
+	closesInput := (aDictionary at: 'StdinOnce' ifAbsent: [ false ]) == true.
+	directory := (aDictionary at: 'WorkingDir' ifAbsent: [ nil ]) ifNil: [ '' ].
+	guest process ifNotNil: [ :process |
+		process
+			terminal: tty;
+			takesInput: opensInput.
+		directory ifNotEmpty: [ process directory: directory ].
+		self class
+			size: ((aDictionary at: 'HostConfig' ifAbsent: [ nil ]) ifNotNil: [ :host | host at: 'ConsoleSize' ifAbsent: [ nil ] ])
+			of: process ]
 ]
 
 { #category : 'accessing' }
-LPDockerContainer >> tty: aBoolean [
+LPDockerContainer >> tty [
 
-	tty := aBoolean
+	^ tty
 ]

@@ -86,7 +86,8 @@ Works today:
 - Ten machines of one kernel start in one image in about two seconds, and the
   `docker` command runs, lists, reads, stops and removes them (`docker run`,
   `logs`, `stop`, `rm`, `ps`, `inspect`, `-e`, `-p`) through a server written
-  in Pharo (`tools/machines/serve.sh`,
+  in Pharo; `docker run -it` opens a shell to type in, and `docker exec -it`
+  a second one in the same Linux (`tools/machines/serve.sh`,
   [hypervisor](docs/design/hypervisor.md))
 - Real kernel code runs as Pharo methods: nineteen files of the kernel's
   `lib/` (strings, sorting, number parsing, `vsnprintf`, CRCs, 64-bit

@@ -28,6 +28,7 @@ executable into a method file, the same program as finished methods.
 | `forks.sh` | A script for busybox's `ash`, the shell that needs `fork`: a subshell, a pipe, command substitution, commands in the background, `wait`, 200 subshells |
 | `faults.sh` | A script for `ash` in which programs fail: what the shell says and the exit status (139), and that a process in the background goes on |
 | `typed.txt` | What is typed on the console for a boot that is checked: the line for `echo`, then commands for the shell |
+| `program.sh` | Compiles one program |
 | `build.sh` | Compiles the programs, and packs them into an initramfs |
 | `musl.sh` | Builds the C library, musl with its port to this machine, as bitcode |
 | `busybox.sh`, `busybox.config` | Build busybox, unchanged, as bitcode: the hush shell for a kernel without an MMU and a few commands, `awk` among them |

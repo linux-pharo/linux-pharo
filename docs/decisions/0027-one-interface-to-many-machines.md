@@ -1,7 +1,9 @@
 # 0027 One interface to many machines, and what it asks of the guest
 
 - Date: 2027-01-02
-- Status: Proposed; built
+- Status: Proposed; built. The script that runs a command, and the line that
+  asks it to stop, have given way to an agent
+  ([0030](0030-an-agent-runs-the-programs-of-a-guest.md))
 - Decided by: not decided; proposed while building the stage with many small
   machines ([plan](../design/plan.md#many-small-machines-driven-by-docker))
 

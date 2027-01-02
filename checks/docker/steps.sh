@@ -5,8 +5,11 @@
 #
 #   DOCKER_HOST=... checks/docker/steps.sh
 #
+# DETACH_HOST is the DOCKER_HOST to detach at: over TCP the docker command (29)
+# does not end when one detaches, whoever answers it.
 # PORTS=1 adds the steps of a published port (a server with a network).
 set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -21,17 +24,20 @@ d() {
 	echo "  = $status"
 }
 
-# Both standard output and error, in one and sorted: a guest of the
-# hypervisor has one console, and what a program writes to its standard error
-# comes out on the standard output of the docker command.
-merged() {
+# The same with the first argument as the standard input.
+given() {
+	printf '%s' "$1" > "$work/in"
+	shift
+	d "$@" < "$work/in"
+}
+
+# The same on a terminal, where the standard input of this function is typed
+# as terminal.py says.
+typed() {
 	printf '$ docker'
 	printf ' %s' "$@"
-	printf '  (output and error together, sorted)\n'
-	timeout 300 docker "$@" > "$work/out" 2>&1
-	status=$?
-	sort "$work/out" | sed 's/^/  | /'
-	echo "  = $status"
+	printf '  (on a terminal)\n'
+	timeout 300 python3 "$HERE/terminal.py" docker "$@"
 }
 
 # Wait, without a word, until the container has written a line that holds $2,
@@ -45,13 +51,13 @@ await() {
 	done
 }
 
-docker rm -f lp-a lp-b lp-c lp-e lp-f lp-p lp-r lp-t lp-w > /dev/null 2>&1
+docker rm -f lp-a lp-b lp-c lp-e lp-f lp-i lp-p lp-r lp-t lp-w lp-x > /dev/null 2>&1
 
 echo "# run, in the foreground"
 d run --rm busybox echo hello
 d run --rm busybox sh -c 'exit 3'
 d run --rm busybox sh -c 'echo one; echo two'
-merged run --rm busybox sh -c 'echo out; echo err >&2; exit 4'
+d run --rm busybox sh -c 'echo out; echo err >&2; exit 4'
 
 echo "# a container that stays after its end"
 d run --name lp-a busybox echo kept
@@ -146,6 +152,120 @@ d rm -f lp-nothere
 d kill lp-nothere
 d start lp-nothere
 d inspect -f '{{.State.ExitCode}}' lp-nothere
+
+echo "# standard error, apart from the output"
+d run --name lp-a busybox sh -c 'echo one; sleep 1; echo two >&2; sleep 1; echo three'
+d logs lp-a
+d logs --tail 2 lp-a
+d rm lp-a
+
+echo "# standard input"
+given 'two
+lines
+' run -i --rm busybox cat
+given '' run -i --rm busybox cat
+given 'not read' run --rm busybox cat
+given "$(seq 20000)" run -i --rm busybox wc
+given 'exit 6' run -i --rm busybox
+
+echo "# a working directory"
+d run --rm -w /some/where busybox pwd
+
+echo "# a shell on a terminal"
+typed run --rm -it busybox sh <<'STEPS'
+expect / # 
+type echo hi; tty; stty size; echo $TERM $HOME\r
+expect /root\r\n/ # 
+size 30 100
+pause 3
+type stty size\r
+expect 30 100\r\n/ # 
+type sleep 100\r
+expect sleep 100\r\n
+pause 2
+type \x03
+expect / # 
+type echo $?\r
+expect 130\r\n/ # 
+type nope\r
+expect not found\r\n/ # 
+type echo on\x08f\x08\x08done\r
+expect / # 
+type \x1b[A
+expect done
+type \r
+expect / # 
+type exit 3\r
+STEPS
+
+echo "# Ctrl-C, and the end of the input, for process 1"
+# Nothing is typed before the docker command has the terminal for itself.
+typed run --rm -it busybox sh -c 'echo ready; exec sleep 5' <<'STEPS'
+expect ready
+type \x03
+STEPS
+typed run --rm -it busybox sh -c 'echo ready; exec cat' <<'STEPS'
+expect ready\r\n
+type abc\r
+expect abc\r\nabc\r\n
+type x\x7fy\r
+expect y\r\ny\r\n
+type \x04
+STEPS
+
+echo "# detach, and attach again"
+DOCKER_HOST=${DETACH_HOST:-${DOCKER_HOST:-}} typed run -it --name lp-i busybox sh -c 'echo ready; exec cat' <<'STEPS'
+expect ready\r\n
+type one\r
+expect one\r\none\r\n
+type \x10\x11
+STEPS
+d ps -f name=lp-i --format '{{.Names}} {{.Status}}'
+typed attach lp-i <<'STEPS'
+pause 3
+type two\r
+expect two\r\ntwo\r\n
+type \x04
+STEPS
+d wait lp-i
+d logs lp-i
+d rm lp-i
+
+echo "# exec"
+d run -d --name lp-x -e 'A=1 two' busybox sh -c 'echo ready; sleep 600'
+await lp-x ready
+d exec lp-x uname -s
+d exec lp-x sh -c 'echo out; echo err >&2; exit 5'
+given 'piped' exec -i lp-x cat
+d exec -e B=3 lp-x sh -c 'echo "$A $B $HOME"'
+d exec -w /tmp lp-x pwd
+d exec -w /nowhere lp-x pwd
+d exec lp-x nope
+d exec lp-x /tmp
+d exec lp-x sh -c 'echo left > /tmp/file'
+d exec lp-x cat /tmp/file
+d exec -t lp-x tty
+typed exec -it lp-x sh <<'STEPS'
+expect / # 
+type test -t 0 && stty size; cat /tmp/file\r
+expect left\r\n/ # 
+type sleep 100\r
+expect sleep 100\r\n
+pause 2
+type \x03
+expect / # 
+type exit 4\r
+STEPS
+d exec -d lp-x sh -c 'echo later > /tmp/detached'
+sleep 3
+d exec lp-x cat /tmp/detached
+d logs lp-x
+d exec lp-x kill -TERM 1
+d ps -f name=lp-x --format '{{.Names}} {{.Status}}'
+d kill lp-x
+d exec lp-x true
+d rm lp-x
+d exec lp-x true
 
 if [ "${PORTS:-}" = 1 ]; then
 	echo "# a published port"

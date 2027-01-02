@@ -3,7 +3,6 @@
 # kernel, on 127.0.0.1 only. Everything is built as many.sh builds it.
 #
 #   ./build.sh fetch
-#   ./build.sh build
 #   tools/machines/serve.sh
 #
 #   DOCKER_HOST=tcp://127.0.0.1:2375 docker run -d --name one busybox sleep 60

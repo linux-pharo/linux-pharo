@@ -19,20 +19,30 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ours=${1:?usage: compare.sh DOCKER_HOST-of-the-server}
 OUT=${OUT:-$(mktemp -d)}
 mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
 
 # Ids and times differ from one run to the next, and from one daemon to the
-# other. Docker before 29 calls a running container that rm refuses "/name".
+# other. Docker before 29 calls a running container that rm refuses "/name",
+# and ends the reason why exec could not start a command with ": unknown".
 normalize() {
 	sed -E \
 		-e 's/[0-9a-f]{64}/ID/g' \
 		-e 's/\b[0-9a-f]{12}\b/ID/g' \
 		-e 's#(cannot remove container )"/#\1"#' \
+		-e 's/^(.*OCI runtime exec failed.*): unknown/\1/' \
 		-e 's/(Less than a second|About a minute|About an hour|[0-9]+ (seconds?|minutes|hours))/TIME/g'
 }
 
 docker image inspect busybox > /dev/null 2>&1 || docker pull -q busybox > /dev/null
 echo "compare: the daemon is Docker $(docker version --format '{{.Server.Version}}')"
 sh "$HERE/steps.sh" | normalize > "$OUT/real.txt"
-DOCKER_HOST=$ours sh "$HERE/steps.sh" | normalize > "$OUT/ours.txt"
+# The pipe is open until this script ends, and with it the forwarder.
+rm -f "$OUT/open" "$OUT/docker.sock"
+mkfifo "$OUT/open"
+"$HERE/forward.py" "$OUT/docker.sock" "${ours##*:}" < "$OUT/open" &
+exec 3> "$OUT/open"
+DETACH_HOST=unix://$OUT/docker.sock DOCKER_HOST=$ours sh "$HERE/steps.sh" | normalize > "$OUT/ours.txt"
+exec 3>&-
+rm -f "$OUT/open" "$OUT/docker.sock"
 echo "compare: $(grep -c '^\$ docker' "$OUT/real.txt") commands, output in $OUT"
 diff -u "$OUT/real.txt" "$OUT/ours.txt" && echo "compare: the same"

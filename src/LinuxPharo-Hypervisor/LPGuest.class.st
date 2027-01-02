@@ -14,11 +14,13 @@ State. state is #created until I am started, #running while my machine runs, and
 
 An exited guest can be started again. It gets a new machine, and its console goes on.
 
-What to run. initrd is a cpio archive, not compressed. Without a command the kernel starts its /init. With one, I put a second archive behind yours with a script that becomes the first program (rdinit=): it runs the command with nothing to read and ends the machine with the command's exit status. The script needs /bin/sh in your archive. environment: gives the command variables, hostname: a name for HOSTNAME, and nameServer: a name server.
+What to run. initrd is a cpio archive, not compressed. Without a command the kernel starts its /init. With one, I put a second archive behind yours with the agent of my hypervisor in it, which becomes the first program (rdinit=), runs the command and ends the machine with the command's exit status. process is then the command as an LPGuestProcess: before start, set there whether it has a terminal, takes input, and where it runs. environment: gives variables to every program of the guest, hostname: a name to the machine, and nameServer: a name server.
 
-What it wrote. console holds every byte, also what the kernel and the script write before the command starts. output is what came after that, of each boot.
+More programs. While I run a command, newProcess: answers an LPGuestProcess for another one, which shares the files and the processes of the machine.
 
-Asking to stop. stop types a line on the console and waits; when the machine has not ended in that time it cuts the power. For a command the line is one that the script above waits for: as the first program of a machine or of a container does, the command gets SIGTERM when it has a handler for it and nothing otherwise, and the power is cut after the time. signal: asks for another signal. Without a command it is 'exit', which ends a shell that is the first program. stopRequest: sets another line.
+What it wrote. console holds every byte, also what the kernel wrote. output is what the command wrote, of each boot, and what the kernel wrote in one in which the command did not start.
+
+Asking to stop. stop asks and waits; when the machine has not ended in that time it cuts the power. The command gets SIGTERM, which, as the first program of a machine or of a container, it does not notice when it has no handler for it. signal: asks for another signal. Without a command stop types the line 'exit' on the console, which ends a shell that is the first program; stopRequest: sets another line.
 
 Network. network: takes anything that answers connect:named: with a port, and disconnect:, such as a VSSwitch of mininet-pharo. I am then 10.0.x.y, from my number, on a device of my own; address: sets another address and gateway: a default route. Set these before start.
 "
@@ -50,26 +52,13 @@ Class {
 		'environment',
 		'hostname',
 		'nameServer',
-		'exits'
+		'exits',
+		'process',
+		'link'
 	],
 	#category : 'LinuxPharo-Hypervisor',
 	#package : 'LinuxPharo-Hypervisor'
 }
-
-{ #category : 'accessing' }
-LPGuest class >> commandFile [
-	"Where the script of a guest with a command notes the process id of the command."
-
-	^ '/dev/.linux-pharo-command'
-]
-
-{ #category : 'accessing' }
-LPGuest class >> commandStarts [
-	"The line that the script writes just before the command starts. output leaves out what
-	was written up to it."
-
-	^ 'linux-pharo: the command starts here'
-]
 
 { #category : 'accessing' }
 LPGuest class >> initName [
@@ -118,7 +107,8 @@ LPGuest >> command [
 LPGuest >> command: anArrayOfStrings [
 	"The command and its arguments, or nil for the /init of the initrd."
 
-	command := anArrayOfStrings ifNotNil: [ anArrayOfStrings asArray ]
+	command := anArrayOfStrings ifNotNil: [ anArrayOfStrings asArray ].
+	process := command ifNotNil: [ self newProcess: command ]
 ]
 
 { #category : 'accessing' }
@@ -136,10 +126,12 @@ LPGuest >> commandLine [
 				  nextPutAll: '::';
 				  nextPutAll: (gateway ifNil: [ '' ]);
 				  nextPutAll: ':255.255.0.0:';
-				  nextPutAll: name;
+				  nextPutAll: self hostname;
 				  nextPutAll: ':eth0:off' ].
 		  command ifNotNil: [
 			  stream
+				  nextPutAll: ' hostname=';
+				  nextPutAll: self hostname;
 				  nextPutAll: ' rdinit=/';
 				  nextPutAll: self class initName ].
 		  kernelOptions ifNotNil: [
@@ -177,6 +169,8 @@ LPGuest >> ended: aCode failure: anError [
 	machine := nil.
 	finishedAt := DateAndTime now.
 	state := #exited.
+	link ifNotNil: [ link close ].
+	link := nil.
 	console close.
 	exits := exits + 1.
 	"Signalled before the announcement, so that who hears it can send me wait."
@@ -209,8 +203,8 @@ LPGuest >> environment [
 
 { #category : 'accessing' }
 LPGuest >> environment: aCollectionOfStrings [
-	"Variables for the command, each as NAME=VALUE, or as NAME alone to take one away. A name
-	that sh cannot set is left out. Without a command they mean nothing."
+	"Variables for the command, and for the other programs that are started in the guest, each
+	as NAME=VALUE, or as NAME alone to take one away. Without a command they mean nothing."
 
 	environment := aCollectionOfStrings ifNotNil: [ aCollectionOfStrings asArray ]
 ]
@@ -223,8 +217,14 @@ LPGuest >> exits [
 ]
 
 { #category : 'accessing' }
+LPGuest >> hostname [
+	"What the machine calls itself: my name unless set."
+
+	^ hostname ifNil: [ name ]
+]
+
+{ #category : 'accessing' }
 LPGuest >> hostname: aString [
-	"What the command finds in HOSTNAME."
 
 	hostname := aString
 ]
@@ -302,20 +302,21 @@ LPGuest >> initrd: aByteArray [
 
 { #category : 'private' }
 LPGuest >> initrdToBoot [
-	"The initrd as given, or with the script for my command behind it."
+	"The initrd as given, or with the agent that runs my command behind it."
 
-	| base script archive |
+	| base archive |
 	base := initrd ifNil: [ #[  ] ].
 	command ifNil: [ ^ base ].
-	script := self script utf8Encoded.
-	archive := LPCpioArchive new
-		           addDirectory: 'dev';
-		           addDirectory: 'proc';
-		           addCharacterDevice: 'dev/console' major: 5 minor: 1;
-		           addCharacterDevice: 'dev/null' major: 1 minor: 3;
-		           addExecutable: self class initName contents: script;
-		           contents.
-	^ base , (ByteArray new: 4 - (base size \\ 4) \\ 4) , archive
+	archive := LPCpioArchive new.
+	#( 'dev' 'dev/pts' 'proc' ) do: [ :each | archive addDirectory: each ].
+	#( #( 'console' 5 1 ) #( 'tty' 5 0 ) #( 'ptmx' 5 2 ) #( 'null' 1 3 ) #( 'zero' 1 5 ) #( 'full' 1 7 ) #( 'random' 1 8 ) #( 'urandom' 1 9 ) )
+		do: [ :each | archive addCharacterDevice: 'dev/' , each first major: each second minor: each third ].
+	nameServer ifNotNil: [
+		archive
+			addDirectory: 'etc';
+			addFile: 'etc/resolv.conf' contents: ('nameserver ' , nameServer , String lf) asByteArray ].
+	archive addExecutable: self class initName contents: hypervisor agent.
+	^ base , (ByteArray new: 4 - (base size \\ 4) \\ 4) , archive contents
 ]
 
 { #category : 'testing' }
@@ -370,7 +371,7 @@ LPGuest >> newMachine [
 	new
 		taskPriority: hypervisor guestPriority;
 		loader: hypervisor loader;
-		output: console;
+		output: (command ifNil: [ console ] ifNotNil: [ link := (LPAgentLink on: self) machine: new ]);
 		commandLine: self commandLine;
 		initrd: self initrdToBoot.
 	network ifNotNil: [
@@ -415,86 +416,6 @@ LPGuest >> removed [
 ]
 
 { #category : 'private' }
-LPGuest >> patternForSignal: aNumber [
-	"What grep finds in /proc/PID/status when the process has a handler for this signal: the
-	bit of it in the hexadecimal mask SigCgt."
-
-	| digit bit digits |
-	digit := aNumber - 1 // 4.
-	bit := aNumber - 1 \\ 4.
-	digits := ((1 to: 15) select: [ :each | (each bitAnd: (1 bitShift: bit)) > 0 ])
-		          collect: [ :each | '0123456789abcdef' at: each + 1 ] as: String.
-	^ String streamContents: [ :stream |
-		  stream
-			  nextPutAll: '^SigCgt:.*[';
-			  nextPutAll: digits;
-			  nextPut: $].
-		  digit timesRepeat: [ stream nextPut: $. ].
-		  stream nextPut: $$ ]
-]
-
-{ #category : 'private' }
-LPGuest >> quote: aString [
-	"As sh takes it: one word, whatever is in it."
-
-	^ '''' , (aString copyReplaceAll: '''' with: '''\''''') , ''''
-]
-
-{ #category : 'private' }
-LPGuest >> script [
-	"The first program of a guest with a command.
-
-	It leaves a process that reads the console, for one thing only: the lines that ask the
-	command to stop or to take a signal. Then it writes the line that output hides up to,
-	and runs the command with nothing to read. The command gets a signal only when it has a
-	handler for it, as the first program of a machine or of a container does.
-
-	The command runs in the foreground: busybox's hush forgets the status of a program in
-	the background that ends before it is waited for. The last line keeps the shell from
-	becoming the command."
-
-	^ String streamContents: [ :stream |
-		  stream
-			  nextPutAll: '#!/bin/sh'; lf;
-			  nextPutAll: 'export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'; lf;
-			  nextPutAll: '[ -e /proc/uptime ] || mount -t proc proc /proc 2>/dev/null'; lf;
-			  nextPutAll: 'stty -echo </dev/console >/dev/null 2>&1'; lf.
-		  nameServer ifNotNil: [
-			  stream
-				  nextPutAll: 'mkdir -p /etc 2>/dev/null; echo nameserver ';
-				  nextPutAll: nameServer;
-				  nextPutAll: ' >/etc/resolv.conf'; lf ].
-		  stream
-			  nextPutAll: '( while read -r word number pattern; do'; lf;
-			  nextPutAll: '[ "$word" != '; nextPutAll: (self quote: self stopRequest);
-			  nextPutAll: ' ] || { word=linux-pharo-signal; number=15; pattern='; nextPutAll: (self quote: (self patternForSignal: 15));
-			  nextPutAll: '; }'; lf;
-			  nextPutAll: '[ "$word" != linux-pharo-signal ] || { grep -q "$pattern" "/proc/$(cat ';
-			  nextPutAll: self class commandFile;
-			  nextPutAll: ')/status" 2>/dev/null && kill "-$number" "$(cat ';
-			  nextPutAll: self class commandFile;
-			  nextPutAll: ')"; }'; lf;
-			  nextPutAll: 'done ) </dev/console >/dev/null 2>&1 &'; lf;
-			  nextPutAll: 'echo '; nextPutAll: (self quote: self class commandStarts); lf;
-			  nextPutAll: 'unset TERM'; lf;
-			  nextPutAll: 'export HOME=/root'; lf.
-		  hostname ifNotNil: [
-			  stream
-				  nextPutAll: 'export HOSTNAME='; nextPutAll: (self quote: hostname); lf ].
-		  self environment do: [ :each | self writeVariable: each on: stream ].
-		  stream
-			  nextPutAll: '/bin/sh -c ''echo $$ >'; nextPutAll: self class commandFile;
-			  nextPutAll: '; exec "$0" "$@"'' '.
-		  command do: [ :each |
-			  stream
-				  nextPutAll: (self quote: each);
-				  space ].
-		  stream
-			  nextPutAll: '</dev/null'; lf;
-			  nextPutAll: 'exit $?'; lf ]
-]
-
-{ #category : 'private' }
 LPGuest >> setHypervisor: aHypervisor name: aString number: anInteger [
 
 	hypervisor := aHypervisor.
@@ -508,6 +429,7 @@ LPGuest >> start [
 
 	| new |
 	(state == #running or: [ state == #removed ]) ifTrue: [ ^ LPHypervisorError signal: name , ' is ' , state ].
+	(command notNil and: [ hypervisor agent isNil ]) ifTrue: [ ^ LPHypervisorError signal: 'A command needs the agent of the hypervisor' ].
 	new := self newMachine.
 	state == #exited ifTrue: [ ended := Semaphore new ].
 	machine := new.
@@ -515,7 +437,9 @@ LPGuest >> start [
 	startedAt := DateAndTime now.
 	exitCode := finishedAt := failure := nil.
 	cut := false.
-	console openHidingUpTo: (command ifNotNil: [ self class commandStarts ]).
+	command ifNil: [ console open ] ifNotNil: [
+		console openForProgram.
+		self process startOver: link ].
 	hypervisor guestStarted: self.
 	new start: 'start_kernel' withArguments: #(  ).
 	[ self watch: new ] forkAt: new clockPriority named: 'linux guest ' , name
@@ -524,12 +448,11 @@ LPGuest >> start [
 { #category : 'stopping' }
 LPGuest >> signal: aNumber [
 	"Ask the command to take the signal of this number. It does when it has a handler for it;
-	9, for which there is none, cuts the power. Without a command nothing happens."
+	9, for which there can be none, cuts the power. Without a command nothing happens."
 
 	state == #running ifFalse: [ ^ self ].
 	aNumber = 9 ifTrue: [ ^ self kill ].
-	command ifNil: [ ^ self ].
-	self type: 'linux-pharo-signal ' , aNumber printString , ' ' , (self patternForSignal: aNumber) , String lf
+	command ifNotNil: [ process signal: aNumber ]
 ]
 
 { #category : 'accessing' }
@@ -554,12 +477,12 @@ LPGuest >> stop [
 { #category : 'accessing' }
 LPGuest >> stopRequest [
 
-	^ stopRequest ifNil: [ command ifNil: [ 'exit' ] ifNotNil: [ 'linux-pharo-stop' ] ]
+	^ stopRequest ifNil: [ 'exit' ]
 ]
 
 { #category : 'accessing' }
 LPGuest >> stopRequest: aString [
-	"The line typed on the console to ask the guest to stop."
+	"The line typed on the console to ask a guest without a command to stop."
 
 	stopRequest := aString
 ]
@@ -571,16 +494,18 @@ LPGuest >> stopTimeoutSeconds: aNumber [
 
 	state == #running ifFalse: [ ^ exitCode ].
 	aNumber > 0 ifTrue: [
-		self type: self stopRequest , String lf.
+		command ifNil: [ self type: self stopRequest , String lf ] ifNotNil: [ process signal: 15 ].
 		(self waitTimeoutSeconds: aNumber) ifNotNil: [ :code | ^ code ] ].
 	^ self kill
 ]
 
 { #category : 'console' }
 LPGuest >> type: aString [
-	"As if aString were typed on the console, which takes it as UTF-8."
+	"As if aString were typed on the console, which takes it as UTF-8. With a command it is the
+	input of the command."
 
 	state == #running ifFalse: [ ^ LPHypervisorError signal: name , ' is not running' ].
+	command ifNotNil: [ ^ process type: aString ].
 	self aboveTheGuests: [ machine ifNotNil: [ machine type: aString utf8Encoded ] ]
 ]
 
@@ -622,26 +547,6 @@ LPGuest >> waitTimeoutSeconds: aNumber [
 ]
 
 { #category : 'private' }
-LPGuest >> writeVariable: aString on: aStream [
-	"NAME=VALUE is exported and NAME alone is unset, when sh can take the name."
-
-	| equals name |
-	equals := aString indexOf: $=.
-	name := equals = 0 ifTrue: [ aString ] ifFalse: [ aString first: equals - 1 ].
-	(name isNotEmpty and: [ name first isDigit not and: [ name allSatisfy: [ :each | each isAlphaNumeric or: [ each = $_ ] ] ] ])
-		ifFalse: [ ^ self ].
-	equals = 0
-		ifTrue: [ aStream nextPutAll: 'unset '; nextPutAll: name; lf ]
-		ifFalse: [
-			aStream
-				nextPutAll: 'export ';
-				nextPutAll: name;
-				nextPut: $=;
-				nextPutAll: (self quote: (aString allButFirst: equals));
-				lf ]
-]
-
-{ #category : 'private' }
 LPGuest >> watch: aMachine [
 	"In a process above the guests: wait for the machine's end and record it."
 
@@ -652,4 +557,29 @@ LPGuest >> watch: aMachine [
 			error := signalled cause.
 			signalled return: nil ].
 	self ended: code failure: error
+]
+
+{ #category : 'programs' }
+LPGuest >> newProcess: anArrayOfStrings [
+	"Another program for me to run, not started."
+
+	^ LPGuestProcess on: self command: anArrayOfStrings
+]
+
+{ #category : 'programs' }
+LPGuest >> process [
+	"The command as a process: of the boot that is on, or else of the next one. nil without a
+	command."
+
+	process ifNil: [ ^ nil ].
+	(state ~~ #running and: [ process state ~~ #created ]) ifTrue: [ process := process copyToStart ].
+	process console: console.
+	^ process
+]
+
+{ #category : 'programs' }
+LPGuest >> startProcess: aProcess [
+
+	(state == #running and: [ link notNil ]) ifFalse: [ ^ LPHypervisorError signal: name , ' is not running a command' ].
+	aProcess startOver: link
 ]

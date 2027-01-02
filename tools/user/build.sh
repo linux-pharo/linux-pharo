@@ -4,8 +4,7 @@
 #
 #   tools/user/build.sh OUT
 #
-#   CLANG   the compiler (default: clang). It needs the wasm32 target, whose
-#           triple the project borrows; nothing is linked.
+#   CLANG   the compiler, as program.sh takes it (default: clang)
 #   MUSL    a C library built by musl.sh (its PREFIX). When set, the
 #           programs that need one are built too, each joined with the
 #           library by link.py: hello, signals, jump, spawn, fork, fault,
@@ -45,24 +44,11 @@ OUT=$(cd "$1" && pwd)
 INIT=${INIT:-init}
 PROGRAMS="hello signals jump spawn fork fault threads replace first second alarm echo tests"
 
-# The kernel's own three -f flags, so that user code is the same C dialect, and a
-# long double that is a double, as in the C library (musl.sh). With -fmath-errno
-# a call of pow or sin stays a call of the C library's function, where clang
-# would otherwise write an LLVM intrinsic that the translator does not compute.
-compile() {
-	"${CLANG:-clang}" --target=wasm32-unknown-unknown -Xclang -mlong-double-64 -fmath-errno -O2 \
-		-fno-strict-overflow -fno-strict-aliasing -fno-delete-null-pointer-checks \
-		-Wall -Wextra -c -emit-llvm "$@"
-}
-compile -ffreestanding -nostdlib "$HERE/init.c" -o "$OUT/init"
-echo "$OUT/init"
-
+"$HERE/program.sh" "$HERE/init.c" "$OUT/init"
 if [ -n "${MUSL:-}" ]; then
 	MUSL=$(realpath "$MUSL")
 	for program in $PROGRAMS; do
-		compile -nostdinc -isystem "$MUSL/include" "$HERE/$program.c" -o "$OUT/$program.o"
-		"$HERE/link.py" -o "$OUT/$program" --libc "$MUSL/lib" "$OUT/$program.o"
-		echo "$OUT/$program"
+		"$HERE/program.sh" "$HERE/$program.c" "$OUT/$program" "$MUSL"
 	done
 fi
 [ -e "$OUT/$INIT" ] || { echo "no $INIT was built (all but init need MUSL)" >&2; exit 2; }

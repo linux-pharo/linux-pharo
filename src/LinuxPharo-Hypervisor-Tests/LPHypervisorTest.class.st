@@ -46,7 +46,8 @@ LPHypervisorTest >> ran: aCommand [
 LPHypervisorTest >> setUp [
 
 	super setUp.
-	hypervisor := LPHypervisor on: LPStandInKernel
+	hypervisor := LPHypervisor on: LPStandInKernel.
+	hypervisor agent: 'the agent' asByteArray
 ]
 
 { #category : 'running' }
@@ -102,7 +103,7 @@ LPHypervisorTest >> testAskToStopIsHeardByAShell [
 ]
 
 { #category : 'tests' }
-LPHypervisorTest >> testAskToStopIsHeardByTheScriptOfACommand [
+LPHypervisorTest >> testAskToStopIsHeardByACommand [
 
 	| guest |
 	guest := hypervisor create: 'sleeper'.
@@ -119,52 +120,6 @@ LPHypervisorTest >> testCommandWordsArriveAsTheyAre [
 	guest := self ran: #( 'echo' 'it''s "two words" $HOME;' ).
 	self assert: guest output equals: 'it''s "two words" $HOME;' , String lf.
 	self assert: guest exitCode equals: 0
-]
-
-{ #category : 'tests' }
-LPHypervisorTest >> testConsoleHidesWhatComesBeforeTheLine [
-
-	| console |
-	console := LPGuestConsole new.
-	console openHidingUpTo: 'go'.
-	console nextPutAll: 'boot' , String lf , 'g'.
-	self assert: (console outputFrom: 0) value equals: ''.
-	console nextPutAll: 'o' , String lf , 'one'.
-	self assert: (console outputFrom: 0) value equals: 'one'.
-	console close.
-	console openHidingUpTo: 'go'.
-	console nextPutAll: 'again' , String lf , 'go' , String lf , 'two'.
-	self assert: (console outputFrom: 0) value equals: 'onetwo'.
-	console close.
-	console openHidingUpTo: 'go'.
-	console nextPutAll: 'why it failed'.
-	console close.
-	self assert: (console outputFrom: 0) value equals: 'onetwowhy it failed'
-]
-
-{ #category : 'tests' }
-LPHypervisorTest >> testScriptSetsTheEnvironment [
-
-	| guest script |
-	guest := hypervisor create: 'env'.
-	guest
-		command: #( 'true' );
-		environment: #( 'A=it''s $here' 'B' 'no.name=1' 'E=' ).
-	script := guest script.
-	self assert: (script includesSubstring: 'export A=''it''\''''s $here''') description: script.
-	self assert: (script includesSubstring: 'unset B' , String lf).
-	self assert: (script includesSubstring: 'export E=''''').
-	self deny: (script includesSubstring: 'no.name')
-]
-
-{ #category : 'tests' }
-LPHypervisorTest >> testSignalPattern [
-	"SigCgt is a mask in hexadecimal: SIGTERM (15) is bit 14."
-
-	| guest |
-	guest := hypervisor create: 'sig'.
-	self assert: (guest patternForSignal: 15) equals: '^SigCgt:.*[4567cdef]...$'.
-	self assert: (guest patternForSignal: 2) equals: '^SigCgt:.*[2367abef]$'
 ]
 
 { #category : 'tests' }
@@ -307,4 +262,168 @@ LPHypervisorTest >> testTenGuestsAnswerAndStayWhenThreeStop [
 	(guests first: 3) do: [ :each | self assert: each stop equals: 0 ].
 	(guests allButFirst: 3) do: [ :each | self assert: (self ask: each to: 'echo ' , each name) equals: each name , String lf , '# ' ].
 	self assert: (hypervisor guests count: [ :each | each isRunning ]) equals: 7
+]
+
+{ #category : 'helpers' }
+LPHypervisorTest >> sleeper [
+
+	| guest |
+	guest := hypervisor create: 'sleeper'.
+	guest command: #( 'sleep' ).
+	guest start.
+	^ guest
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testCommandNeedsTheAgent [
+
+	| guest |
+	hypervisor agent: nil.
+	guest := hypervisor create: 'none'.
+	guest command: #( 'true' ).
+	self should: [ guest start ] raise: LPHypervisorError.
+	hypervisor agent: 'something else' asByteArray.
+	guest start.
+	self assert: (guest waitTimeoutSeconds: 10) equals: 255.
+	"What the kernel wrote is shown when the command did not start."
+	self assert: guest output equals: 'Booting the stand-in' , String lf
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testCommandThatCannotBeStarted [
+
+	| guest |
+	guest := self ran: #( 'missing' ).
+	self assert: guest exitCode equals: 127.
+	self assert: guest output equals: 'exec: "missing": executable file not found in $PATH' , String lf
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testConsoleKeepsTheKernelApart [
+
+	| console |
+	console := LPGuestConsole new.
+	console openForProgram.
+	console nextPutAll: 'boot' , String lf from: #kernel.
+	self assert: (console outputFrom: 0) value equals: ''.
+	console programStarted.
+	console nextPutAll: 'one' from: #output.
+	console nextPutAll: 'noise' from: #kernel.
+	console nextPutAll: 'two' from: #output.
+	console nextPutAll: 'three' from: #error.
+	self assert: (console piecesFrom: 0) value equals: {
+			(#output -> 'one').
+			(#output -> 'two').
+			(#error -> 'three') }.
+	self assert: (console piecesFrom: 6) value first equals: #output -> 'ne'.
+	self assert: console contents equals: 'boot' , String lf , 'onenoisetwothree'.
+	console close.
+	console openForProgram.
+	console nextPutAll: 'why it failed' from: #kernel.
+	self assert: (console outputFrom: 0) value equals: 'onetwothree'.
+	console close.
+	self assert: (console outputFrom: 0) value equals: 'onetwothreewhy it failed'
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testFramesInPieces [
+
+	| guest link bytes |
+	guest := hypervisor create: 'pieces'.
+	link := LPAgentLink on: guest.
+	bytes := ('kernel' asByteArray , (LPAgentLink frame: $O number: 9 contents: 'lost' asByteArray) , 'again' asByteArray) asString.
+	bytes do: [ :each | link nextPutAll: each asString ].
+	link nextPutAll: bytes.
+	self assert: guest console contents equals: 'kernelagainkernelagain'
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testInputOfACommand [
+
+	| guest |
+	guest := hypervisor create: 'reader'.
+	guest command: #( 'cat' ).
+	guest process
+		takesInput: true;
+		type: 'before the start, '.
+	guest start.
+	guest type: 'and after it'.
+	guest process closeInput.
+	self assert: (guest waitTimeoutSeconds: 10) equals: 0.
+	self assert: guest output equals: 'before the start, and after it'
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testMoreInputThanFits [
+
+	| guest process text |
+	guest := self sleeper.
+	text := String new: 100000 streamContents: [ :stream | 1 to: 100000 do: [ :index | stream nextPut: (Character value: index \\ 251) ] ].
+	process := guest newProcess: #( 'cat' ).
+	process
+		takesInput: true;
+		start;
+		type: text asByteArray;
+		waitForRoom;
+		closeInput.
+	self assert: (process waitTimeoutSeconds: 20) equals: 0.
+	self assert: process console contents equals: text
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testProgramsNextToTheCommand [
+
+	| guest one two |
+	guest := self sleeper.
+	guest environment: #( 'A=1' 'B=2' ).
+	one := guest newProcess: #( 'env' ).
+	one
+		environment: #( 'B=3' 'A' 'C=it''s "so"' );
+		start.
+	self assert: (one waitTimeoutSeconds: 10) equals: 0.
+	self assert: one console contents lines equals: #( 'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' 'HOSTNAME=sleeper' 'B=3' 'C=it''s "so"' 'HOME=/root' ).
+	one := guest newProcess: #( 'fail' 'no' ).
+	two := guest newProcess: #( 'exit' '4' ).
+	one start.
+	two start.
+	self assert: (one waitTimeoutSeconds: 10) equals: 0.
+	self assert: (two waitTimeoutSeconds: 10) equals: 4.
+	self assert: (one console piecesFrom: 0) value equals: { (#error -> ('no' , String lf)) }.
+	one := guest newProcess: #( 'missing' ).
+	one start.
+	self assert: (one waitTimeoutSeconds: 10) equals: 127.
+	self assert: one failure equals: 'exec: "missing": executable file not found in $PATH'.
+	self assert: guest output equals: ''.
+	self assert: guest isRunning
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testProgramsEndWithTheMachine [
+
+	| guest process |
+	guest := self sleeper.
+	process := guest newProcess: #( 'sleep' ).
+	process start.
+	self assert: (process waitTimeoutSeconds: 0.2) isNil.
+	process signal: 2.
+	self assert: (process waitTimeoutSeconds: 10) equals: 130.
+	process := guest newProcess: #( 'sleep' ).
+	process start.
+	guest kill.
+	self assert: (process waitTimeoutSeconds: 10) equals: 137.
+	self should: [ (guest newProcess: #( 'true' )) start ] raise: LPHypervisorError
+]
+
+{ #category : 'tests' }
+LPHypervisorTest >> testTerminalChangesItsSize [
+
+	| process |
+	process := self sleeper newProcess: #( 'size' ).
+	process
+		terminal: true;
+		start.
+	self assert: (process waitTimeoutSeconds: 0.2) isNil.
+	process rows: 50 columns: 300.
+	self assert: (process waitTimeoutSeconds: 10) equals: 0.
+	self assert: process console contents equals: '50 300' , String lf
 ]

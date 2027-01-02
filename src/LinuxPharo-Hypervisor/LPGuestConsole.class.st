@@ -1,5 +1,5 @@
 "
-I am the console of a guest: every byte its machine has written, in order, and a way to wait for more. Reading takes nothing away. A reader keeps the position up to which it has read, so several can follow the same guest.
+I am the console of a guest, or of a program in it: every byte written, in order, and a way to wait for more. Reading takes nothing away. A reader keeps the position up to which it has read, so several can follow the same guest.
 
 	position := console position.
 	guest type: 'uname -sm' , String lf.
@@ -8,7 +8,7 @@ I am the console of a guest: every byte its machine has written, in order, and a
 
 The bytes are the ones the kernel wrote, one Character for each. Decoding them is the reader's business.
 
-A boot can begin with lines that are not a program's: openHidingUpTo: names the line that ends them. contents has every byte all the same, and outputFrom: leaves those lines out, also while they are still coming. A boot that ends without writing that line hides nothing, so that one can see why.
+I know of each byte whether it is a program's #output (its standard output or its terminal), its #error, or what the #kernel wrote around it. contents has every byte. outputFrom: leaves out the kernel's, and piecesFrom: answers the two kinds apart. With openForProgram nothing is output until programStarted; a boot that closes before that shows what the kernel wrote, so that one can see why.
 "
 Class {
 	#name : 'LPGuestConsole',
@@ -19,9 +19,8 @@ Class {
 		'lock',
 		'waiters',
 		'closed',
-		'hidden',
-		'marker',
-		'bootStart'
+		'kinds',
+		'held'
 	],
 	#category : 'LinuxPharo-Hypervisor',
 	#package : 'LinuxPharo-Hypervisor'
@@ -33,7 +32,8 @@ LPGuestConsole >> close [
 
 	lock critical: [
 		closed := true.
-		marker := nil.
+		held ifNotNil: [ self showFrom: held ].
+		held := nil.
 		self wake ]
 ]
 
@@ -75,83 +75,13 @@ LPGuestConsole >> initialize [
 	lock := Semaphore forMutualExclusion.
 	waiters := OrderedCollection new.
 	closed := false.
-	hidden := OrderedCollection new.
-	bootStart := 0
+	kinds := OrderedCollection new
 ]
 
 { #category : 'accessing' }
 LPGuestConsole >> isClosed [
 
 	^ closed
-]
-
-{ #category : 'private' }
-LPGuestConsole >> lookForMarkerFrom: anOldEnd upTo: aNewEnd [
-	"Only from inside lock. When the line that ends the hidden part of this boot is there,
-	note the part."
-
-	| line start |
-	line := marker , String lf.
-	start := buffer findString: line startingAt: (bootStart max: anOldEnd - line size) + 1.
-	(start = 0 or: [ start + line size - 1 > aNewEnd ]) ifTrue: [ ^ self ].
-	hidden add: bootStart -> (start + line size - 1).
-	marker := nil
-]
-
-{ #category : 'writing' }
-LPGuestConsole >> nextPutAll: aString [
-	"What the machine writes."
-
-	lock critical: [
-		| end |
-		end := position + aString size.
-		end > buffer size ifTrue: [ buffer := (String new: end * 2) replaceFrom: 1 to: position with: buffer startingAt: 1; yourself ].
-		buffer replaceFrom: position + 1 to: end with: aString startingAt: 1.
-		marker ifNotNil: [ self lookForMarkerFrom: position upTo: end ].
-		position := end.
-		self wake ]
-]
-
-{ #category : 'accessing' }
-LPGuestConsole >> open [
-
-	self openHidingUpTo: nil
-]
-
-{ #category : 'accessing' }
-LPGuestConsole >> openHidingUpTo: aStringOrNil [
-	"More is coming. With a line, what comes now up to and including that line is not
-	output."
-
-	lock critical: [
-		closed := false.
-		marker := aStringOrNil.
-		bootStart := position ]
-]
-
-{ #category : 'accessing' }
-LPGuestConsole >> outputEnd [
-	"The position that a reader of output starts from who wants only what is still to come."
-
-	^ marker ifNil: [ position ] ifNotNil: [ bootStart ]
-]
-
-{ #category : 'accessing' }
-LPGuestConsole >> outputFrom: aPosition [
-	"Answer the association of the position up to which I have read and what was output from
-	aPosition to there. While a hidden part is still coming, the position is its start."
-
-	^ lock critical: [
-		  | end from out |
-		  end := marker ifNil: [ position ] ifNotNil: [ bootStart ].
-		  from := aPosition min: end.
-		  out := WriteStream on: String new.
-		  hidden do: [ :part |
-			  (part value > from and: [ part key < end ]) ifTrue: [
-				  part key > from ifTrue: [ out nextPutAll: (buffer copyFrom: from + 1 to: part key) ].
-				  from := part value ] ].
-		  from < end ifTrue: [ out nextPutAll: (buffer copyFrom: from + 1 to: end) ].
-		  end -> out contents ]
 ]
 
 { #category : 'accessing' }
@@ -201,4 +131,115 @@ LPGuestConsole >> wake [
 
 	waiters do: [ :each | each signal ].
 	waiters removeAll
+]
+
+{ #category : 'private' }
+LPGuestConsole >> indexOfKindAt: aPosition [
+	"Of the association in kinds that the byte after aPosition belongs to. Who asks reads near
+	the end."
+
+	| index |
+	index := kinds size.
+	[ index > 1 and: [ (kinds at: index - 1) key > aPosition ] ] whileTrue: [ index := index - 1 ].
+	^ index
+]
+
+{ #category : 'writing' }
+LPGuestConsole >> nextPutAll: aString [
+	"What the machine writes, when all of it is output."
+
+	self nextPutAll: aString from: #output
+]
+
+{ #category : 'writing' }
+LPGuestConsole >> nextPutAll: aString from: aSymbol [
+	"aSymbol says what wrote it: #output, #error or #kernel."
+
+	aString isEmpty ifTrue: [ ^ self ].
+	lock critical: [
+		| end |
+		end := position + aString size.
+		end > buffer size ifTrue: [ buffer := (String new: end * 2) replaceFrom: 1 to: position with: buffer startingAt: 1; yourself ].
+		buffer replaceFrom: position + 1 to: end with: aString startingAt: 1.
+		position := end.
+		(kinds isNotEmpty and: [ kinds last value == aSymbol ])
+			ifTrue: [ kinds last key: end ]
+			ifFalse: [ kinds add: end -> aSymbol ].
+		self wake ]
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> open [
+	"More is coming."
+
+	lock critical: [ closed := false ]
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> openForProgram [
+	"More is coming, and until programStarted it is not output."
+
+	lock critical: [
+		closed := false.
+		held := position ]
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> outputEnd [
+	"The position that a reader of output starts from who wants only what is still to come."
+
+	^ held ifNil: [ position ]
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> outputFrom: aPosition [
+	"Answer the association of the position up to which I have read and what was output from
+	aPosition to there."
+
+	| pieces |
+	pieces := self piecesFrom: aPosition.
+	^ pieces key -> (String streamContents: [ :stream | pieces value do: [ :each | stream nextPutAll: each value ] ])
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> piecesFrom: aPosition [
+	"Answer the association of the position up to which I have read and the output from
+	aPosition to there: an array of associations of #output or #error and a String."
+
+	^ lock critical: [
+		  | end from pieces index |
+		  end := self outputEnd.
+		  from := aPosition min: end.
+		  pieces := OrderedCollection new.
+		  from < end ifTrue: [
+			  index := self indexOfKindAt: from.
+			  [ from < end ] whileTrue: [
+				  | part to |
+				  part := kinds at: index.
+				  to := part key min: end.
+				  part value == #kernel ifFalse: [ pieces add: part value -> (buffer copyFrom: from + 1 to: to) ].
+				  from := to.
+				  index := index + 1 ] ].
+		  end -> pieces asArray ]
+]
+
+{ #category : 'accessing' }
+LPGuestConsole >> programStarted [
+
+	lock critical: [
+		held := nil.
+		self wake ]
+]
+
+{ #category : 'private' }
+LPGuestConsole >> showFrom: aPosition [
+	"Only from inside lock. What the kernel has written since is output after all."
+
+	| index |
+	aPosition = position ifTrue: [ ^ self ].
+	index := self indexOfKindAt: aPosition.
+	(index = 1 ifTrue: [ 0 ] ifFalse: [ (kinds at: index - 1) key ]) < aPosition ifTrue: [
+		kinds add: aPosition -> (kinds at: index) value beforeIndex: index.
+		index := index + 1 ].
+	index to: kinds size do: [ :each | (kinds at: each) value: #output ]
 ]

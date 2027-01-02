@@ -53,9 +53,6 @@ jobs:
       - name: Run the tests
         run: LLVM2PHARO=work/llvm2pharo PHARO_VM=$PWD/work/vm/pharo checks/hypervisor/check.sh
 
-      - name: Build the kernel as bitcode
-        run: ./build.sh build
-
       - name: One machine, then ten
         run: |
           tools/machines/many.sh 1

@@ -39,3 +39,4 @@ here by [0010](0010-documentation-lives-here.md).
 | [0025 Every process has a memory of its own](0025-a-memory-of-its-own-for-every-process.md) | Working plan, built; replaces the plan of 0018 |
 | [0027 One interface to many machines, and what it asks of the guest](0027-one-interface-to-many-machines.md) | Proposed, built |
 | [0029 /dev/kvm is the host's, passed on](0029-dev-kvm-is-the-hosts.md) | Working plan, built |
+| [0030 An agent runs the programs of a guest](0030-an-agent-runs-the-programs-of-a-guest.md) | Proposed, built |

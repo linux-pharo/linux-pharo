@@ -12,7 +12,6 @@ this way is in
 
 ```sh
 ./build.sh fetch
-./build.sh build
 tools/machines/many.sh 10      # ten machines, each checked
 tools/machines/serve.sh        # or: answer the docker command
 ```
@@ -25,6 +24,9 @@ docker run --rm busybox uname -a
 docker run -d --name one busybox sh -c 'echo hello; sleep 600'
 docker ps
 docker logs one
+docker exec one ps
+docker exec -it one sh         # a second shell in the same Linux
+docker run --rm -it busybox sh # a new Linux, to type in
 docker rm -f one
 ```
 
@@ -38,11 +40,12 @@ and the machines reach the Internet.
 
 ```smalltalk
 hypervisor := LPHypervisor on: kernelClass.    "a translated kernel"
+hypervisor agent: agentBytes.                  "tools/machines/agent.c, built"
 guest := hypervisor create: 'web'.
 guest initrd: bytes; command: #( 'uname' '-a' ).
 guest start.
 guest wait.                                    "0"
-guest console contents.                        "what it wrote"
+guest output.                                  "what it wrote"
 guest remove.
 ```
 
@@ -51,33 +54,46 @@ guest remove.
 | `create: name` | A new guest, not started. The name is its own |
 | `guests`, `guestNamed:` | All of them, in the order they were made; one by name |
 | `remove: guest` | Take it out. Not while it runs |
+| `agent:` | The first program of guests with a command |
 | `announcer` | Announces `LPGuestChanged` (a guest and #created, #running, #exited or #removed) |
 
 | `LPGuest` | |
 |---|---|
 | `initrd:`, `command:` | A cpio archive, not compressed, and what to run in it. Without a command the kernel runs its `/init` |
-| `environment:`, `hostname:`, `nameServer:` | Variables of the command, as `NAME=VALUE`; `HOSTNAME`; `/etc/resolv.conf` |
+| `environment:`, `hostname:`, `nameServer:` | Variables of every program, as `NAME=VALUE`; the name of the machine, also in `HOSTNAME`; `/etc/resolv.conf` |
+| `process`, `newProcess:` | The command as an `LPGuestProcess`; another program to run next to it |
 | `network:`, `address:`, `gateway:` | A switch, and the address in it |
 | `start` | Boot a new machine and return |
 | `wait`, `waitTimeoutSeconds:` | Until it has ended; the exit code |
-| `type:` | Type on the console |
+| `type:` | Type on the console, or to the command |
 | `console` | All that was written: `contents`, `position`, `contentsFrom:`, `waitFor:after:timeoutSeconds:` |
-| `output` | The same without what came before the command of each boot |
+| `output` | What the command wrote, without the kernel's messages |
 | `exits`, `waitForExits:` | How often the machine has ended; wait for the next end, also before a start |
 | `stop`, `stopTimeoutSeconds:` | Ask to stop, and cut the power when that takes too long |
 | `signal:` | Send the command a signal that it handles |
 | `kill` | Cut the power |
 | `state`, `exitCode`, `failure`, `createdAt`, `startedAt`, `finishedAt`, `name`, `number` | |
 
+| `LPGuestProcess` | |
+|---|---|
+| `terminal:`, `takesInput:`, `directory:`, `environment:` | How it runs; before the start |
+| `start`, `wait`, `waitTimeoutSeconds:`, `exitCode`, `failure` | As for a guest; `failure` says why it could not be started |
+| `type:`, `closeInput` | Its input, and the end of it |
+| `rows:columns:` | The size of its terminal, also while it runs |
+| `signal:` | Send it a signal |
+| `console` | What it wrote: `contents`, and `piecesFrom:` with its output and its error apart |
+
 What the `docker` command does is then a few messages:
 
 | `docker` | Messages |
 |---|---|
-| `create` | `create:`, then `initrd:`, `command:`, `environment:`, `hostname:` |
+| `create` | `create:`, then `initrd:`, `command:`, `environment:`, `hostname:`, and of the `process` `terminal:`, `takesInput:`, `directory:` |
 | `start` | `start` |
 | `run` | those, then `exits` and `console` as the output comes |
 | `wait` | `waitForExits:` |
-| `logs` | `console outputFrom:` |
+| `exec` | `newProcess:`, then as for the command |
+| what is typed, the size of the window | `type:`, `closeInput`, `rows:columns:` |
+| `logs` | `console piecesFrom:` |
 | `ps`, `inspect` | `guests`, and of each `state`, `exitCode`, the times |
 | `stop`, `kill`, `rm`, `rm -f` | `stopTimeoutSeconds:`; `kill` or `signal:`; `remove`; `kill` and `remove` |
 
@@ -96,28 +112,50 @@ is why the console is quiet about the kernel by default (`loglevel=0` on the
 command line). `kernelOptions: 'loglevel=7'` shows the boot.
 
 The kernel still writes two lines before it has read its command line
-(`arch/pharo` registers its console first). With a command, the script writes a
-line of its own just before the command, and `output`, which `docker logs`
-shows, leaves out what came up to it.
+(`arch/pharo` registers its console first). With a command, `output`, which
+`docker logs` shows, leaves out what the kernel wrote, unless the command
+never started.
 
-## A command
+## A command, and other programs next to it
 
 The initramfs is the one you give. With a command, the hypervisor puts a
-second cpio archive behind it, which the kernel unpacks on top: a script that
-becomes the first program (`rdinit=`). It sets the variables, runs the command
-with nothing to read and ends with its status, which ends the machine. The
-script needs `/bin/sh` in your initramfs, and mounts `/proc` when there is a
-`mount`. `docker logs` is free of the echo of what is typed only with an
-`stty` in the initramfs.
+second cpio archive behind it, which the kernel unpacks on top: a few devices
+and the **agent** (`tools/machines/agent.c`, 60 KB of bitcode), which becomes
+the first program (`rdinit=`). The image asks it to run the command, and
+later other programs. Each gets a pseudo terminal or pipes of its own, and
+the agent carries what they read and write over the one console of the
+machine. Both ends send frames: a byte that is in no message of the kernel,
+what it is, which program, how long. The head of `agent.c` lists them;
+`LPAgentLink` is the end in the image. Why it is built this way is in
+[decision 0030](../decisions/0030-an-agent-runs-the-programs-of-a-guest.md).
 
-`stop` types a line on the console. For a command, a process that the script
-leaves reads it and does what Docker does to the first program of a container:
-it sends the command SIGTERM when `/proc/PID/status` says that the command has
-a handler for it, and nothing otherwise. The power is cut when the time has
-passed (exit code 137). A shell that has `trap` for it ends as its handler
-says. `signal:`, and `docker kill -s`, do the same for other signals. Without
-a command the line is `exit`, which ends a shell that is the first program; a
-shell that is busy does not read it. `stopRequest:` sets another line.
+```smalltalk
+guest command: #( 'sleep' '600' ); start.
+shell := guest newProcess: #( 'sh' ).
+shell terminal: true; takesInput: true; rows: 24 columns: 80; start.
+shell type: 'echo hello' , String lf.
+shell console contents.                        "what it wrote"
+shell type: 'exit 3' , String lf.
+shell wait.                                    "3"
+```
+
+The command is process 1 of a PID namespace, and the others run in the same
+one, as in a container. So the kernel does what Docker's users know:
+
+- process 1 gets only the signals that it has a handler for, from `stop`,
+  `signal:` and Ctrl-C alike. `stop` asks with SIGTERM and cuts the power when
+  the time has passed (exit code 137);
+- when it ends, every other program ends, and with the agent the machine,
+  whose exit code is the command's;
+- `ps` shows the command and what was started next to it, and nothing else.
+
+Input goes to a program only as far as it reads: the agent holds 16 KiB for
+each, and the rest waits in the image. Output is never held back.
+
+Without a command the kernel runs the `/init` of the initramfs, there is no
+agent, and `stop` types `exit` on the console, which ends a shell that is the
+first program; a shell that is busy does not read it. `stopRequest:` sets
+another line.
 
 ## Sharing the processor
 
@@ -145,9 +183,10 @@ request with an `Origin` header (a web page):
 | `GET`, `HEAD /_ping`, `GET /version`, `/info` | every command, `version` |
 | `GET /containers/json` | `ps`, `ps -a`, `ps -f name=` |
 | `GET /containers/{id}/json` | `inspect`, and `logs`, `port` |
-| `POST /containers/create` | `create`, `run`, with `--name`, `--rm`, `-e`, `-p`, `--hostname`, `--stop-timeout` |
+| `POST /containers/create` | `create`, `run`, with `--name`, `--rm`, `-i`, `-t`, `-e`, `-w`, `-p`, `--hostname`, `--stop-timeout` |
 | `POST /containers/{id}/start`, `stop`, `kill`, `wait` | `start`, `stop`, `kill`, `wait` |
-| `POST /containers/{id}/attach` | `run` and `start -a` in the foreground |
+| `POST /containers/{id}/attach`, `resize` | `run`, `start -a` and `attach` in the foreground, and the size of the window |
+| `POST /containers/{id}/exec`, `/exec/{id}/start`, `resize`, `GET /exec/{id}/json` | `exec`, with `-i`, `-t`, `-d`, `-e`, `-w` |
 | `GET /containers/{id}/logs` | `logs`, `logs -f`, `--tail` |
 | `DELETE /containers/{id}` | `rm`, `rm -f`, `--rm` |
 
@@ -156,20 +195,24 @@ command (`addImage:initrd:command:`).
 
 How it differs from Docker:
 
-- A guest has one console. What a program writes to its standard error comes
-  out on the standard output of the `docker` command.
-- The command is not process 1 of the machine: the script is. Only signals
-  behave as if it were.
+- A command that cannot be started ends the container with 127 or 126 and the
+  reason in its error output; Docker refuses to start it. `exec -d` does not
+  say that it failed.
 - `-p` listens on 127.0.0.1 unless the request names an address, and publishes
   TCP only.
-- Volumes, the working directory, resource limits and `-i` are ignored, and
-  the `docker` command says so in a warning. `-t` gets the output without a
-  terminal. `exec`, `pull` and images from a registry are not there, and what
-  else the server does not read of a request is ignored without a word.
+- Volumes and resource limits are ignored, and the `docker` command says so in
+  a warning. Every program runs as root, and `exec -u` with another user is
+  refused. `pull` and images from a registry are not there, and what else the
+  server does not read of a request is ignored without a word.
+
+Ctrl-P Ctrl-Q detaches from a terminal. Over TCP the `docker` command (29.10)
+does not end then, and not with Docker's own daemon behind a TCP forwarder
+either; through a Unix socket it does (`checks/docker/forward.py SOCKET PORT`).
 
 `checks/docker/compare.sh` runs the same commands against the Docker daemon of
 the computer and against the server, and compares their output and exit
-status. The workflow `docker` runs it on x86_64 and arm64.
+status; on a terminal, what is shown there (`checks/docker/terminal.py` types).
+The workflow `docker` runs it on x86_64 and arm64.
 
 ## What was measured
 

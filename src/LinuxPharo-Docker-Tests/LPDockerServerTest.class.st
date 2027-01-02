@@ -36,6 +36,7 @@ LPDockerServerTest >> setUp [
 
 	super setUp.
 	hypervisor := LPHypervisor on: LPStandInKernel.
+	hypervisor agent: 'the agent' asByteArray.
 	server := LPDockerServer on: hypervisor.
 	server
 		addImage: 'shell' initrd: #[  ] command: nil;
@@ -133,7 +134,7 @@ LPDockerServerTest >> testAttachBeforeStart [
 	stream timeout: 20.
 	[
 	stream
-		nextPutAll: ('POST /containers/a/attach?stream=1&stdout=1 HTTP/1.1' , String crlf , 'Host: x' , String crlf , 'Connection: Upgrade'
+		nextPutAll: ('POST /containers/a/attach?stream=1&stdout=1&stderr=1 HTTP/1.1' , String crlf , 'Host: x' , String crlf , 'Connection: Upgrade'
 				 , String crlf , 'Upgrade: tcp' , String crlf , 'Content-Length: 0' , String crlf , String crlf) asByteArray;
 		flush.
 	(Delay forMilliseconds: 200) wait.
@@ -148,7 +149,7 @@ LPDockerServerTest >> testAttachBeforeStart [
 LPDockerServerTest >> testAttachToARunningContainer [
 
 	| socket stream |
-	self create: 'r' body: '{"Image":"shell","Cmd":["step"]}'.
+	self create: 'r' body: '{"Image":"shell","Cmd":["step"],"OpenStdin":true}'.
 	self client: '/containers/r/start' method: #POST body: nil.
 	(Delay forMilliseconds: 300) wait.
 	socket := Socket newTCP.
@@ -246,7 +247,7 @@ LPDockerServerTest >> testAutoRemove [
 LPDockerServerTest >> testFollowLogs [
 
 	| result done guest |
-	self create: 'f' body: '{"Image":"shell","Cmd":["step"]}'.
+	self create: 'f' body: '{"Image":"shell","Cmd":["step"],"OpenStdin":true}'.
 	self client: '/containers/f/start' method: #POST body: nil.
 	done := Semaphore new.
 	[ result := self logsOf: 'f' query: '&follow=1'. done signal ] fork.
@@ -263,7 +264,7 @@ LPDockerServerTest >> testIgnoredOptionsAreSaid [
 	| warnings |
 	warnings := [ :aName :aString | (STONJSON fromString: (self create: aName body: aString) contents) at: 'Warnings' ].
 	self assert: (warnings value: 'plain' value: '{"Image":"shell","WorkingDir":"","OpenStdin":false,"HostConfig":{"Binds":null,"Memory":0}}') isEmpty.
-	self assert: (warnings value: 'asking' value: '{"Image":"shell","WorkingDir":"/tmp","OpenStdin":true,"HostConfig":{"Binds":["/a:/b"],"Memory":1048576}}') size equals: 4
+	self assert: (warnings value: 'asking' value: '{"Image":"shell","HostConfig":{"Binds":["/a:/b"],"Memory":1048576}}') size equals: 2
 ]
 
 { #category : 'tests' }
@@ -369,4 +370,170 @@ LPDockerServerTest >> testRefusals [
 	client request headers at: 'Origin' put: 'http://example.com'.
 	client get; close.
 	self assert: client response code equals: 403
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> exchange: aPath body: aString with: aBlock [
+	"Take over a connection as the docker command does; aBlock is evaluated after the head of
+	the answer, and may take the stream. Answer that head and all that came after it."
+
+	| socket stream head |
+	socket := Socket newTCP.
+	socket connectTo: #[ 127 0 0 1 ] port: server port.
+	stream := SocketStream on: socket.
+	stream binary.
+	stream timeout: 20.
+	^ [
+	  stream
+		  nextPutAll: ('POST ' , aPath , ' HTTP/1.1' , String crlf , 'Host: x' , String crlf , 'Connection: Upgrade' , String crlf
+				   , 'Upgrade: tcp' , String crlf , 'Content-Type: application/json' , String crlf , 'Content-Length: '
+				   , aString size printString , String crlf , String crlf , aString) asByteArray;
+		  flush.
+	  head := String streamContents: [ :all | [ all contents endsWith: String crlf , String crlf ] whileFalse: [ all nextPut: stream next asCharacter ] ].
+	  aBlock cull: stream.
+	  { head. stream upToEnd } ] ensure: [ stream close ]
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> execIn: aName body: aString [
+	"The id"
+
+	^ (STONJSON fromString: (self client: '/containers/' , aName , '/exec' method: #POST body: aString) contents) at: 'Id'
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> exitCodeOf: anId [
+
+	^ (STONJSON fromString: (self get: '/exec/' , anId , '/json') contents) at: 'ExitCode'
+]
+
+{ #category : 'helpers' }
+LPDockerServerTest >> running: aName [
+
+	self create: aName body: '{"Image":"shell","Cmd":["sleep"]}'.
+	self client: '/containers/' , aName , '/start' method: #POST body: nil
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testAttachWithInput [
+	"docker run -i: the client sends, closes its side, and still reads."
+
+	self
+		assert: (self halfClose: 3 input: 'early' create: '{"Image":"shell","Cmd":["cat"],"OpenStdin":true,"StdinOnce":true}')
+		equals: '3 b''\x01\x00\x00\x00\x00\x00\x00\x05early''' , String lf
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testDetachFromATerminal [
+	"The docker command closes the connection when Ctrl-P Ctrl-Q is typed. That ends the
+	answer, and not the command, which would read on."
+
+	self
+		assert: (self halfClose: 1 input: '' create: '{"Image":"shell","Cmd":["cat"],"Tty":true,"OpenStdin":true,"StdinOnce":true}')
+		equals: '1 b''''' , String lf
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testDetachKeys [
+	"Ctrl-P Ctrl-Q end the answer, and not the command. Ctrl-P and something else is typed."
+
+	| answer |
+	self create: 't' body: '{"Image":"shell","Cmd":["cat"],"Tty":true,"OpenStdin":true,"StdinOnce":true}'.
+	self client: '/containers/t/start' method: #POST body: nil.
+	#( '' #[ 16 17 ] '&detachKeys=ctrl-a%2Cb' #[ 1 98 ] ) pairsDo: [ :query :keys |
+		answer := self exchange: '/containers/t/attach?stream=1&stdin=1&stdout=1&stderr=1' , query body: '' with: [ :stream |
+			          stream
+				          nextPutAll: #[ 97 16 98 ];
+				          flush.
+			          self assert: (stream next: 3) equals: #[ 97 16 98 ].
+			          stream
+				          nextPutAll: keys;
+				          flush ].
+		self assert: answer second isEmpty ].
+	self assert: (((self inspect: 't') at: 'State') at: 'Running')
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testExec [
+
+	| id answer info |
+	self running: 'c'.
+	id := self execIn: 'c' body: '{"Cmd":["fail","no"],"AttachStdout":true,"AttachStderr":true}'.
+	answer := self exchange: '/exec/' , id , '/start' body: '{"Detach":false,"Tty":false}' with: [  ].
+	self assert: (answer first beginsWith: 'HTTP/1.1 101 UPGRADED').
+	self assert: answer second equals: #[ 2 0 0 0 0 0 0 3 ] , ('no' , String lf) asByteArray.
+	info := STONJSON fromString: (self get: '/exec/' , id , '/json') contents.
+	self assert: (info at: 'ExitCode') equals: 0.
+	self deny: (info at: 'Running').
+	self assert: ((info at: 'ProcessConfig') at: 'arguments') equals: #( 'no' ).
+	self assert: (self client: '/exec/' , id , '/start' method: #POST body: '{}') code equals: 409.
+	id := self execIn: 'c' body: '{"Cmd":["exit","6"]}'.
+	self assert: (self client: '/exec/' , id , '/start' method: #POST body: '{"Detach":true}') code equals: 200.
+	(Delay forMilliseconds: 300) wait.
+	self assert: (self exitCodeOf: id) equals: 6.
+	"None of it is in the logs of the container."
+	self assert: (self logsOf: 'c' query: '') equals: ''
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testExecOfWhatIsNotThere [
+
+	| id answer |
+	self running: 'c'.
+	id := self execIn: 'c' body: '{"Cmd":["missing"],"AttachStdout":true,"AttachStderr":true}'.
+	answer := self exchange: '/exec/' , id , '/start' body: '{}' with: [  ].
+	self assert: (answer second allButFirst: 8) asString
+		equals: 'OCI runtime exec failed: exec failed: unable to start container process: exec: "missing": executable file not found in $PATH' , String crlf.
+	self assert: (self exitCodeOf: id) equals: 127
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testExecOnATerminal [
+
+	| id answer |
+	self running: 'c'.
+	id := self execIn: 'c' body: '{"Cmd":["size"],"Tty":true,"AttachStdin":true,"AttachStdout":true,"AttachStderr":true,"ConsoleSize":[24,80]}'.
+	self assert: (self exitCodeOf: id) isNil.
+	answer := self exchange: '/exec/' , id , '/start' body: '{"Tty":true}' with: [
+		          self assert: (self client: '/exec/' , id , '/resize?h=40&w=132' method: #POST body: nil) code equals: 200 ].
+	self assert: answer second asString equals: '40 132' , String lf
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testExecRefusals [
+
+	self assert: (self client: '/exec/nothing/start' method: #POST body: '{}') code equals: 404.
+	self running: 'c'.
+	self assert: (self client: '/containers/c/exec' method: #POST body: '{"Cmd":[]}') code equals: 400.
+	self assert: (self client: '/containers/c/exec' method: #POST body: '{"Cmd":["true"],"User":"nobody"}') code equals: 400.
+	self client: '/containers/c/kill' method: #POST body: nil.
+	self client: '/containers/c/wait' method: #POST body: nil.
+	self assert: (self client: '/containers/c/exec' method: #POST body: '{"Cmd":["true"]}') code equals: 409
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testLogsKeepTheErrorsApart [
+
+	self create: 'e' body: '{"Image":"shell","Cmd":["fail","no"]}'.
+	self client: '/containers/e/start' method: #POST body: nil.
+	self client: '/containers/e/wait' method: #POST body: nil.
+	self assert: (self logsOf: 'e' query: '') asByteArray equals: #[ 2 0 0 0 0 0 0 3 ] , ('no' , String lf) asByteArray
+]
+
+{ #category : 'tests' }
+LPDockerServerTest >> testTailOfSeveralPieces [
+
+	| response tail |
+	response := LPDockerStreamResponse on: LPGuestConsole new from: 0 until: [ true ].
+	tail := [ :number :pieces |
+		        response tail: number.
+		        ((response lastLinesOf: pieces) collect: [ :each | each value ]) inject: '' into: [ :all :each | all , each ] ].
+	{ { 1. 'three' , String lf }. { 2. 'two' , String lf , 'three' , String lf }. { 0. '' }.
+	  { 3. 'one' , String lf , 'two' , String lf , 'three' , String lf }. { 9. 'one' , String lf , 'two' , String lf , 'three' , String lf } } do: [ :each |
+		self
+			assert: (tail value: each first value: {
+						 (#output -> ('one' , String lf , 'tw')).
+						 (#error -> ('o' , String lf)).
+						 (#output -> ('three' , String lf)) })
+			equals: each second ]
 ]

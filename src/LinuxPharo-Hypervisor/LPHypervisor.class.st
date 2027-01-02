@@ -2,6 +2,7 @@
 I run many small Linux machines in one image, and keep them by name.
 
 	hypervisor := LPHypervisor on: kernelClass.
+	hypervisor agent: agentBytes.
 	guest := hypervisor create: 'one'.
 	guest initrd: bytes; command: #( 'uname' '-a' ).
 	guest start.
@@ -9,7 +10,7 @@ I run many small Linux machines in one image, and keep them by name.
 	guest console contents.         ""Linux one ...""
 	guest remove.
 
-kernelClass is a translated kernel, a subclass of LPKernelMachine. All guests share it, and they share my program loader: a program that many of them run is read and translated once. Each has a linear memory of its own.
+agentBytes is the program that starts the commands of the guests (tools/machines/agent.c); guests without a command need none. kernelClass is a translated kernel, a subclass of LPKernelMachine. All guests share it, and they share my program loader: a program that many of them run is read and translated once. Each has a linear memory of its own.
 
 Priorities. The guests run at guestPriority, below the user interface, so a guest that computes without end does not stop the image, nor whoever talks to the guests. For the guests to take turns among themselves, a process just above them wakes every few milliseconds while one of them runs: a process that is preempted goes to the back of its priority's queue.
 
@@ -20,6 +21,7 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'kernelClass',
+		'agent',
 		'loader',
 		'guests',
 		'announcer',
@@ -36,6 +38,19 @@ Class {
 LPHypervisor class >> on: aKernelClass [
 
 	^ self new setKernelClass: aKernelClass
+]
+
+{ #category : 'accessing' }
+LPHypervisor >> agent [
+
+	^ agent
+]
+
+{ #category : 'accessing' }
+LPHypervisor >> agent: aByteArray [
+	"The executable that is the first program of every guest with a command."
+
+	agent := aByteArray
 ]
 
 { #category : 'accessing' }

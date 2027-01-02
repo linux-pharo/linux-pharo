@@ -3,7 +3,7 @@ image 'busybox' is the initial RAM file system that many.sh builds, with a shell
 serve.sh, after kernel.st."
 | server port |
 port := (OSEnvironment current at: 'LINUX_PHARO_DOCKER_PORT' ifAbsent: [ '2375' ]) asInteger.
-server := LPDockerServer on: (LPHypervisor on: (Smalltalk at: #LPKernel)).
+server := LPDockerServer on: (Smalltalk at: #LPMachines).
 server
 	addImage: 'busybox' initrd: (Smalltalk at: #LPInitrd) command: #( 'sh' );
 	port: port.

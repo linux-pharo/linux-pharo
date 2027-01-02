@@ -105,9 +105,6 @@ jobs:
       - name: Fetch what versions.lock names
         run: ./build.sh fetch
 
-      - name: Build the kernel as bitcode
-        run: ./build.sh build
-
       - name: A hundred machines in one image
         run: |
           free -m

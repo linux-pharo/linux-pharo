@@ -6,7 +6,6 @@
 # there yet.
 #
 #   ./build.sh fetch
-#   ./build.sh build
 #   tools/machines/many.sh [N]          (default: 10)
 #
 # Printed at the end: how many machines are at their prompts, the resident
@@ -15,8 +14,8 @@
 # ten seconds in which nothing is typed. Exit status: 0 when every check
 # passed.
 #
-#   WORK         where build.sh has put its sources and the kernel; what is
-#                built here goes to WORK/machines (default: ./work)
+#   WORK         where build.sh has put its sources; what is built here goes
+#                to WORK/machines (default: ./work)
 #   LINUX_SRC, LLVM2PHARO, MUSL_SRC, BUSYBOX_SRC, PHARO_VM
 #                as build.sh takes them (default: those in WORK)
 #   PHARO_IMAGE  the Pharo image, never modified (default: llvm2pharo's)
@@ -51,25 +50,25 @@ fi
 network=${LINUX_PHARO_NETWORK:-}
 out=$WORK/machines${network:+-net}
 mkdir -p "$out"
-fragments=
+# The kernel that build.sh builds lacks what the agent asks for: another one.
+fragments=$ROOT/tools/machines/kernel.config
 busybox_fragments=
-build=$WORK/build
+build=$out/build
 if [ -n "$network" ]; then
-	# The kernel that build.sh built has no network: another one.
-	fragments="$ROOT/experiments/kernel-features/fragments/net.config $ROOT/tools/network/kernel.config"
+	fragments="$fragments $ROOT/experiments/kernel-features/fragments/net.config $ROOT/tools/network/kernel.config"
 	busybox_fragments=$ROOT/tools/network/busybox.config
-	build=$out/build
 	MININET_SRC=$(realpath "${MININET_SRC:-$WORK/mininet-pharo}")
 	export MININET_PHARO_PACKAGES="$MININET_SRC/src"
 fi
-[ -e "$build/vmlinux.bc" ] || {
-	build=$out/build
-	[ -e "$build/vmlinux.bc" ] || FRAGMENTS=$fragments "$ROOT/tools/boot/build.sh" "$LINUX_SRC" "$build" > "$out/build.log" 2>&1
-}
+[ -e "$build/vmlinux.bc" ] || FRAGMENTS=$fragments "$ROOT/tools/boot/build.sh" "$LINUX_SRC" "$build" > "$out/build.log" 2>&1
 [ -e "$out/libc/lib/libc.a" ] || "$ROOT/tools/user/musl.sh" "$MUSL_SRC" "$out/libc" > "$out/libc.log" 2>&1
-[ -e "$out/busybox/busybox" ] || FRAGMENTS=$busybox_fragments "$ROOT/tools/user/busybox.sh" "$BUSYBOX_SRC" "$out/libc" "$out/busybox" > "$out/busybox.log" 2>&1
+[ -e "$out/busybox/busybox" ] || CONFIG=$HERE/busybox.config FRAGMENTS=$busybox_fragments "$ROOT/tools/user/busybox.sh" "$BUSYBOX_SRC" "$out/libc" "$out/busybox" > "$out/busybox.log" 2>&1
+"$ROOT/tools/user/program.sh" "$HERE/agent.c" "$out/agent" "$out/libc" > "$out/agent.log" 2>&1 || { cat "$out/agent.log" >&2; exit 1; }
 
 # A shell on the console, and nothing else.
+mkdir -p "$out/etc"
+echo "root:x:0:0:root:/root:/bin/sh" > "$out/etc/passwd"
+echo "root:x:0:" > "$out/etc/group"
 [ -e "$out/gen_init_cpio" ] || "${HOSTCC:-cc}" -O1 -o "$out/gen_init_cpio" "$LINUX_SRC/scripts/gen_init_cpio.c"
 {
 	echo "dir /dev 0755 0 0"
@@ -77,6 +76,11 @@ fi
 	echo "nod /dev/null 0666 0 0 c 1 3"
 	echo "nod /dev/urandom 0444 0 0 c 1 9"
 	echo "dir /proc 0755 0 0"
+	echo "dir /root 0700 0 0"
+	echo "dir /tmp 1777 0 0"
+	echo "dir /etc 0755 0 0"
+	echo "file /etc/passwd $out/etc/passwd 0644 0 0"
+	echo "file /etc/group $out/etc/group 0644 0 0"
 	echo "file /init $ROOT/tools/network/init 0755 0 0"
 	sed 's|/[^/]*$||' "$out/busybox/busybox.links" | sort -u | while read -r directory; do
 		while [ -n "$directory" ]; do
@@ -92,7 +96,7 @@ fi
 export LLVM2PHARO_ROOT="$LLVM2PHARO" LINUX_PHARO_SRC="$ROOT/src" LINUX_PHARO_MACHINES="$count"
 export LINUX_PHARO_BITCODE="$build/vmlinux.bc"
 export LINUX_PHARO_SECTIONS="$build/arch/pharo/kernel/vmlinux.sections"
-export LINUX_PHARO_INITRD="$out/initramfs.cpio"
+export LINUX_PHARO_INITRD="$out/initramfs.cpio" LINUX_PHARO_AGENT="$out/agent"
 exec "$PHARO_VM" --codeSize="${CODE_SIZE:-16m}" --headless \
 	"${PHARO_IMAGE:-$LLVM2PHARO/build/image/Pharo.image}" --no-default-preferences st \
 	"$LLVM2PHARO/scripts/load.st" "$HERE/kernel.st" "${START:-$HERE/many.st}"

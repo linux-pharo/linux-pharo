@@ -49,6 +49,12 @@ LPCpioArchive >> addExecutable: aName contents: someBytes [
 	self add: aName mode: 8r100755 major: 0 minor: 0 contents: someBytes
 ]
 
+{ #category : 'adding' }
+LPCpioArchive >> addFile: aName contents: someBytes [
+
+	self add: aName mode: 8r100644 major: 0 minor: 0 contents: someBytes
+]
+
 { #category : 'accessing' }
 LPCpioArchive >> contents [
 	"The archive, with the entry that ends it. Nothing can be added afterwards."
