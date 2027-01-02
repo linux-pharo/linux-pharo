@@ -1,0 +1,88 @@
+# What starting a program costs with the kernel and the image of the main branch and with
+# those of this branch, in turns on the same machine. For a branch only.
+name: measure-exec
+
+on:
+  push:
+    branches: [measure-exec]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        box: [1, 2]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      BEFORE: 9a68b45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Install clang, the LLVM tools and libLLVM
+        run: |
+          . ./versions.lock
+          sudo install -d /etc/apt/keyrings
+          curl --fail --silent --show-error --location https://apt.llvm.org/llvm-snapshot.gpg.key |
+            sudo tee /etc/apt/keyrings/apt.llvm.org.asc > /dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$CLANG_VERSION main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            "clang-$CLANG_VERSION" "lld-$CLANG_VERSION" "llvm-$CLANG_VERSION" "libllvm$CLANG_VERSION" \
+            make gcc flex bison bc unzip python3
+
+      - name: Fetch, build and boot what versions.lock names
+        run: ./build.sh fetch && ./build.sh build && ./build.sh boot
+
+      - name: Start programs in turns
+        if: always()
+        run: |
+          . ./versions.lock
+          lscpu
+          export LLVM2PHARO_LIBLLVM=/usr/lib/llvm-$CLANG_VERSION/lib/libLLVM.so.$CLANG_VERSION.1
+          [ -e "$LLVM2PHARO_LIBLLVM" ] || export LLVM2PHARO_LIBLLVM=libLLVM.so.$CLANG_VERSION.1
+          export LLVM2PHARO_ROOT=$PWD/work/llvm2pharo
+          git worktree add -q --detach work/before "$BEFORE"
+          mkdir work/before/work
+          for name in vm llvm2pharo musl-pharo mininet-pharo gns3-pharo busybox-src; do
+            ln -s "$PWD/work/$name" "work/before/work/$name"
+          done
+          (cd work/before && ./build.sh fetch && ./build.sh build)
+          for copy in 1 2 3 4 5 6 7 8; do cat work/linux/kernel/time/*.c; done | head -c 267000 > work/bench.txt
+          { cat work/user/initramfs.list; echo "file /bench $PWD/work/bench.txt 0644 0 0"; } > work/bench.list
+          work/user/gen_init_cpio work/bench.list > work/bench.cpio
+          export LINUX_PHARO_INITRD=$PWD/work/bench.cpio
+          ls -l work/busybox/busybox
+          measure() {
+            tree=$PWD; [ "$1" = after ] || tree=$PWD/work/before
+            LINUX_PHARO_SRC=$tree/src LINUX_PHARO_BITCODE=$tree/work/build/vmlinux.bc \
+              LINUX_PHARO_SECTIONS=$tree/work/build/arch/pharo/kernel/vmlinux.sections \
+              work/vm/pharo --codeSize=16m --stackPageSize=8k --edenSize=64m --headless \
+              work/llvm2pharo/build/image/Pharo.image --no-default-preferences st \
+              work/llvm2pharo/scripts/load.st tools/boot/measure-exec.st < /dev/null |
+              sed -n "s/^MEASURED\|^METHODS\|^STAGE\|^ERROR\|^NO PROMPT/& $1 $2/p"
+          }
+          {
+            for round in 1 2 3 4 5 6 7 8; do
+              if [ $((round % 2)) = 1 ]; then order="before after"; else order="after before"; fi
+              for side in $order; do
+                if [ $round -le 2 ]; then export EXEC_STAGES=1; else unset EXEC_STAGES; fi
+                measure $side $round
+              done
+            done
+          } | tee measured.txt
+
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: measured-${{ matrix.runner }}-${{ matrix.box }}
+          path: |
+            measured.txt
+            work/boot.log
