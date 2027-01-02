@@ -22,6 +22,7 @@ BaselineOfLinuxPharo >> baseline: spec [
 		spec
 			package: 'LinuxPharo-Machine';
 			package: 'LinuxPharo-Kernel' with: [ spec requires: #( 'LinuxPharo-Machine' ) ];
+			package: 'LinuxPharo-Kernel-Tests' with: [ spec requires: #( 'LinuxPharo-Kernel' ) ];
 			package: 'LinuxPharo-User' with: [ spec requires: #( 'LinuxPharo-Kernel' ) ];
 			package: 'LinuxPharo-Kvm' with: [ spec requires: #( 'LinuxPharo-User' ) ];
 			package: 'LinuxPharo-Kvm-Tests' with: [ spec requires: #( 'LinuxPharo-Kvm' ) ];
@@ -42,7 +43,8 @@ BaselineOfLinuxPharo >> baseline: spec [
 			group: 'docker' with: #( 'LinuxPharo-Docker' );
 			group: 'network' with: #( 'LinuxPharo-Network' );
 			group: 'lab' with: #( 'LinuxPharo-Network' 'Gns3Pharo' );
-			group: 'tests' with: #( 'LinuxPharo-Debugging-Tests' 'LinuxPharo-Hypervisor-Tests' 'LinuxPharo-Docker-Tests' ) ]
+			group: 'kernel-tests' with: #( 'LinuxPharo-Kernel-Tests' );
+			group: 'tests' with: #( 'LinuxPharo-Kernel-Tests' 'LinuxPharo-Debugging-Tests' 'LinuxPharo-Hypervisor-Tests' 'LinuxPharo-Docker-Tests' ) ]
 ]
 
 { #category : 'accessing' }

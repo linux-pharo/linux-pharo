@@ -12,6 +12,10 @@
 #             this image cannot translate bitcode
 #   INPUT     a file whose bytes are typed on the kernel's console before
 #             it starts, followed by the end-of-file key (default: none)
+#   DISK      files that are the machine's disks, with colons between them, as
+#             in boot.sh (default: none)
+#   DISK_RECORD  a file to write down everything that the kernel does to the
+#             disks (LPRecordedDisk; default: none). Needs DEBUGGING=1 as well
 #   SAMPLES   a file to write a report of where the time went to, after the
 #             boot (LPKernelSampler; default: none). The image must have
 #             been made with DEBUGGING=1
@@ -28,8 +32,8 @@
 #             that, the larger pieces of stack can make the garbage collector
 #             several times slower; docs/measurements.md has the numbers.
 #
-# The image is not saved. The console, the errors and the exit status are
-# those of boot.sh.
+# The image is not saved. The console, what is typed at a terminal, the errors
+# and the exit status are those of boot.sh.
 set -eu
 [ $# -ge 1 ] || { echo "usage: $0 RUN.image [COMMAND LINE]" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -43,19 +47,33 @@ initrd=
 [ -z "${INITRD:-}" ] || initrd=$(realpath "$INITRD")
 input=
 [ -z "${INPUT:-}" ] || input=$(realpath "$INPUT")
+. "$HERE/disks.sh"
+[ -z "${DISK:-}" ] || take_disks "$DISK"
+record=${DISK_RECORD:-}
 samples=
 [ -z "${SAMPLES:-}" ] || samples=$(realpath "$SAMPLES")
-case "$*$initrd$input$samples" in *"'"* | *'!'*) echo "run.sh: a command line or a path with ' or ! cannot be handed over yet" >&2; exit 2 ;; esac
+case "$*$initrd$input$DISKS$record$samples" in *"'"* | *'!'*) echo "run.sh: a command line or a path with ' or ! cannot be handed over yet" >&2; exit 2 ;; esac
 
 # A minimal image cannot read environment variables and its st command
 # takes one file, so the command line and the path of the initrd travel
 # inside a script written here.
 script=$(mktemp "${TMPDIR:-/tmp}/linux-pharo-run.XXXXXX")
-trap 'rm -f "$script" "$script.st"' EXIT
+terminal=
+typing=false
+if [ -z "$input" ] && [ -t 0 ]; then
+	terminal=$(stty -g)
+	typing=true
+fi
+trap '[ -z "$terminal" ] || stty "$terminal"; rm -f "$script" "$script.st"' EXIT
+trap 'exit 130' INT TERM HUP
+[ "$typing" = false ] || stty -icanon -echo
 {
 	echo "Smalltalk at: #LPCommandLine put: '$*'."
 	echo "Smalltalk at: #LPInitrd put: '$initrd'."
 	echo "Smalltalk at: #LPInput put: '$input'."
+	echo "Smalltalk at: #LPTerminal put: $typing."
+	echo "Smalltalk at: #LPDisks put: '$DISKS'."
+	echo "Smalltalk at: #LPDiskRecord put: '$record'."
 	echo "Smalltalk at: #LPSamples put: '$samples'."
 	echo "!"
 	echo "'$HERE/run.st' asFileReference fileIn."

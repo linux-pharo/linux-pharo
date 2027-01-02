@@ -2,8 +2,8 @@
 LINUX_PHARO_SECTIONS, and call start_kernel on it, with the file named by
 LINUX_PHARO_INITRD as its initial RAM file system. The bytes of the file named by
 LINUX_PHARO_INPUT are typed on its console and followed by the end-of-file key; with
-LINUX_PHARO_TERMINAL set, what is typed on standard input goes there. With LINUX_PHARO_KVM
-set, the host's /dev/kvm is passed on. See boot.sh."
+LINUX_PHARO_TERMINAL set, what is typed on standard input goes there. LINUX_PHARO_DISKS
+names the files of the disks, with colons between them. With LINUX_PHARO_KVM set, the host's /dev/kvm is passed on. See boot.sh."
 [
 Metacello new
 	baseline: 'LinuxPharo';
@@ -14,7 +14,7 @@ Metacello new
 	on: MetacelloNotification
 	do: [ :notification | notification resume ].
 !
-| out environment compiler machineClass machine note status started |
+| out environment compiler machineClass computer note started |
 out := Stdio stdout.
 environment := OSEnvironment current.
 note := [ :text | out nextPutAll: '[pharo] '; nextPutAll: text; lf; flush ].
@@ -41,33 +41,27 @@ compiler stubbedFunctions do: [ :each |
 machineClass missingSelectors ifNotEmpty: [ :missing |
 	note value: missing size printString , ' things the kernel needs are defined nowhere and stop it when called: '
 		, (', ' join: (missing collect: [ :each | machineClass requiredSelectors at: each ])) ].
-machine := machineClass new.
-machine commandLine: (environment at: 'LINUX_PHARO_COMMAND_LINE' ifAbsent: [ '' ]).
+computer := LPComputer new.
+computer
+	kernel: machineClass;
+	commandLine: (environment at: 'LINUX_PHARO_COMMAND_LINE' ifAbsent: [ '' ]).
 (environment at: 'LINUX_PHARO_INITRD' ifAbsent: [ '' ]) ifNotEmpty: [ :path |
-	machine initrd: (path asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ]).
-	note value: 'initrd: ' , machine initrd size printString , ' bytes' ].
+	| bytes |
+	bytes := path asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ].
+	computer initrd: bytes.
+	note value: 'initrd: ' , bytes size printString , ' bytes' ].
 (environment at: 'LINUX_PHARO_INPUT' ifAbsent: [ '' ]) ifNotEmpty: [ :path |
 	| bytes |
 	bytes := path asFileReference binaryReadStreamDo: [ :stream | stream upToEnd ].
-	machine type: bytes , #[ 4 ].
+	computer type: bytes , #[ 4 ].
 	note value: 'typed ahead: ' , bytes size printString , ' bytes and the end-of-file key' ].
-(environment includesKey: 'LINUX_PHARO_TERMINAL') ifTrue: [ machine input: Stdio stdin ].
+(environment includesKey: 'LINUX_PHARO_TERMINAL') ifTrue: [ computer input: Stdio stdin ].
+((environment at: 'LINUX_PHARO_DISKS' ifAbsent: [ '' ]) substrings: ':') do: [ :path |
+	computer addDisk: (LPDisk onFile: path).
+	note value: 'disk: ' , path , ', ' , (computer disks last sectors * 512) printString , ' bytes' ].
 (environment includesKey: 'LINUX_PHARO_KVM') ifTrue: [
-	machine kvm: (Smalltalk at: #LPKvm) new.
+	computer beforeStart: [ :machine | machine kvm: (Smalltalk at: #LPKvm) new ].
 	note value: 'the host''s /dev/kvm is there for the programs' ].
 note value: 'calling start_kernel'.
-status := [
-          | code |
-          code := machine boot.
-          note value: (code
-		           ifNil: [ 'start_kernel returned' ]
-		           ifNotNil: [ 'the kernel halted with ' , code printString ]).
-          0 ]
-	          on: Error
-	          do: [ :error |
-		          out lf.
-		          note value: 'stopped: ' , error description.
-		          (machine cStackFrom: error signalerContext) do: [ :name | note value: '  in ' , name ].
-		          1 ].
-Smalltalk exit: status
+Smalltalk exit: (computer powerOnWithNotesTo: note)
 !

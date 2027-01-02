@@ -143,6 +143,13 @@ LPMachine >> fn_pharo_host_clock_ns [
 	^ self microseconds * 1000
 ]
 
+{ #category : 'host - time' }
+LPMachine >> fn_pharo_host_date_ns [
+	"unsigned long long pharo_host_date_ns(void). The primitive counts from 1901, the kernel from 1970."
+
+	^ self primMicroseconds - 2177452800000000 * 1000
+]
+
 { #category : 'host - stopping' }
 LPMachine >> fn_pharo_host_halt: aCode [
 	"void pharo_host_halt(int code)"
